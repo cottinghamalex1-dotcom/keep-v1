@@ -2,17 +2,18 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
+import { resolveKeepAccountName } from "@/lib/keep-account-name";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ to, children }: { to: string; children: ReactNode }) => <a href={to}>{children}</a>,
 }));
 afterEach(cleanup);
-function setup() {
+function setup(displayName = "Alex Test") {
   const onSaveName = vi.fn(async () => {});
   const onChangePassword = vi.fn(async () => {});
   const onExport = vi.fn();
   const onSignOut = vi.fn();
-  render(<KeepAccountDashboard displayName="Alex Test" email="alex@example.invalid"
+  render(<KeepAccountDashboard displayName={displayName} email="alex@example.invalid"
     created={4} published={3} drafts={1} given={2} received={0}
     onSaveName={onSaveName} onChangePassword={onChangePassword} onExport={onExport} onSignOut={onSignOut}>
     <section aria-label="Customer orders">Orders go here</section>
@@ -24,6 +25,9 @@ describe("redesigned account", () => {
     const { onExport, onSignOut } = setup();
     const overview = screen.getByRole("region", { name: "Alex Test" });
     expect(within(overview).getByText("alex@example.invalid")).toBeTruthy();
+    expect(screen.queryByText("Your personal space")).toBeNull();
+    expect(screen.queryByText("Your profile")).toBeNull();
+    expect(screen.queryByText("Your Keep account")).toBeNull();
     expect(within(overview).getByText("4")).toBeTruthy();
     expect(within(overview).getByText("3")).toBeTruthy();
     expect(within(overview).getByText("1")).toBeTruthy();
@@ -61,5 +65,26 @@ describe("redesigned account", () => {
     expect(onChangePassword).toHaveBeenCalledWith("new-pass-123");
     expect(await screen.findByRole("status")).toHaveTextContent("Password updated.");
     expect(change).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("account name", () => {
+  it("prefers the saved full name over registration metadata", () => {
+    expect(resolveKeepAccountName(" Alex Test ", { display_name: "Old Name" })).toBe("Alex Test");
+  });
+  it("uses the registered name when no profile name is saved", () => {
+    setup(resolveKeepAccountName("", { display_name: "Alex Test" }));
+    expect(screen.getByRole("heading", { name: "Alex Test" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("Alex Test");
+  });
+  it("supports full name and separate given and family names", () => {
+    expect(resolveKeepAccountName("", { full_name: "Alex Test" })).toBe("Alex Test");
+    expect(resolveKeepAccountName("", { given_name: "Alex", family_name: "Test" })).toBe("Alex Test");
+    expect(resolveKeepAccountName("", { first_name: "Alex", last_name: "Test" })).toBe("Alex Test");
+  });
+  it("prompts the user to add their name rather than inventing one", () => {
+    setup(resolveKeepAccountName("", null));
+    expect(screen.getByRole("heading", { name: "Add your name" })).toBeTruthy();
+    expect(screen.getByRole("textbox", { name: "Display name" })).toHaveValue("");
   });
 });
