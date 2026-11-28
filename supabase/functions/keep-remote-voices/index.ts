@@ -361,6 +361,7 @@ Deno.serve(async req => {
         .eq("id",invite.keep_id).eq("owner_id",invite.owner_id).maybeSingle();
       const draft=keep?.draft_project as {
         contributors?:{id:string}[]; messageParagraphs?:string[]; paragraphSpeakers?:string[];
+        intent?:string; recipientFeelings?:string[]; occasionDetail?:string;
       } | null;
       const paragraphs=draft?.messageParagraphs??[];
       const contributors=draft?.contributors??[];
@@ -377,6 +378,7 @@ Deno.serve(async req => {
         contributorCount:Math.max(1,activeSpeakers.size),
         totalWordCount:(allWords||fallbackWords).trim().match(/\S+/gu)?.length??0,
         creativeStory:invite.creative_story??null,
+        ...(invite.creative_story ? {sharedIntent:small(draft?.intent,500),sharedFeelings:Array.isArray(draft?.recipientFeelings)?draft.recipientFeelings.filter(f=>typeof f==="string").slice(0,14).map(f=>small(f,40)):[],occasionDetail:small(draft?.occasionDetail,160)} : {}),
         reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null, recordingUnlocked:await recordingUnlocked(invite),
         parts:invite.script_parts.map(part=>({...part,completed:complete.includes(part.index)}))
       });

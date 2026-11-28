@@ -22,6 +22,7 @@ export type RemoteInviteDetails = {
   contributorName: string; expiresAt: string; mediaCount: number;
   /** Counts only voices assigned actual script sections, including the creator. */
   contributorCount?: number; totalWordCount?: number;
+  sharedIntent?: string; sharedFeelings?: string[]; occasionDetail?: string;
   parts: (RemoteScriptPart & { completed: boolean })[];
   creativeStory?: CreativeStory | null;
   reviewRequired?: boolean; approvedAt?: string | null; recordingUnlocked?: boolean;
