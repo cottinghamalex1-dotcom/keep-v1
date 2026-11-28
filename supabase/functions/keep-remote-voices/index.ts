@@ -36,11 +36,11 @@ function normalizeFraming(value:unknown):Framing|null {
   return {focusX:bounded(framing.focusX,0,100,50),focusY:bounded(framing.focusY,0,100,50),
     zoom:bounded(framing.zoom,1.03,1.35,1.08)};
 }
-type CreativeStory = {relationship:string;answers:{question:string;transcript:string}[];question?:string;written?:string;completed:boolean};
+type CreativeStory = {relationship:string;answers:{question:string;transcript:string}[];question?:string;written?:string;completed:boolean;unfinishedAnswer?:string;interviewMode?:"choice"|"guided"|"written"};
 function parseStory(value: any):CreativeStory {
   const answers=(Array.isArray(value?.answers)?value.answers:[]).slice(0,10).map((a:any)=>({question:small(a?.question,1000),transcript:small(a?.transcript,6000)})).filter((a:any)=>a.question&&a.transcript);
   const relationship=small(value?.relationship,100),written=small(value?.written,12000);
-  return {relationship,answers,question:small(value?.question,1000)||undefined,written:written||undefined,completed:value?.completed===true&&!!relationship&&!!(written||answers.length)};
+  return {relationship,answers,question:small(value?.question,1000)||undefined,written:written||undefined,unfinishedAnswer:value?.completed?undefined:typeof value?.unfinishedAnswer==="string"?value.unfinishedAnswer.slice(0,6000):undefined,interviewMode:["choice","guided","written"].includes(value?.interviewMode)?value.interviewMode:undefined,completed:value?.completed===true&&!!relationship&&!!(written||answers.length)};
 }
 type Invite = {
   script_review_required?: boolean;
@@ -384,9 +384,10 @@ Deno.serve(async req => {
     }
     if(action==="save-story"){
       if(!invite.creative_story||invite.script_parts.length)return error("This interview is closed. Your speaking parts may be ready; refresh your invitation.",409);
+      if(body.expectedStory&&JSON.stringify(parseStory(body.expectedStory))!==JSON.stringify(parseStory(invite.creative_story)))return error("Your draft changed on another device. Refresh your invitation before saving again.",409);
       const story=parseStory(body.story);
       if(!story.relationship)return error("Tell us your relationship to the recipient.");
-      const {data,error:writeError}=await admin.from("keep_remote_invites").update({creative_story:story}).eq("id",invite.id).eq("token_hash",invite.token_hash).eq("script_parts","[]").select("id").maybeSingle();
+      const {data,error:writeError}=await admin.from("keep_remote_invites").update({creative_story:story}).eq("id",invite.id).eq("token_hash",invite.token_hash).eq("script_parts","[]").eq("creative_story",JSON.stringify(invite.creative_story)).select("id").maybeSingle();
       if(writeError||!data)return error("Your words could not be saved. Refresh and try again.",409);
       return answer({story});
     }

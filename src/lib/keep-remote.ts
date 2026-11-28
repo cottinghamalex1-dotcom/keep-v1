@@ -137,7 +137,7 @@ export async function getRemoteFileDuration(blob:Blob):Promise<number> {
 }
 
 
-export const saveRemoteStory=(token:string,story:CreativeStory)=>callApi<{story:CreativeStory}>({action:"save-story",token,story});
+export const saveRemoteStory=(token:string,story:CreativeStory,expectedStory?:CreativeStory)=>callApi<{story:CreativeStory}>({action:"save-story",token,story,expectedStory});
 export const reviewRemoteParts=(token:string,parts:RemoteScriptPart[],originalParts?:RemoteScriptPart[])=>callApi<{saved:boolean}>({action:"review-parts",token,parts,originalParts});
 export const shareScriptForReview=(keepId:string,recipientName:string,occasion:string)=>callRemoteOwner<{released:boolean}>({action:"owner-review",keepId,recipientName,occasion});
 export const releaseRemoteScript=(input:{keepId:string;contributorId:string;contributorName:string;creatorName:string;recipientName:string;occasion:string;parts:RemoteScriptPart[]})=>callRemoteOwner<{released:boolean}>({action:"owner-release",...input});
