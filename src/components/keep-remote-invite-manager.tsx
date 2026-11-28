@@ -199,7 +199,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
 
           <div className="mt-4 space-y-2">
             {existingCreativeLink&&!expired&&<p className="rounded-lg bg-[#F4EEE6] p-3 text-xs leading-5">Their original private invitation is ready. Ask them to reopen it to record their approved words.</p>}
-            {!finished && (!project.collaborativeCreative||person.id===project.contributors?.[0]?.id) && (url
+            {!finished && (!project.collaborativeCreative||person.id===project.contributors?.[0]?.id||existingCreativeLink) && (url
               ? <a href={url} target="_blank" rel="noopener noreferrer" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#211D19] px-3 text-[13px] font-medium text-[#FCF5EC] hover:bg-[#3B3229]">
                   <Mic className="size-4"/> {complete>0?"Continue recording":"Record here"}
                 </a>

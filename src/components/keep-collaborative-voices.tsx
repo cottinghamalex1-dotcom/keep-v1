@@ -14,7 +14,7 @@ const recordingChoices = [
   {
     value: "remote",
     title: "From anywhere",
-    description: "Each person shares their own memories using a private link.",
+    description: "Share on this device or send private links to people elsewhere.",
     Icon: Link2,
   },
 ] as const;
@@ -116,7 +116,7 @@ export function KeepCollaborativeVoices({
         </div>
         <p className="keep-collaborative-voices__note">
           {location === "remote"
-            ? "Everyone contributes independently. You bring the stories together — no need to invite yourself."
+            ? "Mix in-person and remote contributions. Everyone has their own words and recording."
             : "Everyone takes a turn sharing their own perspective."}
         </p>
       </div>
