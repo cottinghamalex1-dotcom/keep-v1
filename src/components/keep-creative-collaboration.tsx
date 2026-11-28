@@ -6,7 +6,7 @@ import { fetchCollaborativeDraft, type InterviewContext } from "@/lib/keep-ai";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, listRemoteInvites, type RemoteInviteStatus } from "@/lib/keep-remote";
 import type { CreativeStory, KeepProject } from "@/lib/keep-project";
-import "./keep-shared-intention.css";
+import { KeepSharedIntention } from "./keep-shared-intention";
 
 export function KeepCreativeCollaboration({project,onChange,onComplete,renderHeader}:{project:KeepProject;onChange:(change:Partial<KeepProject>)=>void;onComplete:(change:Partial<KeepProject>)=>void;renderHeader?:(onBack?:()=>void)=>ReactNode}) {
   const people=project.contributors??[];
@@ -87,12 +87,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
   </div></>;
   return <>{renderHeader?.()}<div className="mx-auto max-w-xl space-y-5 px-6 pb-12 pt-8 text-[#30271F]">
     <header><p className="eyebrow">CREATING TOGETHER</p><h1 className="mt-2 font-display text-[clamp(36px,9vw,48px)] leading-tight">Every story matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{remote?"Share memories on this device or invite contributors from anywhere.":"Take turns sharing your own memories on this device."} Keep brings all your perspectives together.</p></header>
-    {(project.intent||project.recipientFeelings?.length)?<section className="keep-shared-intention" aria-label="Our shared intention">
-      <h2 className="keep-shared-intention__eyebrow">Our shared intention</h2>
-      {project.intent&&<p className="keep-shared-intention__message">{project.intent}</p>}
-      {!!project.recipientFeelings?.length&&<ul className="keep-shared-intention__feelings" aria-label="Recipient feelings">{project.recipientFeelings.map((feeling,index)=><li key={`${feeling}-${index}`}>{feeling}</li>)}</ul>}
-      <p className="keep-shared-intention__note">Everyone brings their own perspective to this shared gift.</p>
-    </section>:null}
+    <KeepSharedIntention message={project.intent} feelings={project.recipientFeelings} note="Everyone brings their own perspective to this shared gift." />
     <div className="rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-4">
       <p className="eyebrow mb-2">YOUR COLLABORATION</p><h2 className="font-display text-2xl mb-2">{allReady?"Ready to bring it together":"Share your memories"}</h2><p className="mb-4 text-xs leading-5 text-muted-foreground">{allReady?"Everyone has contributed. Create your shared message next.":"Everyone shares their own words first. Next, you’ll review the shared message and record your voices."}</p><div className="flex items-center justify-between gap-3"><span aria-live="polite" className="text-sm font-medium">{ready} of {people.length} stories submitted</span>{remote&&<button className="flex items-center gap-1 text-xs" type="button" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button>}</div>
       <div role="progressbar" aria-label="Stories submitted" aria-valuemin={0} aria-valuemax={people.length||1} aria-valuenow={ready} className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#E7DED3]"><div className="h-full rounded-full bg-[#867158]" style={{width:`${people.length?ready/people.length*100:0}%`}}/></div>
