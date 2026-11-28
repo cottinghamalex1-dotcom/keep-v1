@@ -41,6 +41,20 @@ describe("creative collaboration",()=>{
     const [,people]=vi.mocked(fetchCollaborativeDraft).mock.calls[0]!;
     expect(people.map(p=>[p.id,p.story.relationship,p.story.written])).toEqual([["alex","grandson","Grandma baked with me."],["mom","daughter","Mom taught me to be patient."]]);
   });
+  it("recommends a meaningful written contribution without requiring a minimum word count",async()=>{
+    const save=vi.fn().mockResolvedValue(undefined);
+    const done=vi.fn();
+    render(<KeepCreativeInterview name="Alex" context={ctx} story={emptyStory("grandson")} onSave={save} onDone={done}/>);
+    expect(screen.queryByText("100–150 words")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:/I know what I want to say/}));
+    const field=screen.getByRole("textbox",{name:"Your own words"});
+    expect(field).toHaveAccessibleDescription(/100–150 words/);
+    expect(screen.getByText("A little guidance.")).toBeInTheDocument();
+    fireEvent.change(field,{target:{value:"Grandma, I love you."}});
+    fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));
+    await waitFor(()=>expect(done).toHaveBeenCalled());
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({written:"Grandma, I love you.",completed:true}));
+  });
   it("asks follow-up questions using only the selected person's relationship and answers",async()=>{
     vi.mocked(fetchCreativeQuestion).mockResolvedValueOnce("What does your mom mean to you?").mockResolvedValueOnce("Tell me more about the kitchen.");
     const save=vi.fn().mockResolvedValue(undefined);
