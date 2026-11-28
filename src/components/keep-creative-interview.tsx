@@ -75,6 +75,8 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone}:{name:s
     </div>}
     {mode==="written"&&<div className="keep-creative-interview__question"><textarea aria-label="Your own words" value={draft.written??""} maxLength={12000} rows={8} className={field} onChange={e=>setDraft({...draft,written:e.target.value})} placeholder="A memory, a thank you, something you have always wanted to say…" disabled={busy}/>
       {phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:true});onDone();})}><span>Submit my words</span>{actionIcon(<ArrowRight size={18}/>)}</button>}
+      {!busy&&<button type="button" className="keep-creative-interview__alternate" disabled={!draft.relationship.trim()} onClick={start}>Prefer guided questions? {draft.answers.length?"Continue interview":"Start interview"}</button>}
+      {!busy&&draft.answers.length>0&&<p className="text-xs text-muted-foreground">Your earlier answers are kept and included with your written words.</p>}
     </div>}
     {error&&<p role="alert" className="rounded-lg bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error}</p>}
   </section>;
