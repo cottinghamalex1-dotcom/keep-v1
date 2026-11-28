@@ -12,7 +12,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
   const remote=project.voiceRecordingLocation==="remote";
   const [active,setActive]=useState<string|null>(null);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
-  const [invitation,setInvitation]=useState<{id:string;name:string;mode:"share"|"copy";message:string;url:string}|null>(null);
+  const [invitation,setInvitation]=useState<{id:string;name:string;mode:"share"|"copy"|"here";message:string;url:string}|null>(null);
   const [messageEdits,setMessageEdits]=useState<Record<string,string>>({});
   const [inviteError,setInviteError]=useState("");
   const [sharing,setSharing]=useState(false);
@@ -57,6 +57,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     const message=invitation.message.trim()+"\n\n"+invitation.url;
     setSharing(true);setInviteError("");
     try{
+      if(invitation.mode==="here"){window.location.assign(invitation.url);return;}
       if(invitation.mode==="share"&&navigator.share){
         await navigator.share({text:message});
       }else{
@@ -84,7 +85,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     <KeepCreativeInterview key={selected.id} name={selected.name} context={context} story={selected.story??(people[0]?.id===selected.id&&project.interviewAnswers.length?{relationship:selected.relationship||project.relationship,answers:project.interviewAnswers.filter(a=>a.transcript?.trim()).map(a=>({question:a.question,transcript:a.transcript!})).slice(0,4),completed:false}:(people[0]?.id===selected.id&&project.writtenText.trim()?{...emptyStory(selected.relationship||project.relationship),written:project.writtenText}:emptyStory(selected.relationship||(people[0]?.id===selected.id?project.relationship:""))))} onSave={save} onDone={()=>setActive(null)}/>
   </div></>;
   return <>{renderHeader?.()}<div className="mx-auto max-w-xl space-y-5 px-6 pb-12 pt-8 text-[#30271F]">
-    <header><p className="eyebrow">CREATING TOGETHER</p><h1 className="mt-2 font-display text-[clamp(36px,9vw,48px)] leading-tight">Every story matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{remote?"Invite everyone to share their own memories from anywhere.":"Take turns sharing your own memories on this device."} Keep brings all your perspectives together.</p></header>
+    <header><p className="eyebrow">CREATING TOGETHER</p><h1 className="mt-2 font-display text-[clamp(36px,9vw,48px)] leading-tight">Every story matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{remote?"Share memories on this device or invite contributors from anywhere.":"Take turns sharing your own memories on this device."} Keep brings all your perspectives together.</p></header>
     {(project.intent||project.recipientFeelings?.length)?<section className="rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-5"><p className="eyebrow">OUR SHARED INTENTION</p>{project.intent&&<p className="mt-2 font-display text-2xl">{project.intent}</p>}{!!project.recipientFeelings?.length&&<p className="mt-2 text-sm text-muted-foreground">{project.recipientFeelings.join(" · ")}</p>}<p className="mt-3 text-xs text-muted-foreground">Everyone brings their own perspective to this shared gift.</p></section>:null}
     <div className="rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-4">
       <p className="eyebrow mb-2">YOUR COLLABORATION</p><h2 className="font-display text-2xl mb-2">{allReady?"Ready to bring it together":"Share your memories"}</h2><p className="mb-4 text-xs leading-5 text-muted-foreground">{allReady?"Everyone has contributed. Create your shared message next.":"Everyone shares their own words first. Next, you’ll review the shared message and record your voices."}</p><div className="flex items-center justify-between gap-3"><span aria-live="polite" className="text-sm font-medium">{ready} of {people.length} stories submitted</span>{remote&&<button className="flex items-center gap-1 text-xs" type="button" onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button>}</div>
@@ -95,6 +96,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
       {!story?.completed&&<p className="text-xs leading-5 text-muted-foreground">{local?"Share your own memories by answering questions or writing in your own words.":status?"Waiting for their memories. You can resend the same private invitation.":"Send a private invitation so they can contribute from their own device."}</p>}
       {local?<button className="keep-message-actions__primary w-full" type="button" disabled={!!busy} onClick={()=>setActive(p.id)}><span>{story?.completed?"Review my memories":(story?.answers.length||story?.written?.trim()||story?.question)?"Continue my memories":"Start"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>:!story?.completed&&
         <div className="grid grid-cols-2 gap-2">
+          <button type="button" className="keep-message-actions__primary col-span-2 w-full" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"here")}><span>Share memories here</span><ArrowRight size={18}/></button>
           <button type="button" className="keep-invite-action" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"share")}><Share2 size={16} aria-hidden="true"/>Share invitation</button>
           <button type="button" className="keep-invite-action keep-invite-action--copy" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"copy")}><Clipboard size={16} aria-hidden="true"/>Copy invitation</button>
         </div>}
@@ -105,22 +107,22 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
         <div className="space-y-2 pr-5">
           <p className="eyebrow">A PERSONAL INVITATION</p>
           <DialogTitle className="font-display text-[30px] font-normal leading-tight">Invite {invitation?.name}.</DialogTitle>
-          <DialogDescription className="text-sm leading-6">Make this message your own before you send it.</DialogDescription>
+          <DialogDescription className="text-sm leading-6">{invitation?.mode==="here"?"Open their private contribution page on this device.":"Make this message your own before you send it."}</DialogDescription>
         </div>
-        <label className="space-y-2 text-xs font-medium text-[#6A5849]">
+        {invitation?.mode!=="here"&&<label className="space-y-2 text-xs font-medium text-[#6A5849]">
           Your invitation message
           <textarea className="keep-premium-field block min-h-40 w-full resize-y rounded-xl p-3 text-[16px] leading-6 text-[#30271F]" value={invitation?.message??""} disabled={sharing} onChange={event=>{
             const message=event.target.value;
             setInvitation(current=>current?{...current,message}:current);
             if(invitation)setMessageEdits(current=>({...current,[invitation.id]:message}));
           }}/>
-        </label>
+        </label>}
         <div className="flex items-start gap-2 rounded-xl bg-[#F3EEE6] p-3 text-xs leading-5 text-[#6A5849]">
           <ShieldCheck size={16} className="mt-0.5 shrink-0" aria-hidden="true"/> {busy?"Preparing their private invitation…":invitation?.url?"Their private invitation link is automatically included.":"A private invitation link will be included when ready."}
         </div>
         {inviteError&&<p role="alert" className="text-sm text-[#9A4339]">{inviteError}</p>}
         <button type="button" className="keep-message-actions__primary w-full" disabled={!!busy||sharing||!invitation?.url||!invitation.message.trim()} onClick={()=>void sendInvitation()}>
-          <span>{busy?"Preparing invitation…":sharing?"One moment…":invitation?.mode==="copy"?"Copy invitation":"Share invitation"}</span>
+          <span>{busy?"Preparing invitation…":sharing?"One moment…":invitation?.mode==="here"?"Open contribution page":invitation?.mode==="copy"?"Copy invitation":"Share invitation"}</span>
           <span className="keep-message-actions__arrow" aria-hidden="true">{invitation?.mode==="copy"?<Clipboard size={17}/>:<Share2 size={17}/>}</span>
         </button>
       </DialogContent>
