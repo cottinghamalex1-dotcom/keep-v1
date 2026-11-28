@@ -71,14 +71,14 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     }finally{setSharing(false);}
   };
   const combine=async()=>{
-    if((project.finalVoiceRecording||project.voiceParts?.length)&&!window.confirm("Creating a new shared message means recording the speaking parts again. Continue?"))return;
+    if((project.finalVoiceRecording||project.voiceParts?.length)&&!window.confirm("Creating a new shared message may require recording changed speaking parts again. Unchanged local recordings will be kept. Continue?"))return;
     setBusy("combine");setError("");
     try{
       const latest=remote&&project.publicationId?(await listRemoteInvites(project.publicationId)).invites:statuses;
       const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??undefined:p.story}));
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
       const parts=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
-      onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:"ai",voiceParts:[],groupVoiceSignature:"",finalVoiceRecording:null});
+      onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:"ai",voiceParts:(project.voiceParts??[]).filter(part=>parts[part.paragraphIndex]?.contributorId===part.contributorId&&parts[part.paragraphIndex]?.text.trim()===part.textFingerprint&&!!part.audioId),groupVoiceSignature:"",finalVoiceRecording:null});
     }catch(e){setError(e instanceof Error?e.message:"Couldn't bring your stories together. Try again.");}finally{setBusy("");}
   };
   if(selected)return <>{renderHeader?.(()=>setActive(null))}<div className="mx-auto max-w-xl px-6 pb-12 pt-8">
