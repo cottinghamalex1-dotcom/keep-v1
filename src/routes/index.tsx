@@ -1,3 +1,4 @@
+import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval } from "@/components/keep-remote-script-approval";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
 import { KeepCollaborativeVoices } from "@/components/keep-collaborative-voices";
@@ -1971,20 +1972,14 @@ function KeepApp() {
             {Array.from({ length: Math.ceil(group.options.length / 2) }, (_, i) => group.options.slice(i * 2, i * 2 + 2))
               .map((row) => <div key={row.join("|")}>
                 <div className="grid grid-cols-2 gap-3">
-                  {row.map((relationship) => <Button key={relationship} type="button"
-                    aria-pressed={chosenRelationship === relationship} variant="quiet"
-                    className={`keep-choice-bubble min-h-16 h-auto py-3 ${chosenRelationship === relationship ? "keep-choice-bubble--selected" : ""}`}
+                  {row.map((relationship) => <KeepRecipientChoice key={relationship}
+                    relationship={relationship} selected={chosenRelationship === relationship}
                     onClick={() => {
                       patch({ relationship, ...(relationship === "Myself" ? { recipientName: "Myself" }
                         : chosenRelationship === "Myself" ? { recipientName: "" } : {}) });
                       if (relationship !== "Someone else") setOtherRelationship("");
                       else if (savedCustomRelationship) setOtherRelationship(savedCustomRelationship);
-                    }}>
-                    <span className="min-w-0 flex-1 text-left leading-snug">{relationship}</span>
-                    {chosenRelationship === relationship && <span className="keep-choice-check">
-                      <Check className="!size-3.5" strokeWidth={2.7}/>
-                    </span>}
-                  </Button>)}
+                    }} />)}
                 </div>
                 {row.some((relationship) => relationship === chosenRelationship) && (
                   <div id="recipient-details" role="region" aria-label="Next, personalize your Keep"
