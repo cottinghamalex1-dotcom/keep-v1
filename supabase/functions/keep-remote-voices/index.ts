@@ -185,8 +185,7 @@ Deno.serve(async req => {
         const updates=people.map((person,index)=>({person,index,parts:draftParts(draft,person.id),prior:rows.find(row=>row.contributor_id===person.id)}));
         if(updates.some(({parts})=>!parts.length||parts.length>16||parts.some(p=>p.index>99||p.text.length>6500)||parts.reduce((sum,p)=>sum+p.text.length,0)>25000))return error("Every contributor needs valid speaking parts.");
         if(updates.some(({index,prior})=>index>0&&!prior?.creative_story?.completed))return error("Wait for everyone to submit their memories.",409);
-        const recorded=await recordingsFor(rows.map(row=>row.id));
-        if(recorded.length||rows.some(row=>Object.keys(row.pending_uploads??{}).length))return error("Recording has already started. The existing recordings are safe; return to Voices to continue.",409);
+        if(rows.some(row=>Object.keys(row.pending_uploads??{}).length))return error("A recording upload is in progress. Finish it before updating the words.",409);
         // All participants (including the creator) review the exact draft. Preserve
         // guest edits/approval if their assigned text is unchanged and retain tokens.
         for(const {person,index,parts,prior} of updates){
@@ -393,7 +392,7 @@ Deno.serve(async req => {
     }
     if(action==="review-parts"){
       if(!invite.creative_base_parts||!invite.script_parts.length)return error("Your words are not ready for review.",409);
-      if(recordings.length||Object.keys(invite.pending_uploads??{}).length)return error("Your recording has already started. Ask the creator to update the script.",409);
+      if((recordings.length&&!invite.script_review_required)||Object.keys(invite.pending_uploads??{}).length)return error("Your recording has already started. Ask the creator to update the script.",409);
       if(invite.script_review_required&&invite.script_approved_at)return error("Your words have already been approved. Ask the creator to reopen review if needed.",409);
       // Approve only the exact version that was shown to this contributor.
       if(invite.script_review_required&&(!Array.isArray(body.originalParts)||!equalParts(body.originalParts,invite.script_parts)))return error("Your words have changed. Refresh your invitation and review the latest version.",409);
@@ -473,8 +472,9 @@ Deno.serve(async req => {
       const {data:signed,error:signError}=await admin.storage.from(BUCKET).createSignedUploadUrl(filePath);
       if(signError||!signed?.signedUrl) return error("Couldn't prepare your private upload. Please retry.",500);
       const pending={...(invite.pending_uploads??{}),[String(index)]:{path:filePath,mime,createdAt:Date.now(),text:part.text.trim()}};
-      const {error:updateError}=await admin.from("keep_remote_invites").update({pending_uploads:pending,upload_attempts:invite.upload_attempts+1}).eq("id",invite.id);
-      if(updateError) return error("Couldn't reserve upload. Please retry.",500);
+      const reserve=admin.from("keep_remote_invites").update({pending_uploads:pending,upload_attempts:invite.upload_attempts+1}).eq("id",invite.id).eq("token_hash",invite.token_hash).eq("script_parts",JSON.stringify(invite.script_parts)).eq("pending_uploads",JSON.stringify(invite.pending_uploads??{}));
+      const {data:reserved,error:updateError}=await (invite.script_approved_at?reserve.eq("script_approved_at",invite.script_approved_at):reserve.is("script_approved_at",null)).select("id").maybeSingle();
+      if(updateError||!reserved) return error("Couldn't reserve upload. Please retry.",500);
       return answer({signedUrl:signed.signedUrl,path:filePath});
     }
     if(action==="complete-upload") {
