@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Mic, Square, Sparkles } from "lucide-react";
 import { fetchCreativeQuestion, transcribeAudio, type InterviewContext } from "@/lib/keep-ai";
 import type { CreativeStory } from "@/lib/keep-project";
@@ -31,19 +31,24 @@ function InterviewTransition({ phase, answerSaved = false }: { phase: InterviewP
 
 type Recovery = { base:string; draft:CreativeStory; answer:string; mode:"choice"|"guided"|"written" };
 function recover(key:string|undefined,story:CreativeStory):Recovery|null {try{if(!key||story.completed||typeof window==="undefined")return null;const saved=JSON.parse(sessionStorage.getItem(key)??"null") as Recovery|null;return saved?.base===JSON.stringify(story)?saved:null;}catch{return null;}}
-export function KeepCreativeInterview({name,context,story,onSave,onDone,recoveryKey}:{recoveryKey?:string;name:string;context:InterviewContext;story:CreativeStory;onSave:(story:CreativeStory)=>Promise<void>;onDone:()=>void}) {
+export function KeepCreativeInterview({name,context,story,onSave,onDone,recoveryKey,cloudAutosave=false}:{cloudAutosave?:boolean;recoveryKey?:string;name:string;context:InterviewContext;story:CreativeStory;onSave:(story:CreativeStory)=>Promise<void>;onDone:()=>void}) {
   const [restored]=useState(()=>recover(recoveryKey,story));
   const [savedBase,setSavedBase]=useState(()=>JSON.stringify(story));
-  const [mode,setMode]=useState<"choice"|"guided"|"written">(restored?.mode??(story.question||story.answers.length?"guided":story.written?"written":"choice"));
+  const [mode,setMode]=useState<"choice"|"guided"|"written">(restored?.mode??story.interviewMode??(story.question||story.answers.length?"guided":story.written?"written":"choice"));
   const [draft,setDraft]=useState(restored?.draft??story);
-  const [answer,setAnswer]=useState(restored?.answer??"");
+  const [answer,setAnswer]=useState(restored?.answer??story.unfinishedAnswer??"");
   useEffect(()=>{if(!recoveryKey)return;try{if(draft.completed||(!answer&&JSON.stringify(draft)===savedBase))sessionStorage.removeItem(recoveryKey);else sessionStorage.setItem(recoveryKey,JSON.stringify({base:savedBase,draft,answer,mode}));}catch{/* Storage may be disabled. Explicit saving remains available. */}},[recoveryKey,savedBase,draft,answer,mode]);
   const [phase,setPhase]=useState<InterviewPhase|null>(null);
   const busy=phase!==null;
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const recorder=useRecorder();
-  const save=async(next:CreativeStory)=>{await onSave(next);setSavedBase(JSON.stringify(next));setDraft(next);};
+  const [cloudSaving,setCloudSaving]=useState(false);
+  const pendingCloud=useRef<Promise<void>|null>(null);
+  const failedCloud=useRef("");
+  const [cloudNotice,setCloudNotice]=useState("");
+  useEffect(()=>{if(!cloudAutosave||busy||cloudSaving||draft.completed||!draft.relationship.trim())return;const next={...draft,unfinishedAnswer:answer,interviewMode:mode,completed:false};const serialized=JSON.stringify(next);if(serialized===savedBase||serialized===failedCloud.current)return;const timer=window.setTimeout(()=>{setCloudSaving(true);setCloudNotice("Saving your draft…");pendingCloud.current=onSave(next).then(()=>{setSavedBase(serialized);setCloudNotice("Draft saved privately.");}).catch(()=>{failedCloud.current=serialized;setCloudNotice("Cloud save paused. Your words remain on this device.");}).finally(()=>{pendingCloud.current=null;setCloudSaving(false);});},1500);return()=>window.clearTimeout(timer);},[cloudAutosave,busy,cloudSaving,draft,answer,mode,savedBase,onSave]);
+  const save=async(next:CreativeStory)=>{next={...next,unfinishedAnswer:undefined,interviewMode:mode};await pendingCloud.current;await onSave(next);setSavedBase(JSON.stringify(next));setDraft(next);};
   const run=async(initialPhase:InterviewPhase,fn:()=>Promise<void>)=>{setPhase(initialPhase);setError("");setNotice("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Something went wrong. Please try again.");}finally{setPhase(null);}};
   const question=async(answers:CreativeStory["answers"])=>fetchCreativeQuestion({...context,relationship:draft.relationship,contributors:[],answers},name);
   const advance=()=>void run("saving",async()=>{
@@ -64,6 +69,7 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
   if(draft.completed)return <section className="keep-creative-interview"><h2 className="keep-editorial-title">{name}’s memories</h2>{draft.answers.map((a,i)=><label key={i} className="block text-sm font-medium">{a.question}<textarea className={field} rows={4} disabled={busy} value={a.transcript} onChange={e=>setDraft({...draft,answers:draft.answers.map((x,j)=>j===i?{...x,transcript:e.target.value}:x)})}/></label>)}{draft.written!==undefined&&<textarea aria-label="Your own words" className={field} rows={6} disabled={busy} value={draft.written} onChange={e=>setDraft({...draft,written:e.target.value})}/>}{phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={busy||(!draft.answers.some(a=>a.transcript.trim())&&!draft.written?.trim())} onClick={()=>void run("saving",async()=>{await save(draft);onDone();})}><span>Save my memories</span>{actionIcon(<ArrowRight size={18}/>)}</button>}{error&&<p role="alert">{error}</p>}</section>;
   return <section className="keep-creative-interview">
     <header><h2 className="keep-editorial-title">{name}, let’s find your words.</h2><p className="keep-page-description mt-3">Think about your own relationship with {context.recipientName}. Specific, everyday memories are what make this special.</p></header>
+    {cloudAutosave&&cloudNotice&&<p role="status" className="text-xs text-muted-foreground">{cloudNotice}</p>}
     {restored&&<p role="status" className="text-xs text-muted-foreground">Your unfinished words have been restored.</p>}
     <label className="keep-creative-interview__relationship">How are you related to {context.recipientName}?
       <input className={field} value={draft.relationship} maxLength={100} placeholder="e.g. daughter, grandson, friend" disabled={busy} onChange={e=>setDraft({...draft,relationship:e.target.value})}/>
