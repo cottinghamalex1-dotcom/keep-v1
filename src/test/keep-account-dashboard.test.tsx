@@ -37,6 +37,7 @@ describe("redesigned account", () => {
     expect(screen.getByRole("link", { name: "Contact Keep support" })).toHaveAttribute("href", "/support");
     expect(screen.getByRole("link", { name: "Email support" })).toHaveAttribute("href", expect.stringContaining("mailto:"));
     fireEvent.click(screen.getByRole("button", { name: "Download my Keep details" }));
+    expect(screen.queryByText("Some things are worth keeping.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(onExport).toHaveBeenCalledOnce();
     expect(onSignOut).toHaveBeenCalledOnce();
