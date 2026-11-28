@@ -116,7 +116,7 @@ export function KeepCollaborativeVoices({
         </div>
         <p className="keep-collaborative-voices__note">
           {location === "remote"
-            ? "Mix in-person and remote contributions. Everyone has their own words and recording."
+            ? "Mix in-person and remote contributions — no need to invite yourself. Everyone has their own words and recording."
             : "Everyone takes a turn sharing their own perspective."}
         </p>
       </div>
