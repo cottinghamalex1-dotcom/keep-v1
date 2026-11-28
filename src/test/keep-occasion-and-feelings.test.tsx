@@ -143,7 +143,7 @@ describe("combined heart and feelings page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
     expect(screen.getByRole("button", { name: "Speak" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByText("Listening")).toBeNull();
-  });
+  }, 15000); // 30+ accessible-role queries can exceed the default on slower CI workers.
 
   it("restores both inputs on the combined screen, including a legacy feelings-stage draft", () => {
     const draft = { ...newProject(), active: true, stage: "feelings", intent: "Celebrating a new chapter", recipientFeelings: ["Hopeful", "Encouraged"] };

@@ -39,8 +39,8 @@ export function KeepDeliveryAdmin({accountId}:{accountId:string}) {
     finally{setBusy("");}
   };
   if(shipments===null)return null;
-  return <section className="mb-8 rounded-[20px] border border-[#D9C9B8] bg-[#FFFDF9] p-5">
-    <div className="flex items-center justify-between gap-3"><h2 className="font-display text-[26px] text-[#34291F]"><PackageCheck className="mr-2 inline size-5"/>Delivery updates</h2><button type="button" onClick={()=>setReload(n=>n+1)} aria-label="Refresh shipments"><RefreshCcw className="size-4 text-[#806D59]"/></button></div>
+  return <section className="keep-account-panel" aria-labelledby="keep-account-delivery">
+    <div className="keep-account-panel-header"><span className="keep-account-icon"><PackageCheck className="size-5" aria-hidden="true" /></span><div className="flex-1"><p className="keep-account-eyebrow">Operator only</p><h2 id="keep-account-delivery" className="keep-account-title">Delivery updates</h2></div><button type="button" onClick={()=>setReload(n=>n+1)} aria-label="Refresh shipments" className="flex size-11 items-center justify-center rounded-[10px] border border-[#e5d8c8]"><RefreshCcw className="size-4 text-[#806D59]"/></button></div>
     <p className="mt-2 text-xs leading-6 text-[#806D59]">Operator only. Check the carrier's tracking before confirming delivery. Keep sends a one-time email to the creator.</p>
     {!emailConfigured&&<p className="mt-3 rounded-lg border border-[#CEB7A2] p-3 text-xs text-[#815943]">Delivery emails are not configured yet. Delivery status will still be saved; retry the email after the sender is connected.</p>}
     {error&&<p role="alert" className="mt-3 text-xs text-[#9B4E42]">{error}</p>}
