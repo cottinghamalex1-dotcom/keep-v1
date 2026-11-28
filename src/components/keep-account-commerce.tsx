@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { LockKeyhole, Package, CircleHelp } from "lucide-react";
+import { ArrowRight, LoaderCircle, LockKeyhole, Package } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { isKeepAdmin, listOwnPurchases, type Purchase } from "@/lib/keep-commerce-client";
+import "./keep-account.css";
 
 export function KeepAccountCommerce({ accountId }: { accountId: string }) {
   const [admin, setAdmin] = useState(false);
@@ -10,7 +11,7 @@ export function KeepAccountCommerce({ accountId }: { accountId: string }) {
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    setAdmin(false);setOrders(null);setError("");
+    setAdmin(false); setOrders(null); setError("");
     void (async () => {
       try {
         const session = await activeKeepSession();
@@ -22,17 +23,22 @@ export function KeepAccountCommerce({ accountId }: { accountId: string }) {
         else setError("We couldn't load your orders. Try again.");
       } catch { if (active) setError("Please sign in again to see your orders."); }
     })();
-    return () => {active = false;};
-  }, [accountId,refresh]);
-  return <section className="mb-8 space-y-3">
-    {admin && <a href="/admin" className="keep-premium-action flex min-h-14 items-center justify-center gap-2 px-4 text-sm"><LockKeyhole className="size-4"/>Open private admin dashboard</a>}
-    <div className="keep-editorial-surface p-5">
-      <h2 className="flex items-center gap-2 font-display text-[25px]"><Package className="size-5 text-[#8A7560]"/>Your orders</h2>
-      {error ? <p role="alert" className="mt-3 text-sm text-[#8B473B]">{error} <button className="underline" type="button" onClick={()=>setRefresh(n=>n+1)}>Retry</button></p> :
-        orders === null ? <p className="mt-3 text-sm text-muted-foreground">Checking your orders…</p> :
-        orders.length === 0 ? <p className="mt-3 text-sm leading-6 text-muted-foreground">Your verified Keep purchases will appear here. You can continue creating during prelaunch.</p> :
-        <div className="mt-3 space-y-3">{orders.map(order=><article key={order.id} className="rounded-xl border border-[#DED5CB] p-3"><p className="font-medium">{order.package_tier ? "Keep "+order.package_tier.charAt(0).toUpperCase()+order.package_tier.slice(1) : "Keep order"}</p><p className="mt-1 text-xs text-muted-foreground">{order.status.replaceAll("_"," ")} · {new Date(order.created_at).toLocaleDateString()}{order.stripe_total_cents!=null?" · $"+(order.stripe_total_cents/100).toFixed(2):""}</p></article>)}</div>}
+    return () => { active = false; };
+  }, [accountId, refresh]);
+  return <section className="keep-account-panel" aria-labelledby="keep-account-orders">
+    <div className="keep-account-panel-header">
+      <span className="keep-account-icon"><Package className="size-5" aria-hidden="true" /></span>
+      <div><p className="keep-account-eyebrow">Physical Keeps</p><h2 id="keep-account-orders" className="keep-account-title">Your orders</h2></div>
     </div>
-    <a href="/support" className="keep-editorial-surface flex min-h-12 items-center gap-2 p-4 text-sm"><CircleHelp className="size-5 text-[#8A7560]"/>Contact Keep support</a>
+    {admin && <a href="/admin" className="keep-account-primary keep-account-admin-link"><span className="flex items-center gap-2"><LockKeyhole className="size-4" aria-hidden="true" />Open private admin dashboard</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" /></a>}
+    {error ? <div role="alert" className="keep-account-order-empty"><p className="keep-account-feedback--error text-sm">{error}</p><button className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div> :
+      orders === null ? <p role="status" className="keep-account-order-loading"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Checking your orders…</p> :
+      orders.length === 0 ? <div className="keep-account-order-empty"><strong>No orders yet</strong><p className="keep-account-copy">Your verified Keep purchases will appear here. You can continue creating during prelaunch.</p></div> :
+      <div className="keep-account-order-list">{orders.map(order => <article key={order.id} className="keep-account-order">
+        <h3>{order.package_tier ? "Keep " + order.package_tier.charAt(0).toUpperCase() + order.package_tier.slice(1) : "Keep order"}</h3>
+        <span className="keep-account-order-status">{order.status.replaceAll("_", " ")}</span>
+        <time dateTime={order.created_at}>{new Date(order.created_at).toLocaleDateString()}</time>
+        {order.stripe_total_cents != null && <p className="keep-account-order-total">${(order.stripe_total_cents / 100).toFixed(2)}</p>}
+      </article>)}</div>}
   </section>;
 }

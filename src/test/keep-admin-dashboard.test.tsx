@@ -61,11 +61,25 @@ describe("administrator route guards", () => {
   });
 });
 describe("customer account",()=>{
-  it("shows personal orders and support, but hides admin access for ordinary customers", async()=>{
+  it("shows personal orders, but hides admin access for ordinary customers", async()=>{
     render(<KeepAccountCommerce accountId={mock.session.user.id}/>);
     expect(await screen.findByText(/Your verified Keep purchases/)).toBeTruthy();
-    expect(screen.getByRole("link",{name:"Contact Keep support"}).getAttribute("href")).toBe("/support");
     expect(screen.queryByRole("link",{name:"Open private admin dashboard"})).toBeNull();
+  });
+  it("displays verified order amounts and statuses", async () => {
+    mock.list.mockResolvedValue([{ id: "order-1", package_tier: "signature", status: "in_production", created_at: "2026-11-28T12:00:00Z", stripe_total_cents: 9900 }]);
+    render(<KeepAccountCommerce accountId={mock.session.user.id}/>);
+    expect(await screen.findByText("Keep Signature")).toBeTruthy();
+    expect(screen.getByText("in production")).toBeTruthy();
+    expect(screen.getByText("$99.00")).toBeTruthy();
+  });
+  it("recovers from an order request failure without exposing administrator access", async () => {
+    mock.list.mockRejectedValueOnce(new Error("failed"));
+    render(<KeepAccountCommerce accountId={mock.session.user.id}/>);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open private admin dashboard" })).toBeNull();
   });
   it("shows the admin link only after a positive backend check", async()=>{
     mock.admin.mockResolvedValue(true);

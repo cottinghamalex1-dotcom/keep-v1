@@ -181,8 +181,8 @@ function KeepDashboard() {
   const button = "w-full rounded-xl bg-primary px-5 py-3.5 text-sm font-medium text-primary-foreground disabled:opacity-50 hover:bg-primary/90";
   const secondary = "keep-editorial-surface px-4 py-4 text-sm";
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
-  return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto min-h-dvh max-w-[540px] px-6 pb-12 pt-9">
-    <header className="relative mb-12 flex items-center justify-between border-b border-border/50 pb-6"><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
+  return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"}`}>
+    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${session && tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <section className="mx-auto max-w-sm pt-12">
       <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl border border-[#B8A999]/30"><LockKeyhole className="text-[#6A5849]" /></div>
       <h1 className="font-display text-[31px] leading-tight">{register ? "Create your Keep account" : "Welcome back"}</h1>
@@ -200,7 +200,7 @@ function KeepDashboard() {
         <a href="https://keep-official-review-nov9.candypesto.chatgpt.site/shop" className="mt-4 inline-flex min-h-11 items-center gap-2 border-b border-[#6A5849] text-sm text-[#6A5849]">Preview Keep packages <ArrowRight className="size-4" /></a>
       </div>
     </section> : <>
-      {(tab === "home" || tab === "account") && <section className={tab === "home" ? "keep-horizon-hero relative mb-9 pt-11 text-center" : "mb-10 pt-4"}>{tab === "home" ? <><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></> : <h1 className="keep-editorial-title">Your account</h1>}</section>}
+      {tab === "home" && <section className="keep-horizon-hero relative mb-9 pt-11 text-center"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></section>}
       {tab === "home" && <div className="space-y-4">
 
         {(keeps.length > 0 || cloudDraft?.active) && <section aria-labelledby="your-creations-heading" className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
@@ -240,7 +240,7 @@ function KeepDashboard() {
         keeps={keeps}
         onBack={() => navigate("home")}
       />}
-      {tab === "account" && <><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /><KeepDeliveryAdmin key={session.user.id} accountId={session.user.id} /><KeepAccountDashboard key={session.user.id + ":" + displayName}
+      {tab === "account" && <KeepAccountDashboard key={session.user.id}
         displayName={displayName} email={session.user.email ?? ""}
         created={keeps.length + (cloudDraft?.active&&!keeps.some(k=>k.id===cloudDraft.publicationId)?1:0)}
         published={keeps.filter(k=>k.status==="ready"&&!!k.published_at).length}
@@ -258,7 +258,10 @@ function KeepDashboard() {
           const anchor=document.createElement("a");anchor.href=url;anchor.download="my-keep-details.json";document.body.appendChild(anchor);anchor.click();anchor.remove();window.setTimeout(()=>URL.revokeObjectURL(url),1000);
           toast.success("Keep details downloaded");
         }}
-        onSignOut={signOut}/></>} 
+        onSignOut={signOut}>
+        <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
+        <KeepDeliveryAdmin key={session.user.id} accountId={session.user.id} />
+      </KeepAccountDashboard>}
     </>}
   </div>
   </main>;
