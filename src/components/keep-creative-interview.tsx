@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Mic, Square, Sparkles } from "lucide-react";
 import { fetchCreativeQuestion, transcribeAudio, type InterviewContext } from "@/lib/keep-ai";
 import type { CreativeStory } from "@/lib/keep-project";
@@ -44,9 +44,11 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
   const [notice,setNotice]=useState("");
   const recorder=useRecorder();
   const [cloudSaving,setCloudSaving]=useState(false);
+  const pendingCloud=useRef<Promise<void>|null>(null);
+  const failedCloud=useRef("");
   const [cloudNotice,setCloudNotice]=useState("");
-  useEffect(()=>{if(!cloudAutosave||busy||cloudSaving||draft.completed||!draft.relationship.trim())return;const next={...draft,unfinishedAnswer:answer,interviewMode:mode,completed:false};const serialized=JSON.stringify(next);if(serialized===savedBase)return;const timer=window.setTimeout(()=>{setCloudSaving(true);setCloudNotice("Saving your draft…");void onSave(next).then(()=>{setSavedBase(serialized);setCloudNotice("Draft saved privately.");}).catch(()=>setCloudNotice("Cloud save paused. Your words remain on this device.")).finally(()=>setCloudSaving(false));},1500);return()=>window.clearTimeout(timer);},[cloudAutosave,busy,cloudSaving,draft,answer,mode,savedBase,onSave]);
-  const save=async(next:CreativeStory)=>{next={...next,unfinishedAnswer:undefined,interviewMode:mode};await onSave(next);setSavedBase(JSON.stringify(next));setDraft(next);};
+  useEffect(()=>{if(!cloudAutosave||busy||cloudSaving||draft.completed||!draft.relationship.trim())return;const next={...draft,unfinishedAnswer:answer,interviewMode:mode,completed:false};const serialized=JSON.stringify(next);if(serialized===savedBase||serialized===failedCloud.current)return;const timer=window.setTimeout(()=>{setCloudSaving(true);setCloudNotice("Saving your draft…");pendingCloud.current=onSave(next).then(()=>{setSavedBase(serialized);setCloudNotice("Draft saved privately.");}).catch(()=>{failedCloud.current=serialized;setCloudNotice("Cloud save paused. Your words remain on this device.");}).finally(()=>{pendingCloud.current=null;setCloudSaving(false);});},1500);return()=>window.clearTimeout(timer);},[cloudAutosave,busy,cloudSaving,draft,answer,mode,savedBase,onSave]);
+  const save=async(next:CreativeStory)=>{next={...next,unfinishedAnswer:undefined,interviewMode:mode};await pendingCloud.current;await onSave(next);setSavedBase(JSON.stringify(next));setDraft(next);};
   const run=async(initialPhase:InterviewPhase,fn:()=>Promise<void>)=>{setPhase(initialPhase);setError("");setNotice("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Something went wrong. Please try again.");}finally{setPhase(null);}};
   const question=async(answers:CreativeStory["answers"])=>fetchCreativeQuestion({...context,relationship:draft.relationship,contributors:[],answers},name);
   const advance=()=>void run("saving",async()=>{
