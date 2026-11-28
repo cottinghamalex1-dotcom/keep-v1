@@ -1,3 +1,4 @@
+import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { activeKeepSession, readKeepSession } from "@/lib/keep-cloud";
@@ -115,6 +116,11 @@ function KeepDashboard() {
   }, []);
   const signOut = useCallback(() => { localStorage.removeItem(sessionKey); setSession(null); setAccountLoadedFor(null); setCards([]); setKeeps([]); setThumbnails({}); setCloudDraft(null); setDisplayName(""); setTab("home"); }, []);
   useEffect(() => { setSession(readSession()); setReady(true); }, []);
+  useEffect(() => {
+    if (!session || accountLoadedFor !== session.access_token) return;
+    const destination = new URLSearchParams(window.location.search).get("next");
+    if (destination === "admin" || destination === "support") window.location.replace("/" + destination);
+  }, [session?.access_token, accountLoadedFor]);
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -234,7 +240,7 @@ function KeepDashboard() {
         keeps={keeps}
         onBack={() => navigate("home")}
       />}
-      {tab === "account" && <><KeepDeliveryAdmin key={session.user.id} accountId={session.user.id} /><KeepAccountDashboard key={session.user.id + ":" + displayName}
+      {tab === "account" && <><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /><KeepDeliveryAdmin key={session.user.id} accountId={session.user.id} /><KeepAccountDashboard key={session.user.id + ":" + displayName}
         displayName={displayName} email={session.user.email ?? ""}
         created={keeps.length + (cloudDraft?.active&&!keeps.some(k=>k.id===cloudDraft.publicationId)?1:0)}
         published={keeps.filter(k=>k.status==="ready"&&!!k.published_at).length}
