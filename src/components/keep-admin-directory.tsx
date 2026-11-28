@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, ExternalLink, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Database, ExternalLink, Search } from "lucide-react";
 import { listAdminDirectory, type AdminDirectorySection, type AdminDirectoryPage } from "@/lib/keep-commerce-client";
 import { viewingLink } from "@/lib/keep-publish";
 
@@ -43,20 +43,20 @@ export function KeepAdminDirectory({ section, refresh }: { section: AdminDirecto
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [section, offset, search, refresh]);
-  return <section className="mt-6 min-w-0 space-y-4" aria-labelledby="admin-directory-title">
-    <header><h2 id="admin-directory-title" className="font-display text-3xl">{definition.title}</h2><p className="mt-2 text-sm leading-6 text-[#716457]">{definition.description}</p></header>
-    <form className="flex flex-wrap gap-2" onSubmit={e => { e.preventDefault(); setOffset(0); setSearch(query.trim()); }}>
-      <label className="relative min-w-52 flex-1"><Search aria-hidden="true" className="absolute left-3 top-3.5 size-4 text-[#897965]"/><input className="w-full rounded-xl border border-[#D8CFC5] bg-white py-3 pl-10 pr-3 text-sm" aria-label={"Search " + definition.title.toLowerCase()} placeholder="Search records…" value={query} maxLength={160} onChange={e => setQuery(e.target.value)}/></label>
-      <button className="rounded-xl bg-[#25211D] px-5 py-3 text-sm text-white">Search</button>
-      {search && <button type="button" className="rounded-xl border border-[#D8CFC5] px-4 py-3 text-sm" onClick={() => {setQuery("");setSearch("");setOffset(0);}}>Clear</button>}
+  return <section className="keep-admin-section" aria-labelledby="admin-directory-title">
+    <header className="keep-admin-section-heading"><span className="keep-admin-icon"><Database size={21} aria-hidden="true"/></span><div><h2 id="admin-directory-title">{definition.title}</h2><p>{definition.description}</p></div></header>
+    <form className="keep-admin-directory-search" onSubmit={e => { e.preventDefault(); setOffset(0); setSearch(query.trim()); }}>
+      <label className="keep-admin-search"><Search aria-hidden="true" size={18}/><input className="keep-admin-field" aria-label={"Search " + definition.title.toLowerCase()} placeholder="Search records…" value={query} maxLength={160} onChange={e => setQuery(e.target.value)}/></label>
+      <button className="keep-admin-button keep-admin-button--primary">Search</button>
+      {search && <button type="button" className="keep-admin-button" onClick={() => {setQuery("");setSearch("");setOffset(0);}}>Clear</button>}
     </form>
-    {loading && <p role="status" className="rounded-xl border border-[#DED5CB] bg-white p-6 text-sm">Loading records…</p>}
-    {error && <p role="alert" className="rounded-xl border border-[#D5AFA4] bg-[#FFF7F4] p-4 text-sm text-[#853F34]">{error}</p>}
-    {data && <><p role="status" className="text-xs text-[#716457]">{data.total.toLocaleString()} matching records</p>
-      {data.rows.length === 0 ? <div className="rounded-2xl border border-[#DED5CB] bg-white p-8 text-center"><h3 className="font-display text-2xl">No records found.</h3><p className="mt-2 text-sm text-[#716457]">New records will appear here automatically.</p></div> :
-        <div className="overflow-x-auto rounded-2xl border border-[#DED5CB] bg-white"><table className="w-full border-collapse text-left text-sm"><thead className="bg-[#EEE7DF] text-xs text-[#695846]"><tr>{definition.columns.map(([key,label]) => <th scope="col" key={key} className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead>
-          <tbody>{data.rows.map((row,index) => <tr key={String(row.id ?? row.keep_id ?? index) + index} className="border-t border-[#E9E0D7]">{definition.columns.map(([key]) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{key === "viewing_token" && typeof row[key] === "string" && row[key] ? <a href={viewingLink(row[key])} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">Open Keep <ExternalLink className="size-3"/></a> : formatValue(key,row[key])}</td>)}</tr>)}</tbody></table></div>}
-      <div className="flex items-center justify-between gap-4 text-xs text-[#716457]"><span>{data.total ? offset + 1 : 0}–{Math.min(offset+data.rows.length,data.total)} of {data.total}</span><div className="flex gap-2"><button aria-label="Previous page" disabled={!offset} onClick={() => setOffset(n=>Math.max(0,n-50))} className="rounded-lg border border-[#D8CFC5] p-3 disabled:opacity-40"><ChevronLeft className="size-4"/></button><button aria-label="Next page" disabled={offset+50>=data.total} onClick={() => setOffset(n=>n+50)} className="rounded-lg border border-[#D8CFC5] p-3 disabled:opacity-40"><ChevronRight className="size-4"/></button></div></div>
+    {loading && <p role="status" className="keep-admin-panel text-sm">Loading records…</p>}
+    {error && <p role="alert" className="keep-admin-error">{error}</p>}
+    {data && <><p role="status" className="keep-admin-record-count">{data.total.toLocaleString()} matching records</p>
+      {data.rows.length === 0 ? <div className="keep-admin-empty keep-admin-panel"><span className="keep-admin-icon"><Database size={25} aria-hidden="true"/></span><h3>No records found</h3><p>New records will appear here automatically.</p></div> :
+        <div className="keep-admin-table-wrap"><table className="keep-admin-table"><thead><tr>{definition.columns.map(([key,label]) => <th scope="col" key={key} className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead>
+          <tbody>{data.rows.map((row,index) => <tr key={String(row["id"] ?? row["keep_id"] ?? index) + index}>{definition.columns.map(([key]) => <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">{key === "viewing_token" && typeof row[key] === "string" && row[key] ? <a href={viewingLink(row[key])} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">Open Keep <ExternalLink className="size-3"/></a> : formatValue(key,row[key])}</td>)}</tr>)}</tbody></table></div>}
+      <div className="flex items-center justify-between gap-4 text-xs text-[#716457]"><span>{data.total ? offset + 1 : 0}–{Math.min(offset+data.rows.length,data.total)} of {data.total}</span><div className="flex gap-2"><button aria-label="Previous page" disabled={!offset} onClick={() => setOffset(n=>Math.max(0,n-50))} className="keep-admin-button keep-admin-page-button"><ChevronLeft className="size-4"/></button><button aria-label="Next page" disabled={offset+50>=data.total} onClick={() => setOffset(n=>n+50)} className="keep-admin-button keep-admin-page-button"><ChevronRight className="size-4"/></button></div></div>
     </>}
   </section>;
 }

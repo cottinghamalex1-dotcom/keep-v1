@@ -49,8 +49,14 @@ describe("administrator route guards", () => {
     mock.admin.mockResolvedValue(true);
     mock.directory.mockResolvedValue({total:51,rows:[{id:"opaque",name:"Test customer",email:"test@example.invalid",keeps:1,verified:true}]});
     await adminRoute();
-    expect(await screen.findByText("Keep studio.")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Admin Dashboard" })).toBeTruthy();
     expect(mock.request).toHaveBeenCalledTimes(4);
+    expect(screen.queryByText("Private admin")).toBeNull();
+    const selector = screen.getByRole("combobox", { name: "Workspace" });
+    fireEvent.change(selector, { target: { value: "support" } });
+    expect(await screen.findByText("No support cases")).toBeTruthy();
+    fireEvent.change(selector, { target: { value: "orders" } });
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"Customers"}));
     expect(await screen.findByText("Test customer")).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"Next page"}));
