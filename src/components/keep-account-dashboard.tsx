@@ -150,7 +150,6 @@ export function KeepAccountDashboard({ displayName, email, created, published, d
     </section>
     <div className="keep-account-footer">
       <button type="button" onClick={onSignOut} className="keep-account-sign-out"><LogOut className="size-4" aria-hidden="true" /> Sign out</button>
-      <p className="font-display">Some things are worth keeping.</p>
     </div>
   </div>;
 }

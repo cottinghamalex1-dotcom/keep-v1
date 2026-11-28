@@ -88,7 +88,6 @@
 .keep-account-footer { display: grid; gap: 17px; padding: 3px 0 8px; text-align: center; }
 .keep-account-sign-out { min-height: 49px; display: flex; justify-content: center; align-items: center; gap: 9px; border: 1px solid #cfc1b0; border-radius: 11px; color: #6c5540; font-size: 13px; font-weight: 600; background: transparent; }
 .keep-account-sign-out:hover { background: #f0eae1; }
-.keep-account-footer p { font-size: 17px; font-style: italic; color: #79634e; }
 .keep-account-order-empty { background: #f7f2ea; border: 1px solid #eee4d7; border-radius: 12px; padding: 15px; }
 .keep-account-order-empty strong { display: block; font-size: 14px; font-weight: 600; margin-bottom: 4px; color: #46392d; }
 .keep-account-order-list { border-top: 1px solid #e5ddd2; }
