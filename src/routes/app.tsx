@@ -13,12 +13,13 @@ import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { KeepCollectionCard } from "@/components/keep-collection-card";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
+import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
 import { clearDraft, loadDraft, projectBlobIds } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowRight, Gift, Heart, LockKeyhole, LogOut, Plus, ChevronDown, BookOpen, ExternalLink, Link2, Check } from "lucide-react";
+import { ArrowRight, Gift, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/app")({
@@ -179,28 +180,14 @@ function KeepDashboard() {
     } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't sign in"); }
     finally { setBusy(false); }
   };
-  const button = "w-full rounded-xl bg-primary px-5 py-3.5 text-sm font-medium text-primary-foreground disabled:opacity-50 hover:bg-primary/90";
-  const secondary = "keep-editorial-surface px-4 py-4 text-sm";
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"}`}>
-    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${session && tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
-    {!session ? <section className="mx-auto max-w-sm pt-12">
-      <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-xl border border-[#B8A999]/30"><LockKeyhole className="text-[#6A5849]" /></div>
-      <h1 className="font-display text-[31px] leading-tight">{register ? "Create your Keep account" : "Welcome back"}</h1>
-      <p className="mb-8 mt-4 text-sm leading-7 text-muted-foreground">{register ? "Create an account to save and revisit your Keep. During prelaunch, checkout and purchase verification are not yet active." : "Log in to return to your Keeps and continue editing where you left off."}</p>
-      <form onSubmit={(e) => void submit(e)} className="space-y-4">
-        {register && <label className="block text-xs text-foreground/75">Your name<input className="mt-2 w-full rounded-xl border border-border/80 bg-card p-4 text-base text-foreground" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" required /></label>}
-        <label className="block text-xs text-foreground/75">Email address<input type="email" className="mt-2 w-full rounded-xl border border-border/80 bg-card p-4 text-base text-foreground" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></label>
-        <label className="block text-xs text-foreground/75">Password<input type="password" minLength={6} className="mt-2 w-full rounded-xl border border-border/80 bg-card p-4 text-base text-foreground" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={register ? "new-password" : "current-password"} required /></label>
-        <button disabled={busy} className={button}>{busy ? "Please wait…" : register ? "Create account" : "Sign in"}</button>
-      </form>
-      <button type="button" className="mt-6 block text-sm text-[#6A5849] underline-offset-4 hover:underline" onClick={() => setRegister(!register)}>{register ? "Already have an account? Log in" : "New to Keep? Create an account"}</button>
-      <div className="mt-7 border-t border-border/80 pt-6">
-        <p className="text-sm font-medium">New to Keep?</p>
-        <p className="mt-2 text-xs leading-6 text-muted-foreground">Start by choosing your card. After checkout, you can create an account and return here to make your Keep.</p>
-        <a href="https://keep-official-review-nov9.candypesto.chatgpt.site/shop" className="mt-4 inline-flex min-h-11 items-center gap-2 border-b border-[#6A5849] text-sm text-[#6A5849]">Preview Keep packages <ArrowRight className="size-4" /></a>
-      </div>
-    </section> : <>
+    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
+    {!session ? <KeepCustomerAuth
+      register={register} busy={busy} email={email} password={password} name={name}
+      onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
+      onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
+    /> : <>
       {tab === "home" && <section className="keep-horizon-hero relative mb-9 pt-11 text-center"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></section>}
       {tab === "home" && <div className="space-y-4">
 
