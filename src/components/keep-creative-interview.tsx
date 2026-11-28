@@ -36,9 +36,10 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone}:{name:s
   const [phase,setPhase]=useState<InterviewPhase|null>(null);
   const busy=phase!==null;
   const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
   const recorder=useRecorder();
   const save=async(next:CreativeStory)=>{await onSave(next);setDraft(next);};
-  const run=async(initialPhase:InterviewPhase,fn:()=>Promise<void>)=>{setPhase(initialPhase);setError("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Something went wrong. Please try again.");}finally{setPhase(null);}};
+  const run=async(initialPhase:InterviewPhase,fn:()=>Promise<void>)=>{setPhase(initialPhase);setError("");setNotice("");try{await fn();}catch(e){setError(e instanceof Error?e.message:"Something went wrong. Please try again.");}finally{setPhase(null);}};
   const question=async(answers:CreativeStory["answers"])=>fetchCreativeQuestion({...context,relationship:draft.relationship,contributors:[],answers},name);
   const advance=()=>void run("saving",async()=>{
     const answers=[...draft.answers,{question:draft.question!,transcript:answer.trim()}];
@@ -51,7 +52,9 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone}:{name:s
   });
   const start=()=>void run("preparing",async()=>{
     setMode("guided");
-    await save({...draft,completed:false,question:draft.question||await question(draft.answers)});
+    const saved={...draft,completed:false};
+    await save(saved);
+    if(!saved.question)await save({...saved,question:await question(saved.answers)});
   });
   if(draft.completed)return <section className="keep-creative-interview"><h2 className="keep-editorial-title">{name}’s memories</h2>{draft.answers.map((a,i)=><label key={i} className="block text-sm font-medium">{a.question}<textarea className={field} rows={4} disabled={busy} value={a.transcript} onChange={e=>setDraft({...draft,answers:draft.answers.map((x,j)=>j===i?{...x,transcript:e.target.value}:x)})}/></label>)}{draft.written!==undefined&&<textarea aria-label="Your own words" className={field} rows={6} disabled={busy} value={draft.written} onChange={e=>setDraft({...draft,written:e.target.value})}/>}{phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={busy||(!draft.answers.some(a=>a.transcript.trim())&&!draft.written?.trim())} onClick={()=>void run("saving",async()=>{await save(draft);onDone();})}><span>Save my memories</span>{actionIcon(<ArrowRight size={18}/>)}</button>}{error&&<p role="alert">{error}</p>}</section>;
   return <section className="keep-creative-interview">
@@ -71,13 +74,15 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone}:{name:s
         <button type="button" disabled={busy||recorder.status==="requesting"} className={secondary} onClick={()=>void run(recorder.status==="recording"?"transcribing":"microphone",async()=>{if(recorder.status==="recording"){const take=await recorder.stop();if(take){const words=await transcribeAudio(take.blob,take.mimeType);if(!words)throw new Error("No words were detected. Please type your answer.");setAnswer(old=>[old,words].filter(Boolean).join(" "));}}else if(!await recorder.start())throw new Error("Microphone unavailable. You can type instead.");})}>{recorder.status==="recording"?<><Square size={18}/> Stop and transcribe</>:<><Mic size={18}/> Speak your answer</>}</button>
         <button type="button" className={primary} disabled={!answer.trim()||busy||recorder.status==="recording"} onClick={advance}><span>{draft.answers.length===4?"Submit my memories":"Continue"}</span>{actionIcon(<ArrowRight size={18}/>)}</button>
       </>:<button type="button" className={primary} onClick={start}><span>Continue interview</span>{actionIcon(<ArrowRight size={18}/>)}</button>}
-      {!busy&&<button type="button" disabled={recorder.status==="recording"} className="keep-creative-interview__alternate" onClick={()=>setMode("written")}>Write my own words instead</button>}
+      {!busy&&<button type="button" disabled={recorder.status==="recording"} className="keep-creative-interview__alternate" onClick={()=>void run("saving",async()=>{if(answer.trim()&&draft.question){await save({...draft,answers:[...draft.answers,{question:draft.question,transcript:answer.trim()}],question:undefined});setAnswer("");}setMode("written");})}>Write my own words instead</button>}
     </div>}
     {mode==="written"&&<div className="keep-creative-interview__question"><textarea aria-label="Your own words" value={draft.written??""} maxLength={12000} rows={8} className={field} onChange={e=>setDraft({...draft,written:e.target.value})} placeholder="A memory, a thank you, something you have always wanted to say…" disabled={busy}/>
       {phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:true});onDone();})}><span>Submit my words</span>{actionIcon(<ArrowRight size={18}/>)}</button>}
-      {!busy&&<button type="button" className="keep-creative-interview__alternate" disabled={!draft.relationship.trim()} onClick={start}>Prefer guided questions? {draft.answers.length?"Continue interview":"Start interview"}</button>}
+      {!busy&&<button type="button" className={secondary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:false});setNotice("Your draft is saved. You can return and finish later.");})}>Save draft for later</button>}
+      {!busy&&<button type="button" className="keep-creative-interview__alternate" disabled={!draft.relationship.trim()||draft.answers.length>=5} onClick={start}>Prefer guided questions? {draft.answers.length?"Continue interview":"Start interview"}</button>}
       {!busy&&draft.answers.length>0&&<p className="text-xs text-muted-foreground">Your earlier answers are kept and included with your written words.</p>}
     </div>}
+    {notice&&<p role="status" className="rounded-lg bg-[#F1EBE2] p-3 text-sm">{notice}</p>}
     {error&&<p role="alert" className="rounded-lg bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error}</p>}
   </section>;
 }
