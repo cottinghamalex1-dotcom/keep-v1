@@ -59,7 +59,6 @@ export function KeepAccountDashboard({ displayName, email, created, published, d
 
   return <div className="keep-account">
     <div className="keep-account-heading">
-      <p className="keep-account-eyebrow">Your personal space</p>
       <h1 className="keep-editorial-title">Your account</h1>
       <p>Manage your Keeps, orders and personal details.</p>
     </div>
@@ -67,8 +66,7 @@ export function KeepAccountDashboard({ displayName, email, created, published, d
       <div className="keep-account-profile">
         <div className="keep-account-avatar" aria-hidden="true">{initials || <UserRound className="size-6" />}</div>
         <div className="min-w-0 flex-1">
-          <p className="keep-account-eyebrow">Your profile</p>
-          <h2 id="keep-account-profile" className="font-display">{displayName || "Your Keep account"}</h2>
+          <h2 id="keep-account-profile" className="font-display">{displayName || "Add your name"}</h2>
           {email && <p className="keep-account-profile-email">{email}</p>}
         </div>
       </div>

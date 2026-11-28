@@ -1,7 +1,8 @@
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
-import { activeKeepSession, readKeepSession } from "@/lib/keep-cloud";
+import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
+import { resolveKeepAccountName } from "@/lib/keep-account-name";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 import { viewingLink } from "@/lib/keep-publish";
 import { KeepLibraryCard, type KeepLibraryItem } from "@/components/keep-library-card";
@@ -30,7 +31,7 @@ export const Route = createFileRoute("/app")({
 });
 const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
 const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
-type Session = { access_token: string; refresh_token: string; expires_at?: number; user: { id: string; email?: string } };
+type Session = KeepSession;
 type Card = { id: string; card_code: string; recipient_label: string | null; status: string; creator_id: string | null; recipient_id: string | null; keep_id: string | null };
 type Keep = KeepLibraryItem;
 const sessionKey = "keep-app-session";
@@ -241,7 +242,7 @@ function KeepDashboard() {
         onBack={() => navigate("home")}
       />}
       {tab === "account" && <KeepAccountDashboard key={session.user.id}
-        displayName={displayName} email={session.user.email ?? ""}
+        displayName={resolveKeepAccountName(displayName, session.user.user_metadata)} email={session.user.email ?? ""}
         created={keeps.length + (cloudDraft?.active&&!keeps.some(k=>k.id===cloudDraft.publicationId)?1:0)}
         published={keeps.filter(k=>k.status==="ready"&&!!k.published_at).length}
         drafts={keeps.filter(k=>k.status!=="ready"||!k.published_at).length + (cloudDraft?.active&&!keeps.some(k=>k.id===cloudDraft.publicationId)?1:0)}
