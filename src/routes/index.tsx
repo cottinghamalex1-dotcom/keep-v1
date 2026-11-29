@@ -2452,6 +2452,7 @@ function KeepApp() {
       isPersisted={!!rec?.audioId || !!rec?.demo}
       hasRecording={!!rec?.audioUrl || !!rec?.demo}
       returnToEditor={returnToEditorAfterRecording}
+      continueLabel={usesRemoteRecording(project) ? "Continue to finishing touches" : undefined}
       onRetry={() => void retryCaptionSync()}
       onRecordAgain={() => {
         captionSyncToken.current++;

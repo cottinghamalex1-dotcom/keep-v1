@@ -35,6 +35,36 @@ describe("Photo-first recording flow", () => {
     expect(nextAfterMessage(remote, false)).toBe("remoteInvite");
     expect(nextAfterMedia(remote, 0, 12)).toBe("storyStyle");
   });
+  it("skips the duplicate media and framing steps after combining remote voices", () => {
+    const framedPhoto = { ...photo, remoteMediaId: "shared-photo", focusX: 72, focusY: 35, zoom: 1.22 };
+    const shared = draft({
+      voiceMode: "together", voiceRecordingLocation: "remote", collaborativeCreative: true,
+      stage: "recorded", finalVoiceRecording: voice, memories: [framedPhoto], selfieBaseMedia: [framedPhoto],
+    });
+    expect(nextAfterVoice(shared)).toBe("storyStyle");
+    // No extra upload is required even when contributors intentionally shared no photos.
+    expect(nextAfterVoice({ ...shared, memories: [], selfieBaseMedia: [] })).toBe("storyStyle");
+    // The same handoff applies to remote groups that wrote a single shared script.
+    expect(nextAfterVoice({ ...shared, collaborativeCreative: false })).toBe("storyStyle");
+    expect(shared.memories).toEqual([framedPhoto]);
+    expect(shared.selfieBaseMedia).toEqual([framedPhoto]);
+  });
+  it("recovers saved remote drafts stuck in the redundant media flow without skipping explicit edits", () => {
+    const shared = draft({
+      voiceMode: "together", voiceRecordingLocation: "remote", collaborativeCreative: true,
+      finalVoiceRecording: voice, memories: [photo],
+    });
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "memories" })).toBe("storyStyle");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "memories" })).toBe("storyStyle");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing" })).toBe("storyStyle");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "editor" })).toBe("framing");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "remoteInvite" })).toBe("framing");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "remoteInvite" })).toBe("remoteInvite");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "memories", finalVoiceRecording: null })).toBe("memories");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", finalVoiceRecording: null })).toBe("framing");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "memories", voiceMode: "solo" })).toBe("memories");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "memories", voiceRecordingLocation: "in_person" })).toBe("memories");
+  });
   it("does not jump into the editor after uploading photos before recording", () => {
     expect(resumeKeepRecordingFlow(draft({ stage: "memories", memories: [photo] }))).toBe("memories");
     expect(resumeKeepRecordingFlow(draft({ stage: "framing", framingReviewIndex: 0, memories: [photo] }))).toBe("framing");

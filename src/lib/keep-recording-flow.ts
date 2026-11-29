@@ -22,7 +22,8 @@ export function nextAfterMedia(project: KeepProject, momentCount: number, sugges
 }
 
 export function nextAfterVoice(project: KeepProject): "storyStyle" | "memories" {
-  return project.recordingVisualMode ? "storyStyle" : "memories";
+  // Remote groups already collect and review their shared moments before combining voices.
+  return usesRemoteRecording(project) || project.recordingVisualMode ? "storyStyle" : "memories";
 }
 
 /** Uploaded photos are no longer proof that narration or story creation is finished. */
@@ -32,6 +33,13 @@ export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesReques
   const stage = resumeKeepCreationStage(project.stage || "recipient");
   if(stage==="collaboration")return stage;
   if(project.voiceMode==="together"&&!project.messageParagraphs.length&&["path","interview","summary","write"].includes(stage))return "collaboration";
+  // Recover remote drafts stranded in the old post-combination upload/review
+  // loop, without skipping deliberate framing from the editor or shared media.
+  if (usesRemoteRecording(project) && project.finalVoiceRecording &&
+      (stage === "memories" || (stage === "framing" &&
+        (!project.framingReviewOrigin || project.framingReviewOrigin === "memories")))) {
+    return "storyStyle";
+  }
   if (stage === "memories" || stage === "framing" || stage === "storyStyle" || stage === "recorded" || stage === "remoteInvite") return stage;
   if (["recordPrep", "record", "groupRecord"].includes(stage) && !usesRemoteRecording(project)) {
     // Older unfinished voice-first drafts can now select visuals before recording.

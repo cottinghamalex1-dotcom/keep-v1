@@ -41,6 +41,13 @@ describe("voice confirmation after recording", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   });
 
+  it("names the next step explicitly after combining remote voices", () => {
+    render(<KeepVoiceTransition {...defaults} continueLabel="Continue to finishing touches" />);
+    fireEvent.click(screen.getByRole("button", { name: "Continue to finishing touches" }));
+    expect(defaults.onContinue).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("button", { name: "Continue my Keep" })).not.toBeInTheDocument();
+  });
+
   it("gives an editor re-recording an appropriate return button", () => {
     render(<KeepVoiceTransition {...defaults} returnToEditor/>);
     fireEvent.click(screen.getByRole("button", { name: /Back to my Keep/ }));
