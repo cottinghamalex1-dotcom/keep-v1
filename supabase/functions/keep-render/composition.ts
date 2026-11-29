@@ -93,6 +93,26 @@ export function musicEnvelope(introSeconds: number, voiceDuration: number, fadeI
   };
 }
 
+/** Sample a raised-cosine ramp so both playback and MP4 rendering use
+ * gently eased, continuous gain at the narration handoff. The soundtrack
+ * remains one uninterrupted source; only its amplitude changes. */
+export function musicGainPoints(introSeconds: number, voiceDuration: number, level: number, under: number, outro: number, fadeIn?: number, fadeOut?: number): Array<[number, number]> {
+  const e = musicEnvelope(introSeconds, voiceDuration, fadeIn, fadeOut);
+  const points: Array<[number, number]> = [[0, 0], [e.introPeak, level], [e.duckStart, level]];
+  const steps = 16;
+  for (let step = 1; step <= steps; step++) {
+    const progress = step / steps;
+    const eased = (1 - Math.cos(Math.PI * progress)) / 2;
+    points.push([e.duckStart + (e.duckEnd - e.duckStart) * progress, level + (under - level) * eased]);
+  }
+  points.push([e.voiceEnd, under], [e.outroRise, outro], [e.outroFadeStart, outro], [e.outroEnd, 0]);
+  return points;
+}
+
+// A short de-click attack protects the first decoded samples without
+// noticeably delaying or fading away the speaker's first word.
+export const KEEP_VOICE_ATTACK_SECONDS = 0.04;
+
 
 /**
  * Gives recipients enough uninterrupted music to read their dedication,

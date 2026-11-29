@@ -139,3 +139,22 @@ describe("editor to MP4 composition parity",()=>{
   });
 
 });
+
+it("renders the same smooth audio handoff without cutting or restarting the music", async () => {
+  const project = p(), sources = s();
+  const clips = buildShotstackEdit(project, sources).timeline.tracks.flatMap(t => t.clips);
+  const music = clips.filter(c => c.asset.src === sources.musicUrl);
+  expect(music).toHaveLength(1);
+  const volume = music[0]!.asset.volume as Array<{from:number;to:number;start:number;length:number}>;
+  expect(volume.length).toBeGreaterThan(20);
+  expect(volume[0]!.from).toBe(0);
+  for (let i = 1; i < volume.length; i++) {
+    expect(volume[i]!.from).toBe(volume[i - 1]!.to);
+    expect(volume[i]!.start).toBeCloseTo(volume[i - 1]!.start + volume[i - 1]!.length, 2);
+  }
+  const voice = clips.find(c => c.asset.src === sources.voiceUrl)!;
+  expect(voice.start).toBeCloseTo(keepOpeningLeadSeconds(project.openingMessage, true), 3);
+  expect(voice.asset.volume).toMatchObject([{from:0,to:0.65,start:0,length:0.04},{from:0.65,to:0.65,start:0.04,length:29.96}]);
+  expect(await renderRevisionHash(project)).not.toBe(await renderRevisionHash(project, "full-screen-guided-framing-v4"));
+  expect(await renderRevisionHash(project)).toBe(await recipientHash(project));
+});

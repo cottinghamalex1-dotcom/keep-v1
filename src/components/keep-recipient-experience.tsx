@@ -524,7 +524,7 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         <h1 className="mt-3 truncate font-display text-[clamp(39px,9vw,56px)] leading-none tracking-[-.055em]">{name}</h1>
         <p className="mt-2 text-xs text-[#8B7D70]">{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
       </div>
-      {audioUrl && <audio ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="metadata"
+      {audioUrl && <audio ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
         onWaiting={onBuffering}
