@@ -56,10 +56,10 @@ describe("creative collaboration",()=>{
     const save=vi.fn().mockResolvedValue(undefined);
     const done=vi.fn();
     render(<KeepCreativeInterview name="Alex" context={ctx} story={emptyStory("grandson")} onSave={save} onDone={done}/>);
-    expect(screen.queryByText("100–150 words")).not.toBeInTheDocument();
+    expect(screen.queryByText("150–195 words")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/I know what I want to say/}));
     const field=screen.getByRole("textbox",{name:"Your own words"});
-    expect(field).toHaveAccessibleDescription(/100–150 words/);
+    expect(field).toHaveAccessibleDescription(/150–195 words/);
     expect(screen.getByText("A little guidance.")).toBeInTheDocument();
     fireEvent.change(field,{target:{value:"Grandma, I love you."}});
     fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));

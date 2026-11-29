@@ -5,6 +5,8 @@ import { KeepRemoteCreativeGuest, KeepRemoteScriptReview, KeepRemoteApprovalWait
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { KeepContributorConfirmation } from "@/components/keep-contributor-confirmation";
+import { KEEP_TARGET_LENGTH, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
+import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
 import { viewFinishedCollaboration, resolveRemoteInvitation, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
@@ -217,7 +219,7 @@ export function KeepRemoteContributor() {
       {error&&<p role="alert" className="mt-2 text-[11px] text-[#9D4C3B]">{error}</p>}
     </section>}
     <KeepRemoteMediaContributor token={token} mediaCount={invite.mediaCount??0}
-      contributorCount={invite.contributorCount??1} totalWordCount={invite.totalWordCount??0}
+      contributorCount={remoteContributionCount(invite)} totalWordCount={invite.totalWordCount??0}
       onBusyChange={setMediaBusy} onUploaded={count=>setInvite(old=>old?{...old,mediaCount:count}:old)}/>
     <button type="button" disabled={mediaBusy||sending||!!selfieRetry} onClick={continueFromMedia} className="mt-4 keep-contribution-action keep-contribution-action--finish">
       <span>{spaceMediaOnly?"Return to collaboration":pending.length>0?(started?"Return to recording":"Continue to recording"):"I'm finished · Thank you"}</span>
@@ -248,7 +250,7 @@ export function KeepRemoteContributor() {
     <p className="mt-10 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">YOUR RECORDING PLAN</p>
     <h1 className="mt-3 font-display text-[clamp(38px,10vw,50px)] leading-[1.08] tracking-[-.03em]">A few short sections. One meaningful message.</h1>
     <p className="mt-4 text-[13px] leading-7 text-[#76695E]">
-      You have {invite.parts.length} {invite.parts.length===1?"section":"sections"} to record for {invite.recipientName}. Your own words appear in the teleprompter, one section at a time.
+      You have {invite.parts.length} {invite.parts.length===1?"section":"sections"} to record for {invite.recipientName}. Your own words appear in the teleprompter, one section at a time. Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(invite.parts.map(part=>part.text).join(" "))))} aloud. The whole Keep is ideally {KEEP_TARGET_LENGTH}.
     </p>
     <div className="mt-7 rounded-[20px] border border-[#DFD3C5] bg-[#FFFCF7] p-5">
       <div className="flex items-center justify-between gap-3">

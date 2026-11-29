@@ -7,6 +7,7 @@ import {
   KEEP_TARGET_MAX_WORDS,
   KEEP_TARGET_MIN_WORDS,
   KEEP_WORDS_PER_MINUTE,
+  KEEP_TARGET_LENGTH,
 } from "@/lib/keep-length";
 import "./keep-writing-step.css";
 
@@ -142,7 +143,7 @@ export function KeepWritingStep({
       >
         <div className="keep-writer__guide-head">
           <span>Make it yours</span>
-          <span>2–3 min suggested</span>
+          <span>{KEEP_TARGET_LENGTH} suggested</span>
         </div>
         <div className="keep-writer__progress" aria-hidden="true">
           <div style={{ width: `${Math.min(100, (words / KEEP_TARGET_MAX_WORDS) * 100)}%` }} />

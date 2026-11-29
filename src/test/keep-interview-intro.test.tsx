@@ -11,6 +11,7 @@ describe("Keep AI interview introduction", () => {
     const dialog = screen.getByRole("dialog", { name: /Your best words are your own/i });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByText(/8–10 questions/)).toBeInTheDocument();
+    expect(screen.getByText(/1:30–2:00 message/)).toBeInTheDocument();
     expect(screen.getByText("Say as much as you can.")).toBeInTheDocument();
     expect(screen.getByText("Be specific.")).toBeInTheDocument();
     expect(screen.getByText("Don't try to sound polished.")).toBeInTheDocument();
