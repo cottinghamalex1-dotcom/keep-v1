@@ -10,8 +10,8 @@ export const KEEP_VOICE_GROUPS: { title: string; choices: VoiceChoice[] }[] = [
     { key: "soft", title: "Soft", description: "Gentle & soothing" },
   ] },
   { title: "Creative voice", choices: [
-    { key: "vintage", title: "Vintage", description: "Nostalgic radio tone" },
-    { key: "radio", title: "Radio", description: "Classic broadcast" },
+    { key: "vintage", title: "Vintage", description: "Nostalgic cassette warmth" },
+    { key: "radio", title: "Radio", description: "Classic AM broadcast" },
     { key: "dreamscape", title: "Dreamscape", description: "Ethereal & cinematic" },
   ] },
 ];
@@ -36,6 +36,7 @@ export type VoiceProfile = {
   compressorRelease: number;
   makeUp: number;
   roomMix?: number;
+  saturationMix?: number;
 };
 export const KEEP_VOICE_PROFILES: Record<VoiceTone, VoiceProfile> = {
   natural: {
@@ -68,19 +69,21 @@ export const KEEP_VOICE_PROFILES: Record<VoiceTone, VoiceProfile> = {
     compressorThreshold: -32, compressorRatio: 3.8, compressorAttack: 0.005, compressorRelease: 0.42,
     makeUp: 1.12,
   },
+  // Aged magnetic tape: retain vocal body, round the high end, and soften
+  // peaks with gentle analog-style saturation instead of a radio bandpass.
   vintage: {
-    highpassHz: 280, lowShelfDb: -5, lowMidDb: 2.0, presenceHz: 1450, presenceDb: 4.5, highShelfDb: -5,
-    deEssDb: -3, lowpassHz: 4400,
-    compressorThreshold: -30, compressorRatio: 4.2, compressorAttack: 0.006, compressorRelease: 0.20,
-    makeUp: 1.23,
+    highpassHz: 85, lowShelfDb: 2.8, lowMidDb: 3.2, presenceHz: 1850, presenceDb: 1.3, highShelfDb: -5.5,
+    deEssDb: -3.5, lowpassHz: 7600,
+    compressorThreshold: -27, compressorRatio: 3.7, compressorAttack: 0.009, compressorRelease: 0.25,
+    makeUp: 1.16, saturationMix: 0.65,
   },
-  // Deliberately more mid-forward and band-limited than the softer Vintage
-  // treatment. No added broadcast hiss, static, pitch modulation, or noise.
+  // Classic AM speaker: distinctly narrow, mid-forward, tightly compressed
+  // and slightly overdriven, without adding static or altering pitch/timing.
   radio: {
-    highpassHz: 490, lowShelfDb: -9, lowMidDb: -3, presenceHz: 1770, presenceDb: 7, highShelfDb: -8,
-    deEssDb: -4, lowpassHz: 2950,
-    compressorThreshold: -34, compressorRatio: 5.4, compressorAttack: 0.004, compressorRelease: 0.17,
-    makeUp: 1.32,
+    highpassHz: 560, lowShelfDb: -10, lowMidDb: -4, presenceHz: 1550, presenceDb: 9, highShelfDb: -8,
+    deEssDb: -4, lowpassHz: 2650,
+    compressorThreshold: -36, compressorRatio: 8.0, compressorAttack: 0.003, compressorRelease: 0.13,
+    makeUp: 1.48, saturationMix: 0.85,
   },
   // The dry voice carries intelligibility over a short, dark, diffuse room.
   dreamscape: {
@@ -91,9 +94,9 @@ export const KEEP_VOICE_PROFILES: Record<VoiceTone, VoiceProfile> = {
   },
 };
 
-// Previously published Warm/Soft films must sound the same in both Watch and
-// Listen & Read. New publications opt in explicitly to the enhanced treatment.
-const ORIGINAL_WARM_SOFT: Partial<Record<VoiceTone, VoiceProfile>> = {
+// Preserve previously published films in both Watch and Listen & Read.
+// New publications opt in explicitly to the enhanced treatment.
+const ORIGINAL_VOICE_PROFILES: Partial<Record<VoiceTone, VoiceProfile>> = {
   warm: {
     highpassHz: 50, lowShelfDb: 6.0, lowMidDb: 1.2, presenceHz: 2400, presenceDb: -0.5, highShelfDb: -4,
     deEssDb: -2.5, lowpassHz: 10500,
@@ -106,16 +109,31 @@ const ORIGINAL_WARM_SOFT: Partial<Record<VoiceTone, VoiceProfile>> = {
     compressorThreshold: -29, compressorRatio: 3.3, compressorAttack: 0.008, compressorRelease: 0.38,
     makeUp: 1.12,
   },
+  vintage: {
+    highpassHz: 280, lowShelfDb: -5, lowMidDb: 2.0, presenceHz: 1450, presenceDb: 4.5, highShelfDb: -5,
+    deEssDb: -3, lowpassHz: 4400,
+    compressorThreshold: -30, compressorRatio: 4.2, compressorAttack: 0.006, compressorRelease: 0.20,
+    makeUp: 1.23,
+  },
+  radio: {
+    highpassHz: 490, lowShelfDb: -9, lowMidDb: -3, presenceHz: 1770, presenceDb: 7, highShelfDb: -8,
+    deEssDb: -4, lowpassHz: 2950,
+    compressorThreshold: -34, compressorRatio: 5.4, compressorAttack: 0.004, compressorRelease: 0.17,
+    makeUp: 1.32,
+  },
 };
 export function getVoiceProfile(tone: VoiceTone, version: 1 | 2 = 2): VoiceProfile {
-  return (version === 1 ? ORIGINAL_WARM_SOFT[tone] : undefined) ?? KEEP_VOICE_PROFILES[tone] ?? KEEP_VOICE_PROFILES.natural;
+  return (version === 1 ? ORIGINAL_VOICE_PROFILES[tone] : undefined) ?? KEEP_VOICE_PROFILES[tone] ?? KEEP_VOICE_PROFILES.natural;
+}
+function hasEnhancedVoiceProfile(tone: VoiceTone | undefined) {
+  return tone === "warm" || tone === "soft" || tone === "vintage" || tone === "radio";
 }
 export function publicationVoiceMix(mix: AudioMix | undefined): AudioMix | undefined {
-  if (mix?.voiceTone === "warm" || mix?.voiceTone === "soft") return { ...mix, voiceTreatmentVersion: 2 };
+  if (mix && hasEnhancedVoiceProfile(mix.voiceTone)) return { ...mix, voiceTreatmentVersion: 2 };
   return mix;
 }
 export function recipientVoiceMix(mix: AudioMix | undefined): AudioMix | undefined {
-  if (mix?.voiceTone === "warm" || mix?.voiceTone === "soft") return { ...mix, voiceTreatmentVersion: mix.voiceTreatmentVersion ?? 1 };
+  if (mix && hasEnhancedVoiceProfile(mix.voiceTone)) return { ...mix, voiceTreatmentVersion: mix.voiceTreatmentVersion ?? 1 };
   return mix;
 }
 
@@ -137,6 +155,18 @@ export function createDreamscapeImpulse(ctx: BaseAudioContext) {
   const scale = 0.85 / Math.sqrt(energy || 1);
   for (let i = start; i < length; i++) data[i] = data[i]! * scale;
   return impulse;
+}
+
+/** The difference between a soft-clipped signal and the dry signal. Adding
+ * this at a controlled gain gives us a click-free saturation blend without
+ * rerouting the existing narration chain or introducing a delay. */
+export function createSaturationResidual() {
+  const curve = new Float32Array(4097);
+  for (let i = 0; i < curve.length; i++) {
+    const x = 2 * i / (curve.length - 1) - 1;
+    curve[i] = Math.tanh(3 * x) / 3 - x;
+  }
+  return curve;
 }
 
 /** Shared speech processing graph for the live comparison and rendered film. */
@@ -167,6 +197,7 @@ export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTo
   compressor.knee.value = 12;
   const toneMakeUp = ctx.createGain();
   let roomGain: GainNode | undefined;
+  let saturationGain: GainNode | undefined;
 
   const apply = (tone: VoiceTone, initial = false) => {
     const p = getVoiceProfile(tone, version);
@@ -189,8 +220,20 @@ export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTo
     set(compressor.attack, p.compressorAttack);
     set(compressor.release, p.compressorRelease);
     set(toneMakeUp.gain, p.makeUp);
-    // Add the creative wet path only when needed. Natural/Vintage and all old
-    // previews retain exactly their existing dry signal chain. Feedback-free
+    // Blend in only the nonlinear difference, before the final lowpass and
+    // compressor. No oversampling latency, background noise, or music effects.
+    if (p.saturationMix && !saturationGain) {
+      const saturator = ctx.createWaveShaper();
+      saturator.curve = createSaturationResidual();
+      saturationGain = ctx.createGain();
+      saturationGain.gain.value = 0;
+      deEss.connect(saturator);
+      saturator.connect(saturationGain);
+      saturationGain.connect(hissCut);
+    }
+    if (saturationGain) set(saturationGain.gain, p.saturationMix ?? 0);
+    // Add the creative room only when needed. Natural and all old previews
+    // retain their existing dry signal chain. Feedback-free
     // convolution never changes narration timing or the separate music graph.
     if (p.roomMix && !roomGain) {
       const room = ctx.createConvolver();

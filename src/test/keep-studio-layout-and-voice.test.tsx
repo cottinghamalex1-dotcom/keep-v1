@@ -31,11 +31,18 @@ describe("automatic voice polish", () => {
     ]);
     expect(KEEP_VOICE_CHOICES).toHaveLength(6);
     expect(natural).toEqual({highpassHz:70,lowShelfDb:0,lowMidDb:-1,presenceHz:2850,presenceDb:1,highShelfDb:0,deEssDb:-1.5,lowpassHz:15000,compressorThreshold:-24,compressorRatio:2.3,compressorAttack:0.016,compressorRelease:0.24,makeUp:1.04});
-    expect(vintage).toEqual({highpassHz:280,lowShelfDb:-5,lowMidDb:2,presenceHz:1450,presenceDb:4.5,highShelfDb:-5,deEssDb:-3,lowpassHz:4400,compressorThreshold:-30,compressorRatio:4.2,compressorAttack:0.006,compressorRelease:0.20,makeUp:1.23});
+    expect(getVoiceProfile("vintage",1)).toEqual({highpassHz:280,lowShelfDb:-5,lowMidDb:2,presenceHz:1450,presenceDb:4.5,highShelfDb:-5,deEssDb:-3,lowpassHz:4400,compressorThreshold:-30,compressorRatio:4.2,compressorAttack:0.006,compressorRelease:0.20,makeUp:1.23});
     expect(warm.lowShelfDb).toBeGreaterThan(getVoiceProfile("warm",1).lowShelfDb);
     expect(warm.presenceDb).toBeLessThan(getVoiceProfile("warm",1).presenceDb);
     expect(soft.highShelfDb).toBeLessThan(getVoiceProfile("soft",1).highShelfDb);
     expect(soft.deEssDb).toBeLessThan(getVoiceProfile("soft",1).deEssDb);
+    expect(vintage.highpassHz).toBeLessThan(100);
+    expect(vintage.lowShelfDb).toBeGreaterThan(0);
+    expect(vintage.lowpassHz).toBeGreaterThan(7000);
+    expect(vintage.saturationMix).toBeGreaterThan(0);
+    expect(radio.saturationMix).toBeGreaterThan(vintage.saturationMix!);
+    expect(radio.compressorRatio).toBeGreaterThan(vintage.compressorRatio);
+    expect(KEEP_VOICE_CHOICES.find(c => c.key === "vintage")?.description).not.toMatch(/radio/i);
     expect(radio.lowpassHz).toBeLessThan(vintage.lowpassHz);
     expect(radio.highpassHz).toBeGreaterThan(vintage.highpassHz);
     expect(dreamscape.roomMix).toBeGreaterThan(0);
@@ -43,8 +50,8 @@ describe("automatic voice polish", () => {
       expect(getVoiceProfile(tone).roomMix).toBeUndefined();
     }
   });
-  it("preserves existing published Warm and Soft and marks new publications as enhanced", () => {
-    for (const tone of ["warm", "soft"] as const) {
+  it("preserves existing published Warm, Soft, Vintage and Radio and marks new publications as enhanced", () => {
+    for (const tone of ["warm", "soft", "vintage", "radio"] as const) {
       const old = {...defaultAudioMix,voiceTone:tone};
       expect(recipientVoiceMix(old)?.voiceTreatmentVersion).toBe(1);
       expect(publicationVoiceMix(old)?.voiceTreatmentVersion).toBe(2);
