@@ -8,9 +8,14 @@ export type CollaborationPerson = {
   memories: MemoryStatus; approval: ApprovalStatus; recording: RecordingStatus;
   recordingsSaved: number; recordingsTotal: number;
 };
+export type CreatorStage = "combine" | "edit" | "final-touches" | "finish" | "ready";
+export type FilmStatus = "not-started" | "rendering" | "failed" | "ready";
 export type CollaborationProgress = {
   people: CollaborationPerson[];
   published: boolean;
+  /** Only milestones are shared, never the private draft or render paths. */
+  creatorStage?: CreatorStage;
+  filmStatus?: FilmStatus;
   /** The previous published copy can remain available during a new revision. */
   finishedAvailable?: boolean;
 };
@@ -18,7 +23,8 @@ type Part = {index:number;text:string};
 type Person = {id:string;name:string;story?:Story|null};
 type Story = {completed?:boolean;answers?:unknown[];written?:string;question?:string;unfinishedAnswer?:string};
 export type CollaborationDraft = {
-  collaborativeCreative?:boolean; voiceRecordingLocation?:string;
+  collaborativeCreative?:boolean; voiceRecordingLocation?:string; stage?:string;
+  groupVoiceSignature?:string; finalVoiceRecording?:{audioId?:string;demo?:boolean}|null;
   contributors?:Person[]; messageParagraphs?:string[]; paragraphSpeakers?:string[];
   voiceParts?:{paragraphIndex:number;contributorId:string;textFingerprint:string;audioId?:string}[];
 };
@@ -49,7 +55,7 @@ function memoryStatus(story:Story|null|undefined,invited:boolean):MemoryStatus {
 }
 export function collaborationProgress(
   draft:CollaborationDraft|null, invites:CollaborationInvite[], recordings:Recording[],
-  viewerId:string|undefined, publishedProject?:unknown,
+  viewerId:string|undefined, publishedProject?:unknown, filmStatus:FilmStatus="ready",
 ):CollaborationProgress|null {
   const publishedPeople=publishedCollaborationPeople(publishedProject);
   const canViewFinished=publishedPeople.length>1&&(!viewerId||publishedPeople.some(p=>p.id===viewerId));
@@ -65,7 +71,7 @@ export function collaborationProgress(
     ||JSON.stringify(currentPeople.map(p=>p.id))!==JSON.stringify(publishedPeople.map(p=>p.id))
   );
   if(canViewFinished&&!isRevision) {
-    return {published:true,people:publishedPeople.map((p,i)=>({
+    return {published:true,creatorStage:filmStatus==="ready"?"ready":"finish",filmStatus,people:publishedPeople.map((p,i)=>({
       name:p.name,isCreator:i===0,isYou:viewerId?p.id===viewerId:i===0,
       memories:"submitted",approval:"approved",recording:"complete",
       recordingsSaved:0,recordingsTotal:0,
@@ -93,7 +99,20 @@ export function collaborationProgress(
       recordingsSaved:saved,recordingsTotal:parts.length};
   });
   const allApproved=data.every(p=>p.approval==="approved");
-  return {published:false,...(canViewFinished?{finishedAvailable:true}:{}),people:data.map(p=>({
+  const allRecorded=allApproved&&data.every(p=>p.memories==="submitted"&&p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal);
+  // Match the exact locally saved narration signature used by the creator's
+  // editor. A selective re-record or changed script must reopen this milestone.
+  const signature=(draft.messageParagraphs??[]).map((text,i)=>{
+    const speaker=draft.paragraphSpeakers?.[i]||people[i%people.length]?.id||"";
+    const part=draft.voiceParts?.find(p=>p.paragraphIndex===i&&p.contributorId===speaker&&p.textFingerprint===text.trim()&&!!p.audioId);
+    return [speaker,text.trim(),part?.audioId??""].join("::");
+  }).join("\n");
+  const hasAllLocalParts=(draft.messageParagraphs??[]).every((text,i)=>!text.trim()||draft.voiceParts?.some(p=>p.paragraphIndex===i&&p.contributorId===(draft.paragraphSpeakers?.[i]||people[i%people.length]?.id)&&p.textFingerprint===text.trim()&&!!p.audioId));
+  const combined=allRecorded&&hasAllLocalParts&&!!draft.finalVoiceRecording?.audioId&&!draft.finalVoiceRecording.demo&&draft.groupVoiceSignature===signature;
+  const creatorStage:CreatorStage=combined
+    ? ["card","finalizing","success"].includes(draft.stage??"")?"final-touches":"edit"
+    : "combine";
+  return {published:false,creatorStage,...(canViewFinished?{finishedAvailable:true}:{}),people:data.map(p=>({
     ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":allApproved?"pending":"locked",
   }))};
 }

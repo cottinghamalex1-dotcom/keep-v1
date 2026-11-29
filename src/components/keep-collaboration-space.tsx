@@ -9,21 +9,41 @@ const recordingLabels={locked:"Not ready",pending:"Ready to record","in-progress
 export function KeepCollaborationProgress({progress,onRefresh,refreshing=false}:{progress:CollaborationProgress;onRefresh:()=>void;refreshing?:boolean}) {
   const people=progress.people,n=people.length;
   const counts=[people.filter(p=>p.memories==="submitted").length,people.filter(p=>p.approval==="approved").length,people.filter(p=>p.recording==="complete").length];
-  const stages=["Memories","Words approved","Voices recorded","Finished Keep"];
-  const current=progress.published?4:counts.findIndex(c=>c<n)===-1?3:counts.findIndex(c=>c<n);
-  const done=counts.reduce((a,b)=>a+b,0)+(progress.published?1:0),total=n*3+1;
+  const creatorStage=progress.creatorStage??(progress.published?"ready":"combine");
+  const creatorSteps=[
+    {label:"Voices combined",detail:"Bring everyone’s recordings together",active:"Combining voices"},
+    {label:"Edit & preview",detail:"Music, captions, and film styling",active:"Creator editing"},
+    {label:"Final touches",detail:"Opening and closing messages",active:"Creator finishing"},
+    {label:"Finished Keep",detail:"Save the final film",active:progress.filmStatus==="failed"?"Needs attention":progress.filmStatus==="not-started"?"Awaiting film": "Preparing film"},
+  ];
+  const creatorDone=["combine","edit","final-touches","finish","ready"].indexOf(creatorStage);
+  const allContributed=n>0&&counts.every(count=>count===n);
+  const current=allContributed?3+creatorDone:counts.findIndex(c=>c<n);
+  const stages=[
+    ...["Memories","Words approved","Voices recorded"].map((label,i)=>({label,detail:"",done:n>0&&counts[i]===n,status:`${counts[i]}/${n}`})),
+    ...creatorSteps.map((step,i)=>({label:step.label,detail:step.detail,done:allContributed&&i<creatorDone,status:allContributed&&i<creatorDone?(i===3?"Ready to watch":"Complete"):current===i+3?step.active:"Not yet"})),
+  ];
+  // Each milestone has the same weight regardless of how many people join.
+  // Partial contribution milestones still advance as individual people finish.
+  const completed=counts.reduce((sum,count)=>sum+count/Math.max(1,n),0)+(allContributed?creatorDone:0);
+  const percent=Math.round(100*completed/stages.length);
+  const ready=current===stages.length;
+  const summary=ready?"All steps complete":current===3?"All voices are ready":current===4?"Creator editing the film":current===5?"Adding the final touches":current===6?(progress.filmStatus==="failed"?"Film needs attention":"Preparing the finished film"):current>=0?`${counts[current]} of ${n} ${current===0?"stories submitted":current===1?"people approved":"voices recorded"}`:"Waiting for contributions";
   return <div className="space-y-5">
     <section aria-label="Group progress" className="rounded-[23px] border border-[#DCD1C4] bg-[#FFFDF9] p-5">
       <div className="flex items-start justify-between gap-3">
-        <div><p className="eyebrow">OUR PROGRESS</p><h2 className="mt-1 font-display text-[29px] leading-tight">{progress.published?"We made something special.":current===3?"Bringing it all together.":"Every voice matters."}</h2></div>
+        <div><p className="eyebrow">OUR PROGRESS</p><h2 className="mt-1 font-display text-[29px] leading-tight">{ready?"We made something special.":current>=3?"Bringing it all together.":"Every voice matters."}</h2></div>
         <button type="button" aria-label="Refresh group progress" disabled={refreshing} className="grid size-10 shrink-0 place-items-center rounded-full border border-[#DDCFC0] text-[#816B53] disabled:opacity-50" onClick={onRefresh}><RefreshCw size={17} className={refreshing?"animate-spin":""}/></button>
       </div>
-      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[#776554]"><span aria-live="polite">{progress.published?"All steps complete":current===3?"All voices are ready":`${counts[current]} of ${n} ${current===0?"stories submitted":current===1?"people approved":"voices recorded"}`}</span><strong className="tabular-nums">{Math.round(100*done/total)}%</strong></div>
-      <div role="progressbar" aria-label="Overall collaboration progress" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E8DED2]"><div className="h-full rounded-full bg-[#8A745D] transition-[width]" style={{width:`${100*done/total}%`}}/></div>
-      <ol className="mt-5 space-y-3">{stages.map((stage,i)=><li key={stage} className="flex items-center gap-3 text-sm">
-        <span className={`grid size-8 shrink-0 place-items-center rounded-full border ${i<current?"border-[#D6E3D1] bg-[#E9F1E5] text-[#527052]":i===current?"border-[#AC947A] bg-[#EEE3D5] text-[#765F48]":"border-[#E6DED4] bg-[#F4F0EA] text-[#9B9084]"}`}>{i<current?<Check size={16}/>:i===current?<span className="text-xs font-semibold">{i+1}</span>:<LockKeyhole size={13}/>}</span>
-        <span className={`min-w-0 flex-1 ${i>current?"text-[#897D70]":"font-medium text-[#41342A]"}`}>{stage}</span>
-        <span className="shrink-0 text-xs text-[#786553]">{i<3?`${counts[i]}/${n}`:progress.published?"Ready":current===3?"Creator finishing":"Not yet"}</span>
+      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[#776554]"><span aria-live="polite">{summary}</span><strong className="tabular-nums">{percent}%</strong></div>
+      <div role="progressbar" aria-label="Overall collaboration progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E8DED2]"><div className="h-full rounded-full bg-[#8A745D] transition-[width]" style={{width:`${percent}%`}}/></div>
+      <ol className="mt-5 space-y-3">{stages.map((stage,i)=><li key={stage.label} aria-current={current===i?"step":undefined} className="text-sm">
+        {i===3&&<div className="mb-4 mt-5 border-t border-[#E8DED2] pt-4"><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#8A745D]">Creator’s finishing steps</p><p className="mt-1 text-xs leading-5 text-[#786553]">The creator takes care of these for everyone.</p></div>}
+        <div className="flex items-center gap-3">
+          <span className={`grid size-8 shrink-0 place-items-center rounded-full border ${stage.done?"border-[#D6E3D1] bg-[#E9F1E5] text-[#527052]":i===current?"border-[#AC947A] bg-[#EEE3D5] text-[#765F48]":"border-[#E6DED4] bg-[#F4F0EA] text-[#9B9084]"}`}>{stage.done?<Check size={16} aria-label="Complete"/>:i===current?<span className="text-xs font-semibold">{i+1}</span>:<LockKeyhole size={13}/>}</span>
+          <div className="min-w-0 flex-1"><p className={i>current&&!stage.done?"text-[#897D70]":"font-medium text-[#41342A]"}>{stage.label}</p>{stage.detail&&<p className="mt-0.5 text-[11px] leading-4 text-[#897D70]">{stage.detail}</p>}</div>
+          <span className="max-w-[100px] shrink-0 text-right text-xs leading-4 text-[#786553]">{stage.status}</span>
+        </div>
       </li>)}</ol>
     </section>
     <section aria-label="Everyone's progress" className="space-y-2.5">
@@ -49,7 +69,10 @@ export function collaborationReady(progress?:CollaborationProgress) {
     p.memories==="submitted"&&p.approval==="approved"&&p.recording==="complete");
 }
 export function nextContribution(invite:RemoteInviteDetails) {
-  if(invite.collaboration?.published)return {label:"Watch our finished Keep",description:"The creator has finished your shared gift. Revisit it right here, anytime.",action:"watch" as const};
+  if(invite.collaboration?.published){
+    if(invite.collaboration.creatorStage==="finish")return {label:"Watch our saved Keep",description:"Your shared gift has been saved. The creator is preparing the finished video; you can still revisit the saved experience here.",action:"watch" as const};
+    return {label:"Watch our finished Keep",description:"The creator has finished your shared gift. Revisit it right here, anytime.",action:"watch" as const};
+  }
   if(invite.creativeStory&&!invite.creativeStory.completed&&!invite.parts.length)return {label:"Share my memories",description:"Tell your own story — answer a few questions or write in your own words.",action:"continue" as const};
   if(!invite.parts.length)return {label:"Add photos or videos",description:"Your memories are safely submitted. Once everyone is ready, your words will appear here.",action:"media" as const};
   if(invite.reviewRequired&&!invite.approvedAt)return {label:"Review my words",description:"Your speaking parts are ready. Review and approve your own words before recording.",action:"continue" as const};
@@ -74,8 +97,8 @@ export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onFini
       {invite.occasion&&<p className="mt-4 border-t border-[#CBB59A]/30 pt-3 text-xs text-[#D3BEA4]">{invite.occasion}</p>}
     </section>
     <section aria-label="Your next step" className="rounded-[23px] border border-[#D8C9B8] bg-[#FFFDF9] p-5">
-      <p className="eyebrow">{progress.published?"OUR FINISHED KEEP":"YOUR NEXT STEP"}</p>
-      <h2 className="mt-1 break-words font-display text-[29px] leading-tight">{progress.published?"Made with love.":next.action==="owner"&&collaborationReady(progress)?"Ready to finish.":next.action==="refresh"?"You’re all set.":`Welcome, ${invite.contributorName}.`}</h2>
+      <p className="eyebrow">{progress.published&&progress.creatorStage!=="finish"?"OUR FINISHED KEEP":"YOUR NEXT STEP"}</p>
+      <h2 className="mt-1 break-words font-display text-[29px] leading-tight">{progress.published?progress.creatorStage==="finish"?"Preparing your film.":"Made with love.":next.action==="owner"&&collaborationReady(progress)?"Ready to finish.":next.action==="refresh"?"You’re all set.":`Welcome, ${invite.contributorName}.`}</h2>
       <p className="mt-3 text-sm leading-6 text-[#776554]">{next.description}</p>
       <button type="button" className="keep-message-actions__primary mt-4 w-full" disabled={refreshing||finishing||!!error} onClick={next.action==="watch"?onWatch:next.action==="media"?onMedia:next.action==="owner"?onFinish:next.action==="refresh"?onRefresh:onContinue}><span>{finishing?"Opening your Keep…":next.label}</span><span className="keep-message-actions__arrow" aria-hidden="true">{next.action==="watch"?<Play size={18}/>:<ArrowRight size={18}/>}</span></button>
       {(next.action==="owner"||next.action==="refresh")&&<button type="button" className="mt-3 keep-message-actions__secondary w-full" disabled={refreshing||finishing} onClick={onMedia}>Add more photos or videos</button>}

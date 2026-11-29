@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepRemoteContributor } from "@/routes/contribute";
-import { KeepCollaborationSpace, nextContribution } from "@/components/keep-collaboration-space";
+import { KeepCollaborationProgress, KeepCollaborationSpace, nextContribution } from "@/components/keep-collaboration-space";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { fetchOwnerCollaboration, resolveRemoteInvitation, saveRemoteStory, reviewRemoteParts, viewFinishedCollaboration, type RemoteInviteDetails, type CollaborationProgress } from "@/lib/keep-remote";
 vi.mock("@/lib/keep-remote",()=>({
@@ -115,5 +115,31 @@ describe("collaboration final handoff",()=>{
   it("returns the creator to their Keep while a guest is still recording",()=>{
     const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator,recording:p.isCreator?"complete":"pending"}))}});
     expect(nextContribution(owner)).toMatchObject({label:"Return to my Keep",action:"owner"});
+  });
+});
+
+describe("seven-stage progress tracker",()=>{
+  const completed=people.slice(0,2).map(p=>({...p,memories:"submitted" as const,approval:"approved" as const,recording:"complete" as const}));
+  it("shows the four remaining creator steps after both contributors record",()=>{
+    const {rerender}=render(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"combine"}} onRefresh={vi.fn()}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","43");
+    expect(screen.getByText("Creator’s finishing steps")).toBeInTheDocument();
+    expect(screen.getByText("Voices combined").closest("li")).toHaveAttribute("aria-current","step");
+    expect(screen.getByText("Edit & preview")).toBeInTheDocument();
+    expect(screen.getByText("Final touches")).toBeInTheDocument();
+    expect(screen.getByText("Finished Keep")).toBeInTheDocument();
+    rerender(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"edit"}} onRefresh={vi.fn()}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","57");
+    rerender(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"final-touches"}} onRefresh={vi.fn()}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","71");
+    rerender(<KeepCollaborationProgress progress={{people:completed,published:true,creatorStage:"finish",filmStatus:"failed"}} onRefresh={vi.fn()}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","86");
+    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    rerender(<KeepCollaborationProgress progress={{people:completed,published:true,creatorStage:"ready",filmStatus:"ready"}} onRefresh={vi.fn()}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
+    expect(screen.getByText("Ready to watch")).toBeInTheDocument();
+  });
+  it("does not call a saved but unfinished publication a finished film",()=>{
+    expect(nextContribution(details({collaboration:{people:completed,published:true,creatorStage:"finish",filmStatus:"rendering"}})).label).toBe("Watch our saved Keep");
   });
 });
