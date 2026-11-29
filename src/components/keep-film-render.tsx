@@ -68,7 +68,7 @@ export const checkKeepFilmStatus = (keepId: string) => renderRequest(keepId, "st
 // The current render endpoint exposes provider stages, not a frame percentage
 // or an ETA. The bar counts completed stages, and the separate time range is
 // only a rough estimate for a normal Keep started during this visit.
-const renderStages = ["Prepare", "Render", "Save"] as const;
+const renderStages = ["Prepare", "Render", "Verify & save"] as const;
 function renderStage(job: RenderResult): number {
   if (job.status === "ready" || ["saving", "recovering", "done"].includes(job.providerStatus ?? "")) return 2;
   if (job.status === "rendering" && job.providerStatus === "rendering") return 1;
@@ -86,7 +86,7 @@ function KeepRenderProgress({ job, startedAt, checking = false, interrupted = fa
   }, [startedAt, interrupted]);
   const stage = renderStage(job);
   const message = checking ? "Checking your saved Keep…" :
-    stage === 2 ? "Finalizing your finished film…" :
+    stage === 2 ? "Checking playback quality and saving your film…" :
     stage === 1 ? "Rendering your finished film…" :
     job.providerStatus === "queued" ? "Your film is in the render queue…" :
     job.providerStatus === "fetching" ? "Gathering your photos, videos and audio…" :

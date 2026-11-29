@@ -78,6 +78,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   const needsTreatment = tone !== "natural" && !p.audioMix?.voiceMuted;
   const total = new Set(p.memories.map(m => m.source === "upload" ? m.blobId ?? m.id : m.id)).size + 1 + Number(needsTreatment);
   async function upload(blob: Blob, name: string) {
+    if (!blob.size) throw new Error('A saved file is empty. Return to the editor and restore that memory or recording before saving.');
     const path = `${prefix}/${name}`;
     const res = await boundedFetch(endpoint + '/storage/v1/object/keep-media/' + path, {method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+session!.access_token,'Content-Type':blob.type || 'application/octet-stream'},body:blob});
     if (!res.ok) throw new Error('A file could not upload. Keep this page open and try publishing again. Your existing link has not changed.');
@@ -103,9 +104,9 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
         const sourceId = m.blobId ?? m.id;
         const zoomed = typeof m.zoom === "number" && m.zoom > 1.45;
         let optimized = zoomed ? null : await getBlob(keepOptimizedPhotoId(sourceId));
-        if (!optimized && shouldOptimizeKeepPhoto({ size: blob.size, type: blob.type, name: m.name })) {
+        if (!optimized && shouldOptimizeKeepPhoto({ size: blob.size, type: blob.type, ...(m.name !== undefined ? {name: m.name} : {}) })) {
           progress(`Preparing photo ${memories.length + 1} of ${p.memories.length} for smooth playback…`);
-          optimized = await optimizeKeepPhoto(blob, { zoom: m.zoom, name: m.name });
+          optimized = await optimizeKeepPhoto(blob, { ...(m.zoom !== undefined ? {zoom: m.zoom} : {}), ...(m.name !== undefined ? {name: m.name} : {}) });
           if (optimized && !zoomed) void putBlob(keepOptimizedPhotoId(sourceId), optimized);
         }
         if (optimized && optimized.size > 0 && optimized.size < blob.size) blob = optimized;
