@@ -235,7 +235,7 @@ export async function loadCloudDraft(session:KeepSession,onProgress?: (progress:
 }
 export type KeepRestoreProgress = { completed: number; total: number; kind: "media" };
 async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
-  const p:KeepProject={...newProject(),...project,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
+  const p:KeepProject={...newProject(),...project,creativeLevel:project.creativeLevel,creativePrepared:project.creativePrepared,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
   type Need = { id: string; url: string | undefined };
   const needs: Need[] = [
     ...(p.finalVoiceRecording?.audioId ? [{ id: p.finalVoiceRecording.audioId, url: p.finalVoiceRecording.audioUrl }] : []),
@@ -395,5 +395,5 @@ export async function loadEditableKeep(id: string, session: KeepSession, onProgr
   onProgress?.({completed,total,kind:"media"});
   const { voicePath, renderVoicePath: _renderVoicePath, voiceDuration, memories: oldMemories, ...settings } = published;
   const idMap = new Map(oldMemories.map((m: {id: string}, i: number) => [m.id, memories[i]!.id]));
-  return { ...newProject(), ...settings, active: true, stage: "editor", draftOwnerId: session.user.id, publicationId: id, publicationToken: keep.recipient_token, memories, readMemoryOrder: (published.readMemoryOrder ?? []).map((oldId: string) => idMap.get(oldId)).filter(Boolean), finalVoiceRecording: { audioId, audioUrl, durationSec: voiceDuration ?? 0, demo: false } };
+  return { ...newProject(), ...settings, creativeLevel: undefined, creativePrepared: true, active: true, stage: "editor", draftOwnerId: session.user.id, publicationId: id, publicationToken: keep.recipient_token, memories, readMemoryOrder: (published.readMemoryOrder ?? []).map((oldId: string) => idMap.get(oldId)).filter(Boolean), finalVoiceRecording: { audioId, audioUrl, durationSec: voiceDuration ?? 0, demo: false } };
 }

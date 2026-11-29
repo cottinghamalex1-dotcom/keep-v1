@@ -3,6 +3,7 @@ import type { AudioMix } from "@/lib/keep-project";
 
 type Track = { name: string; note: string; group: string };
 type Props = {
+  advanced?: boolean;
   tracks: Track[]; selected: string; sampling: string;
   voiceVolume: number; musicVolume: number; mix: AudioMix;
   onClose: () => void; onSample: (name: string) => void;
@@ -12,7 +13,7 @@ type Props = {
   onHearWithVoice: () => void;
 };
 
-export function KeepMusicEditor({ tracks, selected, sampling, voiceVolume, musicVolume, mix, onClose, onSample, onSelect,
+export function KeepMusicEditor({ advanced, tracks, selected, sampling, voiceVolume, musicVolume, mix, onClose, onSample, onSelect,
   onSetVolume, onSetMix, onHearWithVoice }: Props) {
   const selectedTrack = tracks.find(track => track.name === selected);
   const featured = [...(selectedTrack ? [selectedTrack] : []), ...tracks.filter(track => track.name !== selected)].slice(0, 3);
@@ -49,9 +50,9 @@ export function KeepMusicEditor({ tracks, selected, sampling, voiceVolume, music
     <button type="button" onClick={onHearWithVoice} className="keep-studio-secondary-action mt-3 w-full justify-center">
       <Play className="size-3.5" fill="currentColor" /> Hear with your voice
     </button>
-    <details className="keep-studio-more mt-2">
+    <details open={advanced || undefined} className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
-        <span className="inline-flex items-center gap-2"><Music2 className="size-4" /> More music & mixing</span><ChevronDown className="size-4" />
+        <span className="inline-flex items-center gap-2"><Music2 className="size-4" /> {advanced===false?"More music":"More music & mixing"}</span><ChevronDown className="size-4" />
       </summary>
       <div className="space-y-3 border-t border-[#51463E] pt-3">
         {!!otherTracks.length && <div className="grid grid-cols-2 gap-2">
@@ -60,7 +61,7 @@ export function KeepMusicEditor({ tracks, selected, sampling, voiceVolume, music
             <button type="button" onClick={() => onSample(track.name)} aria-label={`Listen to ${track.name}`} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]"><Play className="size-3" /></button>
           </div>)}
         </div>}
-        {slider("Voice volume", voiceVolume, "voice")}
+        {advanced!==false && <>{slider("Voice volume", voiceVolume, "voice")}
         {slider("Music volume", musicVolume, "music")}
         <label className="flex items-center justify-between gap-3 text-[11px]">
           Automatically lower music while speaking
@@ -73,7 +74,7 @@ export function KeepMusicEditor({ tracks, selected, sampling, voiceVolume, music
         <div className="grid grid-cols-2 gap-3">
           <label className="text-[11px]">Fade in · {mix.fadeIn.toFixed(1)}s<input type="range" min={0.5} max={6} step={0.5} value={mix.fadeIn} onChange={e => onSetMix({ fadeIn: Number(e.target.value) })} className="mt-1 w-full accent-[#D2BA99]" /></label>
           <label className="text-[11px]">Fade out · {mix.fadeOut.toFixed(1)}s<input type="range" min={1} max={8} step={0.5} value={mix.fadeOut} onChange={e => onSetMix({ fadeOut: Number(e.target.value) })} className="mt-1 w-full accent-[#D2BA99]" /></label>
-        </div>
+        </div></>}
       </div>
     </details>
   </section>;
