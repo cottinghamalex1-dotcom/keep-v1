@@ -1,7 +1,8 @@
 /** A rendering engine change also creates a new film revision. Keep the
  * previous completed snapshot available until its replacement is ready. */
-export const RENDER_COMPOSITION_VERSION = "caption-font-parity-v7";
+export const RENDER_COMPOSITION_VERSION = "continuous-opening-photo-v8";
 export const LEGACY_RENDER_COMPOSITION_VERSIONS = [
+  "caption-font-parity-v7",
   "locked-original-soundtrack-v6",
   "smooth-audio-handoff-v5",
   "full-screen-guided-framing-v4",

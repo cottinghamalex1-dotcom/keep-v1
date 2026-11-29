@@ -75,6 +75,7 @@ export function motionFor(item: FilmMoment, index: number) {
   return item.motion ?? defaultMotionAt(index);
 }
 
+export const KEEP_OPENING_PHOTO_FADE_SECONDS = 1.5;
 export const KEEP_MUSIC_LEAD_SECONDS = 2.8;
 export const KEEP_MUSIC_TAIL_SECONDS = 4.5;
 

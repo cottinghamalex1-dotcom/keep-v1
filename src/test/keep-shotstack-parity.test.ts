@@ -178,3 +178,27 @@ it("locks the same original soundtrack arrangement through caption and visual re
   expect(base.map(c=>[c.start,c.length,c.asset.trim])).toEqual([[0,180,0],[180,180,0],[360,52,0]]);
   expect(base.every(c => !("speed" in c.asset) && !("playbackRate" in c.asset))).toBe(true);
 });
+
+it.each(["in","out","left","right"] as const)("renders one continuous opening %s camera move through the voice entrance",motion=>{
+  const project=p();
+  project.memories[0]!.motion=motion;
+  const intro=keepOpeningLeadSeconds(project.openingMessage,true);
+  const first=buildShotstackEdit(project,s()).timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.src===s().memoryUrls.one)!;
+  const geometry=cameraGeometry(project.memories[0]!,0,1080,1920);
+  const revealLength=intro-first.start;
+  const sceneLength=sceneBoundary(project.memories,0,project.voiceDuration);
+  expect(revealLength).toBeCloseTo(1.5,3);
+  for(const [axis,from,to] of [
+    [first.scale,geometry.from.scale,geometry.to.scale],
+    [first.offset?.x,geometry.from.x,geometry.to.x],
+    [first.offset?.y,geometry.from.y,geometry.to.y],
+  ] as const){
+    const frames=axis as Array<{from:number;to:number;start:number;length:number}>;
+    expect(frames[0]).toMatchObject({start:0,length:revealLength+sceneLength});
+    expect(frames[0]!.from).toBeCloseTo(from,3);
+    expect(frames[0]!.to).toBeCloseTo(to,3);
+    expect(frames.every(frame=>Math.abs(frame.start-revealLength)>0.001)).toBe(true);
+    expect(frames.at(-1)!.from).toBeCloseTo(to,3);
+    expect(frames.at(-1)!.to).toBeCloseTo(to,3);
+  }
+});
