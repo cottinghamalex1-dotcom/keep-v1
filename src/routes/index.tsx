@@ -2282,7 +2282,7 @@ function KeepApp() {
           <div className="mb-6 flex size-11 items-center justify-center rounded-full border border-[#D8C5AC] bg-[#EAE1D7]"><Mic className="size-5 text-[#6A5849]" strokeWidth={1.65} /></div>
           <h2 id="record-tips-title" className="font-display text-[clamp(35px,9vw,44px)] leading-[1.04] tracking-[-.035em]">Before you record.</h2>
           <p id="record-tips-intro" className="mt-4 max-w-[34ch] text-[14px] leading-6 text-[#746E67]">{isTogether ? "Each person records their own section. Pass the phone around, and Keep will combine your voices." : "It doesn't need to sound perfect. It just needs to sound like you."}</p>
-          <p className="mt-3 text-[12px] leading-5 text-[#746E67]">Your message is about {intendedSpeakingTime} when read naturally. {isTogether ? "For all voices combined, " : ""}{KEEP_TARGET_LENGTH} is a great guide, not a rule.</p>
+          <p className="mt-3 text-[12px] leading-5 text-[#746E67]">Your message is about {intendedSpeakingTime} when read naturally. {isTogether ? "For all voices combined, " : ""}{KEEP_TARGET_LENGTH} for the finished Keep, including the opening and ending, is a great guide, not a rule.</p>
           <div className="mt-7 divide-y divide-[#DDD5CB] border-y border-[#DDD5CB]">
             {([
               ["Find a quiet space", "Silence notifications and keep your phone about 6–12 inches away."],

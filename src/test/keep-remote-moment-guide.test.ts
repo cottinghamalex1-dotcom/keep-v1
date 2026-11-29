@@ -2,11 +2,11 @@ import { describe,expect,it } from "vitest";
 import { remoteMomentGuide, remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 
 describe("remote contributor photo/video targets",()=>{
-  it("splits the creator's default 21–35 moments across two remote voices",()=>{
-    expect(remoteMomentGuide(0,2)).toMatchObject({people:2,totalMin:21,totalMax:35,min:11,max:18});
+  it("splits the creator's default 19–31 moments across two remote voices",()=>{
+    expect(remoteMomentGuide(0,2)).toMatchObject({people:2,totalMin:19,totalMax:31,min:10,max:16});
   });
   it("splits the same target across three voices instead of giving everyone the total",()=>{
-    expect(remoteMomentGuide(0,3)).toMatchObject({people:3,totalMin:21,totalMax:35,min:7,max:12});
+    expect(remoteMomentGuide(0,3)).toMatchObject({people:3,totalMin:19,totalMax:31,min:7,max:11});
   });
   it("uses the real message length to match creator photo guidance",()=>{
     const guide=remoteMomentGuide(390,3);

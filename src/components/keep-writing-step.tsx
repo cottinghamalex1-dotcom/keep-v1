@@ -1,7 +1,7 @@
 import { ArrowRight, FileText, FileUp, Mic, PenLine, Square, X } from "lucide-react";
 import {
   countKeepWords,
-  estimateKeepSeconds,
+  estimateKeepFilmSeconds,
   formatKeepTime,
   getKeepLengthFeedback,
   KEEP_TARGET_MAX_WORDS,
@@ -42,7 +42,7 @@ export function KeepWritingStep({
   onContinue,
 }: Props) {
   const words = countKeepWords(text);
-  const time = formatKeepTime(estimateKeepSeconds(words));
+  const time = formatKeepTime(estimateKeepFilmSeconds(words));
   const listening = dictating && mode === "speak";
   const imported = uploadedName && mode === "upload";
 
@@ -109,9 +109,9 @@ export function KeepWritingStep({
           <label htmlFor="keep-writing-message">Your message</label>
           <span
             className="keep-writer__estimate"
-            title={`Estimated at ${KEEP_WORDS_PER_MINUTE} words per minute`}
+            title={`Estimated finished film at ${KEEP_WORDS_PER_MINUTE} words per minute, including opening and ending`}
           >
-            {words} {words === 1 ? "word" : "words"} <span aria-hidden="true">·</span> ~{time}
+            {words} {words === 1 ? "word" : "words"} <span aria-hidden="true">·</span> ~{time} finished
           </span>
         </div>
         <textarea
@@ -154,7 +154,7 @@ export function KeepWritingStep({
             : getKeepLengthFeedback(words)}
         </p>
         {words > KEEP_TARGET_MAX_WORDS && (
-          <p>Actual recording length may vary with your speaking pace.</p>
+          <p>Actual film length may vary with your speaking pace.</p>
         )}
       </div>
 

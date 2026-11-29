@@ -3,8 +3,11 @@ export const KEEP_TARGET_MIN_SECONDS = 90;
 export const KEEP_TARGET_MAX_SECONDS = 120;
 export const KEEP_TARGET_LENGTH = "1:30–2:00";
 export const KEEP_WORDS_PER_MINUTE = 195;
-export const KEEP_TARGET_MIN_WORDS = 300;
-export const KEEP_TARGET_MAX_WORDS = 390;
+// The final film includes a dedication and music tail (typically 12 seconds).
+// Leave room for them rather than budgeting all 90–120 seconds for narration.
+export const KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS = 12;
+export const KEEP_TARGET_MIN_WORDS = 260;
+export const KEEP_TARGET_MAX_WORDS = 350;
 export const KEEP_TARGET_WORD_RANGE = `${KEEP_TARGET_MIN_WORDS}–${KEEP_TARGET_MAX_WORDS}`;
 
 /** An approximate equal share of the whole message, not a quota. */
