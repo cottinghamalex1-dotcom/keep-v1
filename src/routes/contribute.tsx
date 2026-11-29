@@ -1,3 +1,4 @@
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ImagePlus, Mic, Pause, RefreshCw, ShieldCheck, Square } from "lucide-react";
@@ -200,18 +201,18 @@ export function KeepRemoteContributor() {
     <span className="font-display text-[58px]">Keep</span><p className="mt-5 text-xs text-[#7B6A57]">Opening your private invitation…</p></main>;
   if(!invite)return <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F7F5F2] px-7 text-center text-[#30271F]">
     <span className="font-display text-[58px]">Keep</span><h1 className="mt-8 font-display text-3xl">This invitation isn't available.</h1>
-    <p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
+    <KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue="Collaboration" onRetry={()=>void load()}/><p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
     <button type="button" onClick={()=>void load()} className="mt-6 flex min-h-12 items-center gap-2 rounded-xl border border-[#BEAD9C] px-5 text-xs"><RefreshCw className="size-4"/>Try again</button>
   </main>;
   if(finishedProject)return <>
     <div className="sticky top-0 z-[70] flex items-center justify-center border-b border-[#D8D0C7] bg-[#F7F5F2] px-4 py-2"><button type="button" onClick={returnToSpace} className="flex min-h-10 items-center gap-2 text-xs font-medium text-[#6E5946]"><ArrowLeft size={16}/> Back to collaboration</button></div>
     <KeepPublishedExperience project={finishedProject} experienceKey="collaboration"/>
   </>;
-  if(invite.collaboration&&spaceOpen)return <KeepCollaborationSpace invite={invite}
+  if(invite.collaboration&&spaceOpen)return <><div className="mx-auto flex max-w-xl justify-end px-6 pt-4"><KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue={spaceError?"Collaboration":undefined} onRetry={spaceError?()=>void refreshSpace():undefined}/></div><KeepCollaborationSpace invite={invite}
     onRefresh={()=>void refreshSpace()} refreshing={spaceRefreshing} error={spaceError}
     onWatch={()=>void openFinished()} onFinish={()=>void openOwnerKeep()} finishing={ownerOpening} finishError={ownerError}
     onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
-    onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
+    onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/></>;
   if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;
   if(!spaceMediaOnly&&invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);if(hasSpace)returnToSpace();else refreshCreative();}}/>;
   if(!spaceMediaOnly&&waitingForApprovals)return <KeepRemoteApprovalWaiting invite={invite} onRefresh={refreshCreative}/>;
@@ -263,7 +264,7 @@ export function KeepRemoteContributor() {
     <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" isCreator={isCollaborationCreator(invite)} contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
   </main>;
 
-  if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">
+  if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]"><div className="flex justify-end"><KeepCreativeHelp stage="recording" mode="Remote contributor" disabled={welcomeOpen}/></div>
     <div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">PRIVATE RECORDING</span></div>
     {hasSpace&&<button type="button" className="mt-3 flex min-h-10 items-center gap-2 text-xs text-[#7D6A57]" onClick={returnToSpace}><ArrowLeft size={15}/> Back to collaboration</button>}
     <p className="mt-10 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">YOUR RECORDING PLAN</p>
@@ -307,7 +308,7 @@ export function KeepRemoteContributor() {
     <div className="mx-auto flex w-full max-w-[620px] shrink-0 items-center justify-between gap-2 px-2 pb-2">
       <div><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#8F775E]">KEEP · REMOTE RECORDING</p>
         <p className="font-display text-[21px]">{invite.contributorName}'s turn</p></div>
-      <p className="text-[11px] text-[#827568]">Section {invite.parts.findIndex(p=>p.index===currentPart!.index)+1} of {invite.parts.length} · {pending.length-1} after this</p>
+      <div className="flex flex-col items-end gap-1"><p className="text-[11px] text-[#827568]">Section {invite.parts.findIndex(p=>p.index===currentPart!.index)+1} of {invite.parts.length} · {pending.length-1} after this</p><KeepCreativeHelp stage="recording" mode="Remote contributor" disabled={recording||recordingPreparing||sending} issue={error?uploadRetry?"Upload":"Recording":undefined} onRetry={uploadRetry?()=>void submit(uploadRetry.blob,uploadRetry.duration,selfieRetry??undefined):undefined} onVoiceOnly={selfieSelected&&!uploadRetry?()=>{recorder.disableSelfie();setSelfieSelected(false);setError("");}:undefined}/></div>
     </div>
     {sent&&!recording&&!sending&&<p role="status" className="mx-auto mb-2 w-full max-w-[620px] rounded-lg bg-[#EAF3E6] px-3 py-2 text-center text-[11px] font-semibold text-[#517449]">Section saved successfully · {pending.length} {pending.length===1?"section":"sections"} remaining</p>}
     <div className="mx-auto flex w-full max-w-[620px] min-h-0 flex-1 flex-col">

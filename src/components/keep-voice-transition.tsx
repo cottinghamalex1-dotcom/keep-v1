@@ -1,3 +1,4 @@
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { ArrowRight, Check, Mic2, RotateCcw, Sparkles } from "lucide-react";
 import { createPortal } from "react-dom";
 import "./keep-voice-transition.css";
@@ -102,6 +103,7 @@ export function KeepVoiceTransition({
           </p>}
         </>}
       </div>
+      {!processing && <div className="mt-3 flex justify-center"><KeepCreativeHelp stage="recording" issue={missingRecording?"Recording":needsCaptionReview?"Rendering":undefined} onRetry={needsCaptionReview?onRetry:undefined}/></div>}
     </section>
   </div>, document.body);
 }

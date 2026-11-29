@@ -1,3 +1,5 @@
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
+import { alternateHelpQuestion, beautifulKeepSettings, creativeHelpStage } from "@/lib/keep-creative-help";
 import { VISUAL_STYLE_CHOICES } from "../../supabase/functions/keep-render/composition";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
@@ -275,6 +277,7 @@ function KeepApp() {
   const [busy, setBusy] = useState(false);
   const mediaImportLock = useRef(false);
   const replaceTargetId = useRef<string | null>(null);
+  const [helpMediaFailures, setHelpMediaFailures] = useState(0);
   const [mediaImport, setMediaImport] = useState<{ total: number; completed: number; detail?: string; compressionPercent?: number } | null>(null);
   const [voiceSampling, setVoiceSampling] = useState<VoiceTone | null>(null);
   const voiceSampleRef = useRef<{ tone: VoiceTone; audio: HTMLAudioElement; mixer: NonNullable<ReturnType<typeof createKeepVoiceMix>>; timer: number | null } | null>(null);
@@ -1275,7 +1278,7 @@ function KeepApp() {
       return;
     }
     const supported = files.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(heic|heif|jpe?g|png|gif|webp|mov|mp4|m4v)$/i.test(f.name));
-    if (!supported.length) { toast.error("Choose photos or short video clips to add."); return; }
+    if (!supported.length) { setHelpMediaFailures(n=>n+1); toast.error("Choose photos or short video clips to add."); return; }
     mediaImportLock.current = true;
     setBusy(true);
     setMediaImport({ total: supported.length, completed: 0 });
@@ -1417,7 +1420,7 @@ function KeepApp() {
         `${optimizedPhotoCount} ${optimizedPhotoCount === 1 ? "photo" : "photos"} optimized — ${keepPhotoSavings(originalPhotoBytes, optimizedPhotoBytes)}% less image data, originals preserved.`,
         { duration: 5500 },
       );
-      if (skipped.length) toast.error(skipped.length === 1 ? skipped[0]! : `${skipped.length} files skipped. ${skipped[0]}`, { duration: 8000 });
+      if (skipped.length) { setHelpMediaFailures(n => n+1); toast.error(skipped.length === 1 ? skipped[0]! : `${skipped.length} files skipped. ${skipped[0]}`, { duration: 8000 }); } else setHelpMediaFailures(0);
       if (supported.length !== files.length) toast.info("Some selected files weren't recognized as photos or videos.");
     } finally {
       setMediaImport(null);
@@ -2035,7 +2038,7 @@ function KeepApp() {
   };
 
   const title = (eyebrow: string, heading: string, sub?: ReactNode) => <div className="mb-10 keep-page-heading"><h1 className="keep-editorial-title">{heading}</h1>{sub && <p className="keep-page-description mt-5">{sub}</p>}</div>;
-  const top = (_label?: string, onBack = back) => <header className="sticky top-0 z-30 flex h-[calc(4.25rem+env(safe-area-inset-top))] w-full min-w-0 items-center justify-between border-b border-border/50 bg-background/95 px-6 pt-[env(safe-area-inset-top)] backdrop-blur-sm"><Button variant="bare" size="icon" aria-label="Go back" onClick={onBack}><ArrowLeft /></Button><span className="keep-wordmark !text-[26px]">Keep</span>{accountLink}</header>;
+  const top = (_label?: string, onBack = back) => <header className="sticky top-0 z-30 flex h-[calc(4.25rem+env(safe-area-inset-top))] w-full min-w-0 items-center justify-between border-b border-border/50 bg-background/95 px-6 pt-[env(safe-area-inset-top)] backdrop-blur-sm"><Button variant="bare" size="icon" aria-label="Go back" onClick={onBack}><ArrowLeft /></Button><span className="keep-wordmark !text-[26px]">Keep</span><div className="flex items-center gap-2">{creationScreens.includes(screen) && screen !== "recordPrep" && screen !== "collaboration" && creativeHelp(showCollaborationSpace)}{accountLink}</div></header>;
   const nextButton = (label: string, action: () => void, disabled = false) => <Button variant="keep" size="touch" className="keep-premium-action w-full justify-between" onClick={action} disabled={disabled}>{label}<ArrowRight /></Button>;
   const wave = (count = 27, active = true) => <div className="flex h-12 items-center justify-center gap-[3px]" aria-hidden="true">{Array.from({ length: count }, (_, i) => <span key={i} className={`${active ? "wave-bar" : "opacity-40"} w-[2px] rounded-full bg-accent`} style={{ height: `${10 + ((i * 17) % 34)}px`, animationDelay: `${-(i % 7) * 0.13}s` }} />)}</div>;
   const note = (children: ReactNode) => <p className="text-center text-[11px] leading-5 text-muted-foreground">{children}</p>;
@@ -2046,9 +2049,41 @@ function KeepApp() {
   const recordingPreparing = recorder.status === "countdown" || recorder.status === "requesting";
   const showCollaborationSpace=!!project.publicationId&&project.collaborativeCreative&&usesRemoteRecording(project);
   const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}<KeepAppMenu /></div>;
+  const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || previewChooserOpen || (screen === "interview" && !project.interviewWelcomeSeen);
+  const canChangeQuestion = screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !currentAnswer?.audioId;
+  const applyBeautiful = () => {
+    if (helpLocked) return;
+    setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); stopVoiceSample(); setMusicSampling("");
+    const change = beautifulKeepSettings(project);
+    if (screen === "editor") {
+      undoPast.current = [...undoPast.current.slice(-59), takeSnapshot(project)];
+      undoFuture.current = [];
+      undoLast.current = takeSnapshot({...project, ...change});
+      setUndoVersion(v=>v+1);
+    }
+    patch(change);
+    toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
+  };
+  const creativeHelp = (compact = false) => <KeepCreativeHelp
+    key={screen} stage={creativeHelpStage(screen)} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
+    compact={compact} disabled={helpLocked || viewingDemo}
+    stepKey={screen === "interview" ? q : screen}
+    idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
+    question={project.interviewQuestion} occasion={project.occasion}
+    issue={aiError ? "AI question" : micUnavailable && ["interview","record","groupRecord"].includes(screen) ? "Microphone" : helpMediaFailures > 0 && ["memories","editor"].includes(screen) ? "Upload" : screen === "editor" && captionSyncError ? "Rendering" : screen === "card" && publishError ? "Saving" : undefined}
+    onAlternate={canChangeQuestion ? () => patch({interviewQuestion: alternateHelpQuestion(project.interviewQuestion, project.occasion)}) : undefined}
+    onSkip={canChangeQuestion ? () => patch({interviewQuestion:alternateHelpQuestion(project.interviewQuestion,project.occasion)}) : undefined}
+    onWrite={screen === "interview" ? () => go("write") : undefined}
+    onAi={screen === "message" && project.messageParagraphs.length > 0 ? openAskKeep : undefined}
+    onBeautiful={screen === "storyStyle" || screen === "editor" ? applyBeautiful : undefined}
+    onRetry={screen === "interview" || screen === "messageGenerating" ? aiError?.retry : screen === "editor" && captionSyncError ? () => void retryCaptionSync() : undefined}
+    onVoiceOnly={["record","groupRecord"].includes(screen) && selfieSelected ? useVoiceOnly : undefined}
+    onPhotos={screen === "memories" ? () => addInput.current?.click() : undefined}
+    onOpen={screen === "editor" || screen === "storyStyle" ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); stopVoiceSample(); setMusicSampling(""); } : undefined}
+  />;
   const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => void addFiles(e)} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
 
-  if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div></div></main>;
+  if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></div></div></main>;
   if (!hydrated) return restoringPersonalKeep
     ? <KeepOpeningScreen phase={openingPhase} progress={openingProgress} onBack={() => window.location.assign("/app")} />
     : <KeepLoadingScreen />;
@@ -2057,7 +2092,7 @@ function KeepApp() {
     <div className="my-auto max-w-sm">
       <h1 className="font-display text-[38px] leading-tight">Let's restore your Keep.</h1>
       <p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{project.restoreMissingCount ?? "Some"} saved files could not be opened yet. Your existing draft has not been overwritten. Editing and saving are paused until these files are restored.</p>
-      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
+      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></div>
     </div>
   </main>;
   const onCaptionRecovery = (troubleshoot = false) => {
@@ -2098,7 +2133,7 @@ function KeepApp() {
         "--keep-interview-height": `${interviewViewport.height}px`,
         "--keep-interview-top": `${interviewViewport.top}px`,
       } as CSSProperties : undefined}>
-    {screen === "you" && <>{top()}<div className="px-7 pt-8">{title("Your space", "Your Keeps.", "The things worth keeping, all in one place.")}<div className="mt-12 border-t border-border">{[{ label: "My cards", Icon: Radio }, { label: "Downloads & backups", Icon: Download }, { label: "Privacy", Icon: LockKeyhole }, { label: "Help", Icon: CircleHelp }].map(({ label, Icon }) => <Button key={label} variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal" onClick={() => setSetting(label)}><span className="flex items-center gap-4"><Icon className="size-4 text-accent" />{label}</span><ChevronRight className="size-4 text-muted-foreground" /></Button>)}{project.active && <Button variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal text-destructive" onClick={() => { if (!window.confirm("Delete your draft Keep? Recordings and photos added to it will be removed from this device.")) return; discard(project); clearDraft(project.publicationId); setProject({...newProject(),draftOwnerId:project.draftOwnerId}); toast.success("Draft deleted"); }}><span className="flex items-center gap-4"><Trash2 className="size-4" />Delete draft Keep</span></Button>}</div><p className="mt-9 text-xs leading-6 text-muted-foreground">Your Keeps are private.</p></div>{setting && sheet(setting, () => setSetting(""), <><p className="mt-5 text-sm leading-7 text-muted-foreground">{setting === "Privacy" ? "Your working draft is saved on this device and can sync to your signed-in Keep account. Published Keeps use private viewing links; anyone with a link can view that Keep, so share it intentionally." : setting === "My cards" ? "Digital Keeps can be viewed and managed in My Keeps. Physical card ordering and fulfillment are not yet live." : setting === "Downloads & backups" ? "Keep saves drafts on this device and syncs to your account when signed in. If an upload is still in progress, keep this browser's data until backup finishes. Finished Keeps are saved as 1080p MP4 films. Find your finished film in My Keeps." : "If something doesn't work, don't clear your browser data. Return to My Keeps and preserve your draft. In-app support is being prepared for launch."}</p><Button variant="quiet" className="mt-8 w-full" onClick={() => setSetting("")}>Done</Button></>)}</>}
+    {screen === "you" && <>{top()}<div className="px-7 pt-8">{title("Your space", "Your Keeps.", "The things worth keeping, all in one place.")}<div className="mt-12 border-t border-border">{[{ label: "My cards", Icon: Radio }, { label: "Downloads & backups", Icon: Download }, { label: "Privacy", Icon: LockKeyhole }, { label: "Help", Icon: CircleHelp }].map(({ label, Icon }) => <Button key={label} variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal" onClick={() => setSetting(label)}><span className="flex items-center gap-4"><Icon className="size-4 text-accent" />{label}</span><ChevronRight className="size-4 text-muted-foreground" /></Button>)}{project.active && <Button variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal text-destructive" onClick={() => { if (!window.confirm("Delete your draft Keep? Recordings and photos added to it will be removed from this device.")) return; discard(project); clearDraft(project.publicationId); setProject({...newProject(),draftOwnerId:project.draftOwnerId}); toast.success("Draft deleted"); }}><span className="flex items-center gap-4"><Trash2 className="size-4" />Delete draft Keep</span></Button>}</div><p className="mt-9 text-xs leading-6 text-muted-foreground">Your Keeps are private.</p></div>{setting && sheet(setting, () => setSetting(""), <><p className="mt-5 text-sm leading-7 text-muted-foreground">{setting === "Privacy" ? "Your working draft is saved on this device and can sync to your signed-in Keep account. Published Keeps use private viewing links; anyone with a link can view that Keep, so share it intentionally." : setting === "My cards" ? "Digital Keeps can be viewed and managed in My Keeps. Physical card ordering and fulfillment are not yet live." : setting === "Downloads & backups" ? "Keep saves drafts on this device and syncs to your account when signed in. If an upload is still in progress, keep this browser's data until backup finishes. Finished Keeps are saved as 1080p MP4 films. Find your finished film in My Keeps." : "If something doesn't work, don't clear your browser data. Return to My Keeps and preserve your draft. Open Help during creation for guidance, or visit Support to reach the Keep team."}</p><Button variant="quiet" className="mt-8 w-full" onClick={() => setSetting("")}>Done</Button></>)}</>}
     {screen === "detail" && <>{top("READY")}<div className="relative mx-4 h-[min(55dvh,520px)] overflow-hidden"><img src={memoryImages[0]} alt="Couple at the coast, illustrative prototype photograph" className="h-full w-full object-cover" /><div className="absolute inset-0 photo-bottom" /><div className="absolute bottom-8 left-6"><p className="eyebrow text-foreground">ANNIVERSARY · 2026</p><h1 className="display mt-3 text-5xl">HANNA</h1><p className="mt-3 text-sm">from Alex · 2:30</p></div></div><div className="space-y-3 px-6 pt-7">{nextButton("Play Keep", () => { setViewingDemo(true); go("preview"); })}<Button variant="quiet" size="touch" className="w-full" onClick={editDemoCopy}><Settings2 /> Edit a copy</Button><Button variant="bare" size="touch" className="w-full" asChild><Link to="/recipient" search={{ keep: "" }}><Radio /> View as recipient</Link></Button></div></>}
     {screen === "recipient" && <>{top("01 / 05")}<div className="px-7 pb-12 pt-11">
       {title("Begin with someone", "Who is this Keep for?")}<KeepPhoneTip />
@@ -2310,7 +2345,7 @@ function KeepApp() {
     </>}
     {screen === "messageGenerating" && <div className="relative flex keep-min-screen flex-col overflow-hidden px-7 pb-[max(40px,env(safe-area-inset-bottom))] pt-[max(36px,env(safe-area-inset-top))]">
       <div className="pointer-events-none absolute inset-x-[-25%] top-[20%] h-72 rounded-full bg-accent/[0.06] blur-3xl" />
-      <span className="brand relative z-10">Keep</span>
+      <div className="relative z-10 flex items-center justify-between"><span className="brand">Keep</span>{creativeHelp()}</div>
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center text-center">
         <div className="mb-10 flex size-20 items-center justify-center rounded-full border border-accent/25 bg-accent/[0.04]"><Sparkles className="size-7 animate-pulse text-accent" /></div>
         <h1 className="display max-w-sm text-[clamp(48px,13vw,68px)] leading-[0.98]">Putting your words together.</h1>
@@ -2660,7 +2695,7 @@ function KeepApp() {
         </Button>
       </div>}
       <div className="keep-studio-header flex items-center justify-between px-5 pt-[max(14px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
+        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{creativeHelp(true)}{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
@@ -2863,7 +2898,7 @@ function KeepApp() {
       </nav>
 
       {previewChooserOpen && sheet("Preview your Keep", () => { setPreviewChooserOpen(false); setReadArrangeOpen(false); }, <div className="pb-2">
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">Choose how you want to check it. Previewing is optional — you can come back and make changes anytime.</p>
+        <div className="flex items-start justify-between gap-3"><p className="mt-2 text-xs leading-5 text-muted-foreground">Choose how you want to check it. Previewing is optional — you can come back and make changes anytime.</p><KeepCreativeHelp stage="preview" mode={isTogether?usesRemoteRecording(project)?"Remote creator":"Together":"Solo"}/></div>
         <div className="mt-5 space-y-2">
           <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("watch")}><span className="flex items-center gap-3"><Images className="size-5" /><span><strong className="block font-normal">Watch, Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Voice, photos, videos, music &amp; captions</small></span></span><ArrowRight /></Button>
           <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("listen")}><span className="flex items-center gap-3"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
@@ -2952,7 +2987,7 @@ function KeepApp() {
     </>}
 
     {screen === "success" && <div className="mx-auto flex keep-min-screen w-full max-w-xl flex-col px-7 pb-12 pt-10">
-      <div className="flex items-center justify-center"><span className="keep-wordmark">Keep</span></div>
+      <div className="flex items-center justify-between"><span className="keep-wordmark">Keep</span>{creativeHelp()}</div>
       <div className="pt-12">
         <div className="mb-7 flex size-12 items-center justify-center rounded-full border border-[#B8A89A] text-[#6A5849]"><Check className="size-5" /></div>
         <h1 className="keep-editorial-title">Your Keep is ready.</h1>
