@@ -2482,9 +2482,9 @@ function KeepApp() {
         </div>
       </div>
     </div>}
-    {screen === "groupRecord" && <div className="flex h-[100dvh] min-h-0 flex-col overflow-hidden">
+    {screen === "groupRecord" && <div className="keep-group-recording flex h-[100dvh] min-h-0 flex-col overflow-hidden">
       <div className="shrink-0">{top()}</div>
-      <div className="mx-auto flex min-h-0 w-full max-w-[650px] flex-1 flex-col px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:px-7">
+      <div className="keep-group-recording__body mx-auto flex min-h-0 w-full max-w-[650px] flex-1 flex-col px-5 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 sm:px-7">
         <div className="shrink-0 pb-3">
           <p className="text-[10px] font-semibold uppercase tracking-[.16em] text-[#7C6752]">CREATE TOGETHER · {readyCount} OF {speakingPartCount} PARTS SAVED</p>
           <h1 className="mt-1 font-display text-[clamp(29px,7.5vw,42px)] leading-[1.07] tracking-[-.025em]">Every voice matters.</h1>
@@ -2492,8 +2492,8 @@ function KeepApp() {
         </div>
         <div className="mb-3 flex shrink-0 gap-2 overflow-x-auto pb-1" role="group" aria-label="Choose a recording part">
           {project.messageParagraphs.map((p,i) => <button type="button" key={i} disabled={isRecording || recordingPreparing || groupBusy} aria-pressed={groupPartIndex === i} aria-label={"Part " + (i+1) + " for " + speakerName(i)} onClick={() => setGroupPartIndex(i)}
-            className={groupPartIndex === i ? "flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#AE9478] bg-[#EDE2D3] px-3 text-xs font-medium text-[#4A382B] disabled:opacity-65" : "flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border border-[#DDD2C6] bg-card px-3 text-xs text-foreground disabled:opacity-65"}>
-            {readyPart(i) ? <Check className="size-3.5 text-[#6A8462]" /> : <Mic className="size-3.5" />} {i+1}. {speakerName(i)}
+            className="keep-group-recording__part">
+            {readyPart(i) ? <Check className="keep-group-recording__part-check size-3.5" /> : <Mic className="size-3.5" />} {i+1}. {speakerName(i)}
           </button>)}
         </div>
         {!isRecording && !recordingPreparing && selfieSelected && <div className="shrink-0 pb-2 text-center">
@@ -2504,32 +2504,36 @@ function KeepApp() {
           speaker={speakerName(groupPartIndex)} cameraStream={selfieSelected?recorder.previewStream:null}
           isRecording={isRecording} isPaused={recorder.status === "paused"} elapsed={recorder.elapsed} countdown={recorder.countdown} preparing={recordingPreparing}
           onRestartRecording={restartCurrentRecording} restartNonce={recordRestartNonce} />
-        <div className="shrink-0 space-y-2 pt-2.5">
-          {!isRecording && !recordingPreparing && readyPart(groupPartIndex)?.audioUrl && <audio src={readyPart(groupPartIndex)!.audioUrl} controls preload="none" className="h-10 w-full" aria-label={"Review " + speakerName(groupPartIndex) + "'s saved recording"} />}
+        <div className="keep-group-recording__actions shrink-0 space-y-2 pt-2.5">
+          {!isRecording && !recordingPreparing && readyPart(groupPartIndex)?.audioUrl && <KeepRecordedAnswerPlayer
+            key={groupPartIndex + ":" + readyPart(groupPartIndex)!.audioUrl}
+            src={readyPart(groupPartIndex)!.audioUrl!}
+            durationSec={readyPart(groupPartIndex)!.durationSec} savedBy={speakerName(groupPartIndex)} />}
           {micUnavailable && <p role="alert" className="text-center text-xs text-destructive">{micMessage} A real voice recording is needed for each part.</p>}
           {!isRecording ? (
-            <Button variant="keep" size="touch" className="w-full" disabled={groupBusy || micUnavailable || recordingPreparing || recorder.supported !== true} onClick={() => void startFinal()}>
+            <Button variant={groupReady ? "quiet" : "keep"} size="touch" className={`keep-group-recording__action w-full ${groupReady ? "keep-group-recording__action--secondary" : "keep-group-recording__action--primary"}`} disabled={groupBusy || micUnavailable || recordingPreparing || recorder.supported !== true} onClick={() => void startFinal()}>
               {recordingPreparing ? <Loader2 className="size-4 animate-spin" /> : <Mic className="size-4" />}
               {recordingPreparing ? "Getting ready…" : selfieSelected ? "Record video + voice" : readyPart(groupPartIndex) ? "Re-record this part" : "Record " + speakerName(groupPartIndex) + "'s part"}
             </Button>
           ) : (
             <div className="flex gap-2">
-              {recorder.canPause && <Button variant="quiet" size="touch" className="flex-1" onClick={() => recorder.status === "paused" ? recorder.resume() : recorder.pause()}>
+              {recorder.canPause && <Button variant="quiet" size="touch" className="keep-group-recording__action keep-group-recording__action--secondary flex-1" onClick={() => recorder.status === "paused" ? recorder.resume() : recorder.pause()}>
                 {recorder.status === "paused" ? <Play className="size-4" /> : <Pause className="size-4" />}
                 {recorder.status === "paused" ? "Resume" : "Pause"}
               </Button>}
-              <Button variant="keep" size="touch" className="flex-1" disabled={groupBusy} onClick={() => void finishGroupPart()}>
+              <Button variant="keep" size="touch" className="keep-group-recording__action keep-group-recording__action--primary flex-1" disabled={groupBusy} onClick={() => void finishGroupPart()}>
                 {groupBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
                 {groupBusy ? "Saving part…" : "Save this part"}
               </Button>
             </div>
           )}
-          {groupReady && !isRecording && !recordingPreparing && <Button variant="keep" size="touch" className="w-full" disabled={groupBusy} onClick={() => void combineGroupVoices()}>
-            {groupBusy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
-            {groupBusy ? "Preparing voices…" : "Bring all voices together"}
+          {groupReady && !isRecording && !recordingPreparing && <Button variant="keep" size="touch" className="keep-group-recording__action keep-group-recording__action--primary keep-group-recording__action--continue w-full" disabled={groupBusy} onClick={() => void combineGroupVoices()}>
+            <span className="keep-group-recording__action-icon">{groupBusy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</span>
+            <span>{groupBusy ? "Preparing voices…" : "Bring all voices together"}</span>
+            <ArrowRight aria-hidden="true" className="keep-group-recording__continue-arrow size-4" />
           </Button>}
           {!groupReady && !isRecording && !recordingPreparing && <p className="text-center text-[11px] text-muted-foreground">Record all {project.messageParagraphs.length} parts to combine your voices.</p>}
-          {!isRecording && !recordingPreparing && <button type="button" disabled={groupBusy} className="block min-h-8 w-full text-center text-[11px] text-[#806B57] disabled:opacity-50" onClick={() => go("message")}>Edit who says what</button>}
+          {!isRecording && !recordingPreparing && <button type="button" disabled={groupBusy} className="keep-group-recording__edit" onClick={() => go("message")}><GripVertical aria-hidden="true" className="size-3.5" /> Edit who says what <ChevronRight aria-hidden="true" className="size-3.5" /></button>}
         </div>
       </div>
     </div>}

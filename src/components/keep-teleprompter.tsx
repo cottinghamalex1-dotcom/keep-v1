@@ -145,7 +145,7 @@ export function KeepTeleprompter({ text, label, speaker, isRecording, isPaused, 
   const timeLabel = String(Math.floor(elapsed / 60)).padStart(2, "0") + ":" + String(Math.floor(elapsed % 60)).padStart(2, "0");
 
   return (
-    <section className={`grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[24px] border shadow-[0_8px_30px_rgba(64,46,25,.06)] ${filming?"border-[#75675B] bg-[#151311] text-white":"border-[#D7C8B8] bg-[#FAF6EF] text-[#211D19]"}`} aria-label={filming?"Selfie video recording teleprompter":"Recording teleprompter"}>
+    <section className={`keep-teleprompter grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[24px] border shadow-[0_8px_30px_rgba(64,46,25,.06)] ${filming?"border-[#75675B] bg-[#151311] text-white":"border-[#D7C8B8] bg-[#FAF6EF] text-[#211D19]"}`} aria-label={filming?"Selfie video recording teleprompter":"Recording teleprompter"}>
       <div className={`relative z-20 flex shrink-0 flex-wrap items-center ${label || speaker ? "justify-between" : "justify-center"} gap-2 border-b px-4 py-3 sm:px-6 ${filming?"border-white/20 bg-[#211D19]":"border-[#E5D9CB]"}`}>
         {(label || speaker) && <div className="flex min-w-0 items-center gap-2">
           {label && <span className={`text-[10px] font-semibold uppercase tracking-[.13em] ${filming?"text-[#E3CEB0]":"text-[#8A6D52]"}`}>{label}</span>}
@@ -186,26 +186,26 @@ export function KeepTeleprompter({ text, label, speaker, isRecording, isPaused, 
         <div className={`pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t to-transparent ${filming?"from-[#151311]":"from-[#FAF6EF]"}`} aria-hidden="true" />
       </div>
 
-      <div className="relative z-20 shrink-0 border-t border-[#E5D9CB] bg-[#F5EEE4] px-3 py-2.5 sm:px-5">
+      <div className="keep-teleprompter__controls relative z-20 shrink-0 border-t border-[#E5D9CB] bg-[#F5EEE4] px-3 py-2.5 sm:px-5">
         <p role="status" className="mb-2 text-center text-[10px] font-semibold tracking-[.07em] text-[#6A5849]">
           {isRecording ? (isPaused ? "Recording paused · Auto-scroll will resume with recording" : following ? "● AUTO-SCROLLING" : "Auto-scroll paused") :
             gettingReady ? "Recording and scrolling will start together" : rehearsing ? "● PRACTICE AUTO-SCROLLING" : "Words scroll automatically when recording starts"}
         </p>
         <div className="mb-2 flex items-center justify-between gap-2">
-          <button type="button" aria-label="Slower teleprompter scrolling" className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#BCA88F] bg-[#FFFDF8] px-3 text-[12px] font-semibold text-[#48382A] shadow-[0_2px_5px_rgba(43,30,18,.08)] transition-colors hover:bg-[#ECE1D2] active:bg-[#E8D9C7] disabled:cursor-not-allowed disabled:opacity-35" disabled={gettingReady || speed <= 0.6} onClick={() => setSpeed(value => Math.max(0.6, Math.round((value - 0.2) * 10) / 10))}><Minus className="size-4" /> Slower</button>
+          <button type="button" aria-label="Slower teleprompter scrolling" className="keep-teleprompter__control flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#BCA88F] bg-[#FFFDF8] px-3 text-[12px] font-semibold text-[#48382A] shadow-[0_2px_5px_rgba(43,30,18,.08)] transition-colors hover:bg-[#ECE1D2] active:bg-[#E8D9C7] disabled:cursor-not-allowed disabled:opacity-35" disabled={gettingReady || speed <= 0.6} onClick={() => setSpeed(value => Math.max(0.6, Math.round((value - 0.2) * 10) / 10))}><Minus className="size-4" /> Slower</button>
           <div className="min-w-[66px] text-center">
             <span className="block text-[9px] font-semibold uppercase tracking-[.11em] text-[#8C7965]">Speed</span>
             <span className="text-sm font-semibold tabular-nums text-[#30251C]">{speed.toFixed(1)}×</span>
           </div>
-          <button type="button" aria-label="Faster teleprompter scrolling" className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#BCA88F] bg-[#FFFDF8] px-3 text-[12px] font-semibold text-[#48382A] shadow-[0_2px_5px_rgba(43,30,18,.08)] transition-colors hover:bg-[#ECE1D2] active:bg-[#E8D9C7] disabled:cursor-not-allowed disabled:opacity-35" disabled={gettingReady || speed >= 2.0} onClick={() => setSpeed(value => Math.min(2, Math.round((value + 0.2) * 10) / 10))}>Faster <Plus className="size-4" /></button>
+          <button type="button" aria-label="Faster teleprompter scrolling" className="keep-teleprompter__control flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#BCA88F] bg-[#FFFDF8] px-3 text-[12px] font-semibold text-[#48382A] shadow-[0_2px_5px_rgba(43,30,18,.08)] transition-colors hover:bg-[#ECE1D2] active:bg-[#E8D9C7] disabled:cursor-not-allowed disabled:opacity-35" disabled={gettingReady || speed >= 2.0} onClick={() => setSpeed(value => Math.min(2, Math.round((value + 0.2) * 10) / 10))}>Faster <Plus className="size-4" /></button>
         </div>
         {isRecording ? (<>
           <div className={onRestartRecording?"grid grid-cols-2 gap-2":"grid grid-cols-1"}>
-            <button type="button" aria-label={isPaused?"Scrolling paused with recording":following?"Pause auto-scroll":"Resume auto-scroll"} disabled={isPaused} onClick={() => setFollowing(value => !value)} className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#DED0BE] bg-[#FFF9F2] px-2 text-[11px] font-medium text-[#4C3A2B] disabled:cursor-not-allowed disabled:opacity-55">
+            <button type="button" aria-label={isPaused?"Scrolling paused with recording":following?"Pause auto-scroll":"Resume auto-scroll"} disabled={isPaused} onClick={() => setFollowing(value => !value)} className="keep-teleprompter__control flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#DED0BE] bg-[#FFF9F2] px-2 text-[11px] font-medium text-[#4C3A2B] disabled:cursor-not-allowed disabled:opacity-55">
               {following ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
               {isPaused ? "Scroll paused" : following ? "Pause auto-scroll" : "Resume auto-scroll"}
             </button>
-            {onRestartRecording&&<button type="button" aria-label="Start over current recording" disabled={restarting} onClick={()=>setConfirmRestart(true)} className="flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#C8B7A4] bg-[#F0E6D8] px-2 text-[11px] font-semibold text-[#503B2A] disabled:opacity-55">
+            {onRestartRecording&&<button type="button" aria-label="Start over current recording" disabled={restarting} onClick={()=>setConfirmRestart(true)} className="keep-teleprompter__control flex min-h-10 items-center justify-center gap-1.5 rounded-lg border border-[#C8B7A4] bg-[#F0E6D8] px-2 text-[11px] font-semibold text-[#503B2A] disabled:opacity-55">
               <RotateCcw className="size-3.5"/> {restarting?"Restarting…":"Start over"}
             </button>}
           </div>
@@ -218,11 +218,11 @@ export function KeepTeleprompter({ text, label, speaker, isRecording, isPaused, 
           </div>}
         </>) : (
           <div className="flex gap-2">
-            <button type="button" disabled={gettingReady} onClick={beginRehearsal} className="flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-[#DED0BE] bg-[#FFF9F2] px-3 text-xs font-medium text-[#4C3A2B]">
+            <button type="button" disabled={gettingReady} onClick={beginRehearsal} className="keep-teleprompter__control flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-[#DED0BE] bg-[#FFF9F2] px-3 text-xs font-medium text-[#4C3A2B]">
               {rehearsing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
               {rehearsing ? "Pause practice" : "Practice scrolling"}
             </button>
-            <button type="button" disabled={gettingReady} onClick={restart} aria-label="Back to beginning of script" className="flex min-h-10 items-center justify-center gap-1 rounded-lg border border-[#DED0BE] px-3 text-xs text-[#4C3A2B]"><RotateCcw className="size-3.5" /> Start over</button>
+            <button type="button" disabled={gettingReady} onClick={restart} aria-label="Back to beginning of script" className="keep-teleprompter__control flex min-h-10 items-center justify-center gap-1 rounded-lg border border-[#DED0BE] px-3 text-xs text-[#4C3A2B]"><RotateCcw className="size-3.5" /> Start over</button>
           </div>
         )}
       </div>
