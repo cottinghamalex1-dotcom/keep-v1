@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { manifestSchema, ownedPaths } from './schema.ts';
+import { manifestSchema, ownedPaths, publishedCoverPhotoId } from './schema.ts';
 import {renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS} from './revision.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
 const admin=createClient(endpoint,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
@@ -16,7 +16,7 @@ Deno.serve(async(req:Request)=>{
     let body;try {body=JSON.parse(raw);} catch{return fail('Invalid request');}
     if(body.action==='resolve') {
       if(!uuid(body.token)) return fail('This viewing link is invalid.',404);
-      const {data:keep,error}=await admin.from('keeps').select('id,owner_id,published_project').eq('recipient_token',body.token).eq('status','ready').not('published_at','is',null).maybeSingle();
+      const {data:keep,error}=await admin.from('keeps').select('id,owner_id,published_project,cover_photo_id').eq('recipient_token',body.token).eq('status','ready').not('published_at','is',null).maybeSingle();
       if(error||!keep) return fail('This Keep is unavailable. Ask its creator for the viewing link.',404);
       const parsed=manifestSchema.safeParse(keep.published_project);
       if(!parsed.success) return fail('This Keep needs to be published again by its creator.',409);
@@ -44,7 +44,9 @@ Deno.serve(async(req:Request)=>{
         const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,86400);
         if(!movieError&&movie?.signedUrl)renderedVideoUrl=movie.signedUrl;
       }
-      return reply({project:{...settings,voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
+      // The cover is resolved from the same owner-selected ID as the library
+      // thumbnails. It is not part of the immutable film revision above.
+      return reply({project:{...settings,coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
     }
     if(body.action!=='publish') return fail('Unknown action',404);
     const auth=req.headers.get('Authorization');

@@ -1,6 +1,8 @@
-/* The simple ivory cover is the pause before the recipient's dark,
-   musical opening. No dedication is shown until after the tap. */
+/* The selected photo is a quiet, personal cover before the musical opening.
+   The original ivory design remains the fallback when there is no photo. */
 .keep-first-play {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 100svh;
@@ -100,3 +102,43 @@
     animation: none !important;
   }
 }
+
+/* The photograph is decorative and never intercepts the tap. A consistent
+   charcoal veil preserves the hierarchy over both dark and very bright photos. */
+.keep-first-play--photo {
+  color: #f7f5f2;
+  background: #24201d;
+}
+.keep-first-play__backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.keep-first-play__cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.keep-first-play__scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0,0,0,.66) 0%, rgba(0,0,0,.57) 34%, rgba(0,0,0,.59) 63%, rgba(0,0,0,.76) 100%);
+}
+.keep-first-play__notice { color: #8D7B6A; }
+.keep-first-play--photo .keep-wordmark { color: #f7f5f2; }
+.keep-first-play--photo .keep-first-play__eyebrow { color: #f7f5f2; }
+.keep-first-play--photo .keep-first-play__name { text-shadow: 0 2px 24px rgba(0,0,0,.2); }
+.keep-first-play--photo .keep-first-play__open {
+  border-color: #f7f5f2;
+  background: #f7f5f2;
+  color: #211c1a;
+}
+.keep-first-play--photo .keep-first-play__open:hover { background: #e6ded3; border-color: #e6ded3; }
+.keep-first-play--photo .keep-first-play__notice { color: #f0e7dc; }
+.keep-first-play--photo .keep-first-play__creator-exit { color: #f0e7dc; }
+.keep-first-play--photo :is(button):focus-visible { outline-color: #f7f5f2; }

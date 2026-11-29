@@ -33,3 +33,9 @@ export function ownedPaths(project:z.infer<typeof manifestSchema>,owner:string,i
   if(paths.some(path=>!path.startsWith(prefix)||!/^[-a-zA-Z0-9/]+$/.test(path)||path.slice(prefix.length).split('/').length!==2)) throw new Error('Invalid media path');
   return [...new Set(paths)];
 }
+
+// A cover is presentation metadata only. A removed or non-photo ID falls back
+// to the first published photo on the client; never change the film manifest.
+export function publishedCoverPhotoId(memories: {id: string; kind: string}[], id: unknown): string | null {
+  return typeof id === 'string' && memories.some(m => m.kind === 'image' && m.id === id) ? id : null;
+}
