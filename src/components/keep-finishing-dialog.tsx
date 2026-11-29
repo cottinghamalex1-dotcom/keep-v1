@@ -18,7 +18,7 @@ function FinishingOverlay({ children }: { children: ReactNode }) {
           <p className="text-[10px] font-semibold uppercase tracking-[.2em] text-[#8B725A]">The final touch</p>
           <Dialog.Title className="mt-3 font-display text-[34px] leading-[1.08] sm:text-[38px]">Bringing it all together.</Dialog.Title>
           <Dialog.Description className="mx-auto mt-4 max-w-xs text-sm leading-6 text-[#6C5B4B]">
-            We're creating your finished film and saving it to your permanent viewing link. You'll move to your card options as soon as it's ready.
+            We're creating your finished film and checking its quality before saving it to your permanent viewing link. You'll move to your card options as soon as it's ready.
           </Dialog.Description>
           {children}
         </Dialog.Content>
