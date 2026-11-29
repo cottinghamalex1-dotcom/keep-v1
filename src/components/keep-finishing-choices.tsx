@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
 import { KEEP_VOICE_CHOICES, KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
-import { captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
+import { captionLayout, visibleCaptionChoices, isRetiredVisualStyle } from "../../supabase/functions/keep-render/composition";
 
 type Track = { name: string; note: string; group: string };
 type Look = { name: string; note: string };
@@ -97,6 +97,7 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
 
     <section className="keep-finish-section" aria-labelledby="finish-look">
       <div className="mb-3"><h2 id="finish-look" className="font-display text-[29px]">Film style</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">See how your moments will look.</p></div>
+      {isRetiredVisualStyle(visualStyle) && <p className="mb-3 text-xs leading-5 text-muted-foreground">Your saved {visualStyle} look stays applied until you select a new one.</p>}
       <div className="grid grid-cols-2 gap-2.5">{visibleLooks.map((look) => {
         const chosen = look.name === visualStyle;
         return <button type="button" key={look.name} aria-pressed={chosen} onClick={() => onStyle(look.name)} className={`keep-finish-style overflow-hidden rounded-xl border text-left ${chosen ? "border-[#95775F] bg-[#EAE1D7] ring-1 ring-[#95775F]" : "border-border bg-white/65"}`}>

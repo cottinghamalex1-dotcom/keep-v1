@@ -1,3 +1,4 @@
+import { VISUAL_STYLE_CHOICES } from "../../supabase/functions/keep-render/composition";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
@@ -125,16 +126,7 @@ const tracks = [
   { name: "Acoustic", note: "Warm strings and open air", group: "More feelings" },
   { name: "Piano", note: "Just the keys and your words", group: "More feelings" },
 ];
-const styles = [
-  { name: "Natural", note: "Clean and true to life" },
-  { name: "Warm", note: "Soft warmth and gentle contrast" },
-  { name: "Film", note: "Cinematic color and texture" },
-  { name: "Modern", note: "Crisp and contemporary" },
-  { name: "Black & White", note: "Timeless monochrome" },
-  { name: "Vintage", note: "Faded, nostalgic warmth" },
-  { name: "Soft", note: "Airy highlights and lower contrast" },
-  { name: "Dreamy", note: "Glow, softness, and lifted color" },
-];
+const styles = VISUAL_STYLE_CHOICES;
 const EDIT_KEYS = ["memories", "selfieBaseMedia", "selfieVideos", "selfiePresentation", "selfieBookendSeconds", "selfieIntroId", "selfieOutroId", "captionCues", "captionStyle", "visualStyle", "musicMood", "voiceMusicBalance", "voiceVolume", "musicVolume", "captionPosition", "captionLines", "captionSize", "captionWordsPerCue", "audioMix"] as const;
 type EditSnapshot = Pick<KeepProject, (typeof EDIT_KEYS)[number]>;
 const takeSnapshot = (p: KeepProject): EditSnapshot => Object.fromEntries(EDIT_KEYS.map((k) => [k, p[k]])) as EditSnapshot;

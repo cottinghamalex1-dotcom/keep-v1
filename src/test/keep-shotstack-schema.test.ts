@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import Ajv from "ajv";
-import { CAPTION_CHOICES } from "../../supabase/functions/keep-render/composition";
+import { CAPTION_CHOICES, VISUAL_STYLE_CHOICES, visualFilters } from "../../supabase/functions/keep-render/composition";
 import schema from "./fixtures/shotstack-edit-schema.json";
 import { buildShotstackEdit, type RenderProject, type ShotstackSources } from "../../supabase/functions/keep-render/shotstack";
 
@@ -19,9 +19,26 @@ const sources = (p: RenderProject): ShotstackSources => ({
   mediaDimensions:Object.fromEntries(p.memories.map((m,i)=>[m.storagePath,i%2?{width:1080,height:1920}:{width:1920,height:1080}])),
 });
 describe("Shotstack request contract (offline provider schema)",()=>{
-  it.each(["Dreamy","Warm","Film","Modern","Black & White","Vintage","Soft","Original"])("validates all 26 memories and 71 captions with the %s filter",style=>{
+  it.each([...VISUAL_STYLE_CHOICES.map(c=>c.name),"Dreamy","Film","Modern","Soft","Original"])("validates all 26 memories and 71 captions with the %s filter",style=>{
     const p=fixture(style), edit=buildShotstackEdit(p,sources(p));
     expect(check(edit), JSON.stringify(check.errors)).toBe(true);
+  });
+  it.each(VISUAL_STYLE_CHOICES.map(c=>c.name))("applies the %s look to both photos and videos, without touching captions or audio",style=>{
+    const p=fixture(style);
+    p.memories[1]={...p.memories[1]!,kind:"video"};
+    const src=sources(p);
+    const edit=buildShotstackEdit(p,src);
+    expect(check(edit),JSON.stringify(check.errors)).toBe(true);
+    const clips=edit.timeline.tracks.flatMap(t=>t.clips);
+    for(const clip of clips) {
+      if(Object.values(src.memoryUrls).includes(clip.asset.src??"")) {
+        expect(clip.filters??[]).toEqual(visualFilters(style));
+      } else {
+        expect(clip.filters).toBeUndefined();
+      }
+    }
+    expect(clips.some(c=>c.asset.type==="video")).toBe(true);
+    expect(clips.some(c=>c.asset.type==="image")).toBe(true);
   });
   it.each(CAPTION_CHOICES.map(c=>c.name))("validates render payload with %s captions",captionStyle=>{
     const p={...fixture("Warm"),captionStyle};

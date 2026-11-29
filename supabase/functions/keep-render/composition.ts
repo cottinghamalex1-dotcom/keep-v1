@@ -287,6 +287,23 @@ export function coverCrop(width: number, height: number, focusX=50, focusY=50) {
   return {left:extraX*x,right:extraX*(1-x),top:extraY*y,bottom:extraY*(1-y)};
 }
 
+/** The eight creator-facing looks, in a fixed order on every creation path.
+ * Legacy filter names are deliberately excluded from this list, but their
+ * existing color grades below remain available for saved/published Keeps. */
+export const VISUAL_STYLE_CHOICES = [
+  { name: "Natural", note: "Original, true-to-life color" },
+  { name: "Warm", note: "Golden tones and gentle warmth" },
+  { name: "Black & White", note: "Timeless, crisp monochrome" },
+  { name: "Vibrant", note: "Bright, lively color and luminous highlights" },
+  { name: "Cool", note: "Cool blue tones and fresh, crisp color" },
+  { name: "Saturated", note: "Rich, deeply intensified color" },
+  { name: "Dramatic", note: "Deep shadows and striking contrast" },
+  { name: "Vintage", note: "Faded, nostalgic warmth" },
+];
+
+export const isRetiredVisualStyle = (name: string) =>
+  ["Film", "Modern", "Soft", "Dreamy"].includes(name);
+
 /** Render filter parameters mirror the editor's authored color treatment.
  * Sepia itself is represented by a warmth grade on providers without a
  * sepia matrix, so hue/contrast/brightness values are still carried through. */
@@ -296,6 +313,11 @@ export function visualFilters(style: string) {
   const exposure = (multiplier: number) => ({type:"grade",exposure:Math.log2(multiplier)});
   const data: Record<string, Array<Record<string,unknown>>> = {
     "Warm": [{type:"grade",temperature:0.24},{type:"saturation",value:1.22},{type:"contrast",value:1.06},exposure(1.025)],
+    "Vibrant": [{type:"saturation",value:1.40},{type:"contrast",value:0.98},exposure(1.12)],
+    "Cool": [{type:"grade",temperature:-0.48},{type:"saturation",value:0.92},{type:"contrast",value:1.04},exposure(1.03)],
+    "Saturated": [{type:"saturation",value:1.85},{type:"contrast",value:1.08},exposure(0.98)],
+    "Dramatic": [{type:"saturation",value:0.72},{type:"contrast",value:1.42},exposure(0.88)],
+    // Preserve older saved edits without offering these four retired looks.
     "Film": [{type:"grade",temperature:0.20},{type:"saturation",value:0.72},{type:"contrast",value:1.23},exposure(0.93)],
     "Modern": [{type:"contrast",value:1.16},{type:"saturation",value:1.32},exposure(1.035)],
     "Black & White": [{type:"saturation",value:0},{type:"contrast",value:1.22},exposure(1.03)],
