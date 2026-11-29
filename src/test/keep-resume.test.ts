@@ -29,11 +29,11 @@ it('does not fall back to another draft if the selected Keep is missing', async 
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 it('saves changes to the selected Keep without changing its published version or link', async () => {
-  const fetcher = vi.fn().mockResolvedValue(response([]));
+  const fetcher = vi.fn().mockResolvedValueOnce(response([{id:'save-hannah'}])).mockResolvedValueOnce(response([]));
   vi.stubGlobal('fetch', fetcher);
-  await saveCloudDraft({ ...newProject(), active: true, publicationId: 'hannah', recipientName: 'Hannah', captionSize: 125 }, session);
+  await saveCloudDraft({ ...newProject(), active: true, publicationId: 'save-hannah', recipientName: 'Hannah', captionSize: 125 }, session);
   const body = JSON.parse(fetcher.mock.calls[0]![1].body);
-  expect(body.id).toBe('hannah');
+  expect(body.id).toBe('save-hannah');
   expect(body.owner_id).toBe('owner');
   expect(body.draft_project.recipientName).toBe('Hannah');
   expect(body.draft_project.captionSize).toBe(125);

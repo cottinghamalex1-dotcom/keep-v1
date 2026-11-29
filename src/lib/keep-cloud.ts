@@ -1,5 +1,5 @@
 import { getBlob, putBlob } from "./keep-media-store";
-import { newProject, type KeepProject } from "./keep-project";
+import { acknowledgeDraftRevision, rememberDraftRevision, newProject, type KeepProject } from "./keep-project";
 import { memoryImages } from "@/components/keep-player";
 import { keepOptimizedPhotoId } from "./keep-photo-optimization";
 
@@ -45,7 +45,8 @@ export async function activeKeepSession(): Promise<KeepSession | null> {
   return promise;
 }
 async function request(path: string, session: KeepSession, options: RequestInit = {}) {
-  const res = await fetch(endpoint + path, { ...options, headers: { apikey:publicKey, Authorization:"Bearer "+session.access_token, ...options.headers } });
+  const perform = (signal: AbortSignal) => fetch(endpoint + path, { ...options, signal, headers: { apikey:publicKey, Authorization:"Bearer "+session.access_token, ...options.headers } });
+  const res = options.signal ? await perform(options.signal) : await withTimeout(perform, 20000);
   if (!res.ok) { const err = await res.text(); throw new Error("Cloud sync failed ("+res.status+"): "+err.slice(0,160)); }
   return res;
 }
@@ -103,7 +104,7 @@ async function uploadBlob(session:KeepSession,id:string,blob:Blob) {
   const cacheKey=session.user.id+":"+id;
   if(uploadedThisSession.has(cacheKey)) return;
   const path = encodeURIComponent(session.user.id)+"/"+encodeURIComponent(id);
-  await request("/storage/v1/object/keep-draft-media/"+path,session,{method:"POST",headers:{"Content-Type":blob.type||"application/octet-stream","x-upsert":"true"},body:blob});
+  await withTimeout(signal=>request("/storage/v1/object/keep-draft-media/"+path,session,{method:"POST",headers:{"Content-Type":blob.type||"application/octet-stream","x-upsert":"true"},body:blob,signal}),120000);
   uploadedThisSession.add(cacheKey);
 }
 /** Abort slow storage requests; no one image may keep the editor loading forever. */
@@ -138,7 +139,9 @@ async function downloadBlob(session:KeepSession,id:string,budgetMs = 10000) {
     return file;
   }, Math.max(1500,budgetMs));
   // Never let a blocked IndexedDB transaction freeze the editor either.
-  try { await withTimeout(() => putBlob(id,blob), 2500); } catch { /* usable in this session */ }
+  // The editor and publisher require the source blob, not just a temporary URL.
+  // Do not report a successful cross-device restore if it cannot be reopened.
+  if (!await withTimeout(() => putBlob(id,blob), 2500)) throw new Error("This device could not store the downloaded file.");
   uploadedThisSession.add(session.user.id+":"+id);
   return URL.createObjectURL(blob);
 }
@@ -155,11 +158,47 @@ function enqueueCloudMutation(session: KeepSession, persist: () => Promise<void>
   }).catch(() => undefined);
   return current;
 }
+/** The baseline is the actual per-Keep row, not the account's recent pointer.
+ * A conditional write is atomic in PostgREST, even across browsers. */
+type DraftBaseline = { revision?: string | undefined; hadRow: boolean; legacySavedAt?: number | undefined };
+const draftBaselines = new Map<string, DraftBaseline>();
+const baselineKey = (session: KeepSession, id: string) => session.user.id + ":" + id;
+function trackDraftBaseline(session: KeepSession, id: string, draft?: Partial<KeepProject> | null) {
+  draftBaselines.set(baselineKey(session,id), { hadRow:true, revision:draft?.draftRevision, legacySavedAt:draft?.draftSavedAt });
+  if (draft?.draftRevision) rememberDraftRevision(session.user.id,id,draft.draftRevision);
+}
+export class KeepDraftConflictError extends Error {
+  constructor() {
+    super("This Keep was updated on another device. Your edits remain on this device. Open your latest saved Keep before continuing.");
+    this.name = "KeepDraftConflictError";
+  }
+}
+export class KeepDraftNotFoundError extends Error {
+  constructor() { super("This Keep could not be found in your account."); this.name = "KeepDraftNotFoundError"; }
+}
+async function writeEditableDraft(project: KeepProject, session: KeepSession, snapshot: KeepProject) {
+  const id = project.publicationId!;
+  const key = baselineKey(session,id);
+  const baseline = draftBaselines.get(key);
+  const fields = { recipient_name: project.recipientName || "someone special", occasion: project.occasion, draft_project: snapshot, updated_at: new Date().toISOString() };
+  // New IDs are random. Never upsert an unrecognized existing ID: that could
+  // silently overwrite edits from a different device after a lost response.
+  const response = baseline?.hadRow
+    ? await request("/rest/v1/keeps?select=id&id=eq."+encodeURIComponent(id)+"&owner_id=eq."+encodeURIComponent(session.user.id)
+        + (baseline.revision ? "&draft_project->>draftRevision=eq."+encodeURIComponent(baseline.revision) : "&draft_project->>draftRevision=is.null")
+        + (!baseline.revision ? (baseline.legacySavedAt == null ? "&draft_project->>draftSavedAt=is.null" : "&draft_project->>draftSavedAt=eq."+baseline.legacySavedAt) : ""),
+        session,{method:"PATCH",headers:{"Content-Type":"application/json",Prefer:"return=representation"},body:JSON.stringify(fields)})
+    : await request("/rest/v1/keeps?on_conflict=id&select=id",session,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=ignore-duplicates,return=representation"},body:JSON.stringify({id,owner_id:session.user.id,...fields})});
+  const rows = await response.json();
+  if (!Array.isArray(rows) || !rows.some(row=>row.id===id)) throw new KeepDraftConflictError();
+  trackDraftBaseline(session,id,snapshot);
+  acknowledgeDraftRevision(session.user.id,id,snapshot.draftRevision!,snapshot.draftSavedAt!);
+}
 export async function saveCloudDraft(project:KeepProject,session:KeepSession):Promise<void> {
   if (!project.active) return;
   if (project.draftOwnerId && project.draftOwnerId !== session.user.id) throw new Error("This draft belongs to a different Keep account.");
   if (project.restoreIncomplete) throw new Error("Restore the missing media before backing up this Keep.");
-  const snapshot = safeProject({...project, draftOwnerId: session.user.id, draftSavedAt: Date.now()});
+  const snapshot = safeProject({...project, draftOwnerId: session.user.id, draftSavedAt: Date.now(), draftRevision: crypto.randomUUID(), draftCloudSavedAt: undefined});
   if (project.finalVoiceRecording && !project.finalVoiceRecording.demo && !project.finalVoiceRecording.audioId)
     throw new Error("Your voice wasn't saved to this device. Keep the editor open and retry recording before relying on cloud backup.");
   return enqueueCloudMutation(session, async () => {
@@ -181,22 +220,22 @@ export async function saveCloudDraft(project:KeepProject,session:KeepSession):Pr
   }
   if (project.publicationId) {
     // Omit status, published_project and recipient_token: autosave never republishes.
-    await request("/rest/v1/keeps?on_conflict=id", session, { method: "POST", headers: { "Content-Type": "application/json", Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ id: project.publicationId, owner_id: session.user.id, recipient_name: project.recipientName || "someone special", occasion: project.occasion, draft_project: snapshot, updated_at: new Date().toISOString() }) });
+    await writeEditableDraft(project,session,snapshot);
   }
   const res=await request("/rest/v1/keep_drafts?on_conflict=owner_id",session,{method:"POST",headers:{"Content-Type":"application/json",Prefer:"resolution=merge-duplicates"},body:JSON.stringify({owner_id:session.user.id,project:snapshot,updated_at:new Date().toISOString()})});
   await res.text();
   });
 }
-export async function loadCloudDraft(session:KeepSession,onProgress?: (progress: KeepRestoreProgress) => void):Promise<KeepProject|null> {
+export async function loadCloudDraft(session:KeepSession,onProgress?: (progress: KeepRestoreProgress) => void, expectedId?: string):Promise<KeepProject|null> {
   const res=await request("/rest/v1/keep_drafts?select=project,updated_at&owner_id=eq."+encodeURIComponent(session.user.id)+"&limit=1",session);
   const rows=await res.json() as {project:Partial<KeepProject>;updated_at?:string}[];
-  if (!rows.length) return null;
+  if (!rows.length || (expectedId && rows[0]!.project.publicationId !== expectedId)) return null;
   const updatedAt = Date.parse(rows[0]!.updated_at || "");
   return hydrateCloudProject(!rows[0]!.project.draftSavedAt && Number.isFinite(updatedAt) ? {...rows[0]!.project,draftSavedAt:updatedAt} : rows[0]!.project, session, onProgress);
 }
 export type KeepRestoreProgress = { completed: number; total: number; kind: "media" };
 async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
-  const p:KeepProject={...newProject(),...project,draftOwnerId:session.user.id};
+  const p:KeepProject={...newProject(),...project,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
   type Need = { id: string; url: string | undefined };
   const needs: Need[] = [
     ...(p.finalVoiceRecording?.audioId ? [{ id: p.finalVoiceRecording.audioId, url: p.finalVoiceRecording.audioUrl }] : []),
@@ -293,13 +332,30 @@ export async function loadKeepDisplayName(session: KeepSession): Promise<string>
   return rows[0]?.display_name?.trim() || "";
 }
 
+/** Open a recent-draft link by identity, even if another Keep is now the most recent.
+ * Falls back only to a matching legacy pointer or to the caller's exact local copy. */
+export async function loadResumeDraft(session: KeepSession, id: string | null, onProgress?: (progress: KeepRestoreProgress)=>void):Promise<KeepProject|null> {
+  if (id) {
+    try { return await loadEditableKeep(id,session,onProgress); }
+    catch (error) { if (!(error instanceof KeepDraftNotFoundError)) throw error; }
+    return loadCloudDraft(session,onProgress,id);
+  }
+  const recent = await loadCloudDraft(session,onProgress);
+  if (recent?.publicationId) {
+    try { return await loadEditableKeep(recent.publicationId,session,onProgress); }
+    catch (error) { if (!(error instanceof KeepDraftNotFoundError)) throw error; }
+  }
+  return recent;
+}
+
 /** Load exactly the selected creation using the owner's authenticated API access. */
 export async function loadEditableKeep(id: string, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
   const owner = encodeURIComponent(session.user.id);
   const response = await request("/rest/v1/keeps?select=id,recipient_token,published_at,draft_project,published_project,updated_at&id=eq." + encodeURIComponent(id) + "&owner_id=eq." + owner + "&limit=1", session);
   const rows = await response.json();
   const keep = rows[0];
-  if (!keep) throw new Error("This Keep could not be found in your account.");
+  if (!keep) throw new KeepDraftNotFoundError();
+  trackDraftBaseline(session,id,keep.draft_project);
   // Preserve work from the previous single-draft editor when it belongs to this Keep.
   const latestResponse = await request("/rest/v1/keep_drafts?select=project,updated_at&owner_id=eq." + owner + "&limit=1", session);
   const latestRow = (await latestResponse.json())[0];
@@ -307,7 +363,7 @@ export async function loadEditableKeep(id: string, session: KeepSession, onProgr
   const timestamp = (draft: Partial<KeepProject> | undefined, fallback: string | undefined) =>
     draft?.draftSavedAt ?? (Date.parse(fallback ?? "") || 0);
   const draft = latest?.publicationId === id &&
-    (!keep.draft_project || timestamp(latest, latestRow.updated_at) >= timestamp(keep.draft_project, keep.updated_at))
+    (!keep.draft_project || (!keep.draft_project.draftRevision && timestamp(latest, latestRow.updated_at) >= timestamp(keep.draft_project, keep.updated_at)))
       ? latest : keep.draft_project;
   if (draft) return { ...await hydrateCloudProject(draft, session, onProgress), active: true, publicationId: id, publicationToken: keep.published_at ? keep.recipient_token : undefined };
   const published = keep.published_project;
