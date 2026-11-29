@@ -11,7 +11,8 @@ import { KeepSharedIntention } from "./keep-shared-intention";
 export function KeepCreativeCollaboration({project,onChange,onComplete,renderHeader}:{project:KeepProject;onChange:(change:Partial<KeepProject>)=>void;onComplete:(change:Partial<KeepProject>)=>void;renderHeader?:(onBack?:()=>void)=>ReactNode}) {
   const people=project.contributors??[];
   const remote=project.voiceRecordingLocation==="remote";
-  const [active,setActive]=useState<string|null>(null);
+  const [active,setActiveState]=useState<string|null>(project.activeContributorId??null);
+  const setActive=(id:string|null)=>{setActiveState(id);onChange({activeContributorId:id});};
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
   const [invitation,setInvitation]=useState<{id:string;name:string;mode:"share"|"copy"|"here";message:string;url:string}|null>(null);
   const [messageEdits,setMessageEdits]=useState<Record<string,string>>({});
@@ -83,7 +84,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     }catch(e){setError(e instanceof Error?e.message:"Couldn't bring your stories together. Try again.");}finally{setBusy("");}
   };
   if(selected)return <>{renderHeader?.(()=>setActive(null))}<div className="mx-auto max-w-xl px-6 pb-12 pt-8">
-    <KeepCreativeInterview contributorCount={people.length} recoveryKey={project.publicationId?`keep:interview:${project.publicationId}:${selected.id}`:undefined} key={selected.id} name={selected.name} context={context} story={selected.story??(people[0]?.id===selected.id&&project.interviewAnswers.length?{relationship:selected.relationship||project.relationship,answers:project.interviewAnswers.filter(a=>a.transcript?.trim()).map(a=>({question:a.question,transcript:a.transcript!})).slice(0,4),completed:false}:(people[0]?.id===selected.id&&project.writtenText.trim()?{...emptyStory(selected.relationship||project.relationship),written:project.writtenText}:emptyStory(selected.relationship||(people[0]?.id===selected.id?project.relationship:""))))} onSave={save} onDone={()=>setActive(null)}/>
+    <KeepCreativeInterview cloudAutosave contributorCount={people.length} recoveryKey={project.publicationId?`keep:interview:${project.publicationId}:${selected.id}`:undefined} key={selected.id} name={selected.name} context={context} story={selected.story??(people[0]?.id===selected.id&&project.interviewAnswers.length?{relationship:selected.relationship||project.relationship,answers:project.interviewAnswers.filter(a=>a.transcript?.trim()).map(a=>({question:a.question,transcript:a.transcript!})).slice(0,4),completed:false}:(people[0]?.id===selected.id&&project.writtenText.trim()?{...emptyStory(selected.relationship||project.relationship),written:project.writtenText}:emptyStory(selected.relationship||(people[0]?.id===selected.id?project.relationship:""))))} onSave={save} onDone={()=>setActive(null)}/>
   </div></>;
   return <>{renderHeader?.()}<div className="mx-auto max-w-xl space-y-5 px-6 pb-12 pt-8 text-[#30271F]">
     <header><p className="eyebrow">CREATING TOGETHER</p><h1 className="mt-2 font-display text-[clamp(36px,9vw,48px)] leading-tight">Every story matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{remote?"Share memories on this device or invite contributors from anywhere.":"Take turns sharing your own memories on this device."}</p></header>

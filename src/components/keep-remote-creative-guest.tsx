@@ -1,7 +1,8 @@
+import { clearGuestDraft,draftFingerprint,readGuestDraft,saveGuestDraft } from "@/lib/keep-guest-draft";
 import { KEEP_TARGET_LENGTH, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
 import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 import { KeepSharedIntention } from "./keep-shared-intention";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { ArrowRight, Check, RefreshCw, ShieldCheck } from "lucide-react";
 import { KeepContributorConfirmation } from "./keep-contributor-confirmation";
 import { KeepCreativeInterview } from "./keep-creative-interview";
@@ -18,7 +19,7 @@ export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh,onRetur
     <div className="-mx-6 flex items-center justify-between border-b border-[#D8D0C7] px-6 pb-3"><span className="font-display text-4xl">Keep</span><span className="flex items-center gap-1 text-xs text-muted-foreground"><ShieldCheck size={14}/> Private invitation</span></div>
     <header><h1 className="font-display text-4xl leading-tight">Something special for {invite.recipientName}.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{invite.creatorName} invited you to create a Keep together{invite.occasion?" for "+invite.occasion.toLowerCase():""}. Share your own story, and we’ll make it part of one meaningful gift.</p></header>
     {!story.completed&&<KeepSharedIntention message={invite.sharedIntent} feelings={invite.sharedFeelings} note="Share your own perspective. Your memories do not need to match anyone else’s." />}
-    {!story.completed?<KeepCreativeInterview contributorCount={remoteContributionCount(invite)} key={token} cloudAutosave={!!token} recoveryKey={token?`keep:guest-interview:${token}`:undefined} name={invite.contributorName} context={{recipientName:invite.recipientName,relationship:story.relationship,occasion:invite.occasion??"",intent:invite.sharedIntent??"",recipientFeelings:invite.sharedFeelings??[],occasionDetail:invite.occasionDetail,answers:[]}} story={story} onSave={async(next)=>{const result=await (token?saveRemoteStory(token,next,latestStory.current):saveRemoteStory(token,next));latestStory.current=result.story;if(result.story.completed)setConfirmationOpen(true);onUpdate(old=>old?{...old,creativeStory:result.story}:old);}} onDone={()=>{}}/>:<>
+    {!story.completed?<KeepCreativeInterview contributorCount={remoteContributionCount(invite)} key={token} cloudAutosave={!!token} recoveryKey={token?`keep:guest-interview:${token}`:undefined} name={invite.contributorName} context={{recipientName:invite.recipientName,relationship:story.relationship,occasion:invite.occasion??"",intent:invite.sharedIntent??"",recipientFeelings:invite.sharedFeelings??[],occasionDetail:invite.occasionDetail,answers:[]}} story={story} onSave={async(next)=>{const result=await (token?saveRemoteStory(token,next,latestStory.current):saveRemoteStory(token,next));latestStory.current=result.story;if(result.story.completed)setConfirmationOpen(true);onUpdate(old=>old?{...old,creativeStory:result.story}:old);return result.story;}} onDone={()=>{}}/>:<>
       <section className="rounded-2xl border border-[#D7C9B9] bg-[#FFFDF9] p-5"><Check className="mb-3 text-[#527052]" size={25}/><h2 className="font-display text-3xl">Your memories are shared.</h2><p className="mt-3 text-sm leading-6 text-muted-foreground">You’re done for now. {invite.creatorName} will bring everyone’s stories together. You can close this page and return to this same private link when your words are ready to review.</p><button type="button" className="mt-4 keep-message-actions__secondary w-full" disabled={mediaBusy} onClick={onRefresh}><RefreshCw size={16}/> Check if my words are ready</button></section>
       <h2 className="font-display text-3xl">Share your favorite moments.</h2><p className="text-sm leading-6 text-muted-foreground">Optional — add photos or videos now, or return to this link later.</p><KeepRemoteMediaContributor token={token} mediaCount={invite.mediaCount??0} contributorCount={remoteContributionCount(invite)} totalWordCount={invite.totalWordCount??0} onBusyChange={setMediaBusy} onUploaded={count=>onUpdate(old=>old?{...old,mediaCount:count}:old)}/>
       <button type="button" disabled={mediaBusy} onClick={()=>setConfirmationOpen(true)} className="keep-contribution-action keep-contribution-action--finish"><span>Finish for now</span><span className="keep-contribution-action__icon" aria-hidden="true"><Check size={17}/></span></button>
@@ -28,15 +29,27 @@ export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh,onRetur
   </main>;
 }
 export function KeepRemoteScriptReview({token,invite,onContinue}:{token:string;invite:RemoteInviteDetails;onContinue:(details:RemoteInviteDetails)=>void}) {
-  const [parts,setParts]=useState(invite.parts.map(p=>({...p})));
+  const key="keep:guest-script:"+token;
+  const base=draftFingerprint(invite.parts.map(({index,text})=>({index,text})));
+  const [parts,setParts]=useState(()=>{
+    const saved=readGuestDraft<{base:string;parts:typeof invite.parts}>(key);
+    return saved?.base===base&&saved.parts?.length===invite.parts.length?saved.parts:invite.parts.map(p=>({...p}));
+  });
+  const [deviceSaved,setDeviceSaved]=useState(true);
+  useLayoutEffect(()=>{
+    if(draftFingerprint(parts.map(({index,text})=>({index,text})))===base){clearGuestDraft(key);setDeviceSaved(true);}
+    else setDeviceSaved(saveGuestDraft(key,{base,parts}));
+  },[key,base,parts]);
+
   const [busy,setBusy]=useState(false);const [error,setError]=useState("");
   return <main className="mx-auto min-h-dvh max-w-xl space-y-5 bg-[#F7F5F2] px-6 pb-12 pt-8 text-[#30271F]">
     <span className="font-display text-4xl">Keep</span><p className="eyebrow">YOUR OWN WORDS</p><h1 className="font-display text-4xl">Make these words yours.</h1><p className="text-sm leading-6 text-muted-foreground">Keep brought everyone’s stories together. These are your own speaking parts. Review them and change anything that doesn’t sound like you before recording.</p>
     {invite.reviewRequired&&<p className="rounded-xl border border-[#D7C9B9] bg-[#F1EAE1] p-4 text-sm leading-6">Only your own words are shown here. Your approval is sent privately to {invite.creatorName}. Recording opens once everyone has approved.</p>}
     <p className="rounded-xl border border-[#D7C9B9] bg-[#F1EAE1] p-4 text-sm leading-6">Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(parts.map(p=>p.text).join(" "))))} when read aloud. The whole group is aiming for {KEEP_TARGET_LENGTH}, but every voice is different.</p>
     {parts.map((part,i)=><label key={part.index} className="block text-xs font-semibold text-[#7D6A57]">YOUR PART {i+1}<textarea aria-label={`Your part ${i+1}`} className="mt-2 w-full rounded-xl border border-[#D7C9B9] bg-[#FFFDF9] p-4 text-base font-normal leading-7 text-[#30271F]" rows={5} maxLength={6500} value={part.text} disabled={busy} onChange={e=>setParts(old=>old.map((p,j)=>j===i?{...p,text:e.target.value}:p))}/></label>)}
+    <p role="status" className="text-xs text-muted-foreground">{deviceSaved?"Your edits are automatically saved on this device. Approval is still your choice.":"Device backup unavailable. Keep this page open."}</p>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
-    <button type="button" className="keep-message-actions__primary w-full" disabled={busy||parts.some(p=>!p.text.trim())} onClick={async()=>{setBusy(true);setError("");try{if(invite.reviewRequired)await reviewRemoteParts(token,parts.map(({index,text})=>({index,text})),invite.parts.map(({index,text})=>({index,text})));else if(parts.some((p,i)=>p.text!==invite.parts[i]?.text))await reviewRemoteParts(token,parts.map(({index,text})=>({index,text})));onContinue({...invite,...(invite.reviewRequired?{approvedAt:new Date().toISOString()}:{}),parts:parts.map(p=>({...p,text:p.text.trim()}))});}catch(e){setError(e instanceof Error?e.message:"Couldn't save your words.");}finally{setBusy(false);}}}><span>{busy?"Saving your words…":invite.reviewRequired?"Approve my words":"Ready to record my words"}</span><ArrowRight size={19}/></button>
+    <button type="button" className="keep-message-actions__primary w-full" disabled={busy||parts.some(p=>!p.text.trim())} onClick={async()=>{setBusy(true);setError("");try{if(invite.reviewRequired)await reviewRemoteParts(token,parts.map(({index,text})=>({index,text})),invite.parts.map(({index,text})=>({index,text})));else if(parts.some((p,i)=>p.text!==invite.parts[i]?.text))await reviewRemoteParts(token,parts.map(({index,text})=>({index,text})));clearGuestDraft(key);onContinue({...invite,...(invite.reviewRequired?{approvedAt:new Date().toISOString()}:{}),parts:parts.map(p=>({...p,text:p.text.trim()}))});}catch(e){setError(e instanceof Error?e.message:"Couldn't save your words.");}finally{setBusy(false);}}}><span>{busy?"Saving your words…":invite.reviewRequired?"Approve my words":"Ready to record my words"}</span><ArrowRight size={19}/></button>
   </main>;
 }
 
