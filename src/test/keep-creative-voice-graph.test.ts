@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createDreamscapeImpulse, createVoiceTreatment, KEEP_VOICE_PROFILES } from "@/lib/keep-voice-profiles";
+import { createDreamscapeImpulse, createSaturationResidual, createVoiceTreatment, KEEP_VOICE_PROFILES } from "@/lib/keep-voice-profiles";
 
 const param = () => ({value: 0, cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), setTargetAtTime: vi.fn()});
 const node = () => ({
@@ -9,18 +9,20 @@ const node = () => ({
 function fakeAudioContext(sampleRate = 24000) {
   const filters: ReturnType<typeof node>[] = [], gains: ReturnType<typeof node>[] = [], rooms: ReturnType<typeof node>[] = [];
   const compressor = node();
+  const shapers: ReturnType<typeof node>[] = [];
   const ctx = {
     currentTime: 0, sampleRate,
     createBiquadFilter: () => { const n = node(); filters.push(n); return n; },
     createGain: () => { const n = node(); gains.push(n); return n; },
     createDynamicsCompressor: () => compressor,
+    createWaveShaper: () => { const n = node(); shapers.push(n); return n; },
     createConvolver: () => { const n = node(); rooms.push(n); return n; },
     createBuffer: (_channels: number, length: number, rate: number) => {
       const data = new Float32Array(length);
       return {sampleRate:rate,length,getChannelData: () => data};
     },
   };
-  return {ctx: ctx as unknown as BaseAudioContext, filters, gains, compressor, rooms};
+  return {ctx: ctx as unknown as BaseAudioContext, filters, gains, compressor, rooms, shapers};
 }
 
 describe("creative voice processing", () => {
@@ -57,6 +59,33 @@ describe("creative voice processing", () => {
     expect(rooms).toHaveLength(1);
     treatment.setTone("vintage");
     expect(gains[1]!.gain.setTargetAtTime).toHaveBeenLastCalledWith(0,0,0.07);
+  });
+
+  it("uses a symmetric, silent-at-zero soft-clipping curve that preserves quiet detail", () => {
+    const curve = createSaturationResidual();
+    const mid = (curve.length - 1) / 2;
+    expect(curve[mid]).toBe(0);
+    expect(curve[mid + 1]).toBeCloseTo(0, 8);
+    expect(curve[0]).toBeCloseTo(-curve.at(-1)!, 6);
+    expect(curve.at(-1)).toBeLessThan(-0.6);
+    expect(curve.every(Number.isFinite)).toBe(true);
+  });
+
+  it("blends saturation for Vintage and Radio only, with a smooth switch back to Natural", () => {
+    const {ctx, gains, shapers, filters} = fakeAudioContext();
+    const treatment = createVoiceTreatment(ctx, "vintage");
+    expect(shapers).toHaveLength(1);
+    expect(filters[5]!.connect).toHaveBeenCalledWith(shapers[0]);
+    expect(gains[1]!.connect).toHaveBeenCalledWith(filters[6]);
+    expect(gains[1]!.gain.setValueAtTime).toHaveBeenLastCalledWith(KEEP_VOICE_PROFILES.vintage.saturationMix,0);
+    treatment.setTone("radio");
+    expect(shapers).toHaveLength(1);
+    expect(gains[1]!.gain.setTargetAtTime).toHaveBeenLastCalledWith(KEEP_VOICE_PROFILES.radio.saturationMix,0,0.07);
+    treatment.setTone("natural");
+    expect(gains[1]!.gain.setTargetAtTime).toHaveBeenLastCalledWith(0,0,0.07);
+    const legacy = fakeAudioContext();
+    createVoiceTreatment(legacy.ctx, "radio", 1);
+    expect(legacy.shapers).toHaveLength(0);
   });
 
   it("sets the same room amount immediately for offline export and initial voice samples", () => {

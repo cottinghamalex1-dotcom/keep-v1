@@ -67,7 +67,7 @@ describe('Publishing a Keep',()=>{
      expect(published.audioMix?.voiceTone).toBe(voiceTone);
      const delivered=manifestSchema.parse(JSON.parse(JSON.stringify(published)));
      expect(delivered.audioMix?.voiceTone).toBe(voiceTone);
-     expect(delivered.audioMix?.voiceTreatmentVersion).toBe(["warm","soft"].includes(voiceTone)?2:undefined);
+     expect(delivered.audioMix?.voiceTreatmentVersion).toBe(["warm","soft","vintage","radio"].includes(voiceTone)?2:undefined);
    }
  });
  it('persists all four optional engraving fields and their exact order without changing legacy positions', async()=>{
