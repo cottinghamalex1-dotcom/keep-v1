@@ -95,9 +95,35 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
           <DialogTitle className="mt-2 font-display text-[30px] font-normal leading-tight">Make the story flow.</DialogTitle>
           <DialogDescription className="mt-2 text-sm leading-6">Move any paragraph up or down, or choose a starting arrangement. The words stay with their original speaker.</DialogDescription>
         </div>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={busy} onClick={() => setOrder(current => arrangeTranscript(project, current, "grouped"))} className="min-h-11 rounded-xl border border-[#D8CCBF] px-2 text-xs font-medium">Group by contributor</button>
-          <button type="button" disabled={busy} onClick={() => setOrder(current => arrangeTranscript(project, current, "alternating"))} className="min-h-11 rounded-xl border border-[#D8CCBF] px-2 text-xs font-medium">Alternate contributors</button>
+        <div className="grid grid-cols-2 gap-2.5">
+          {([
+            { mode: "grouped", label: "Group by contributor", firstLine: "Group by", secondLine: "contributor", sequence: [0, 0, 1, 1] },
+            { mode: "alternating", label: "Alternate contributors", firstLine: "Alternate", secondLine: "contributors", sequence: [0, 1, 0, 1] },
+          ] as const).map(({ mode, label, firstLine, secondLine, sequence }) => (
+            <button
+              key={mode}
+              type="button"
+              aria-label={label}
+              disabled={busy}
+              onClick={() => setOrder(current => arrangeTranscript(project, current, mode))}
+              className="flex min-h-[104px] min-w-0 flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#51493F] bg-gradient-to-br from-[#39342F] to-[#24211E] px-2 py-3 text-center text-[12px] font-medium leading-[1.35] text-[#FFFDF9] shadow-[0_3px_9px_rgba(48,39,31,0.16)] transition-[background,box-shadow,transform] hover:from-[#494137] hover:to-[#332B24] hover:shadow-[0_5px_13px_rgba(48,39,31,0.22)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7157] active:scale-[0.98] disabled:opacity-50 disabled:shadow-none motion-reduce:transition-none motion-reduce:active:scale-100 sm:text-[13px]"
+            >
+              <span aria-hidden="true" className="flex h-9 w-11 items-center justify-center rounded-lg border border-white/15 bg-white/[0.06]">
+                <svg width="22" height="24" viewBox="0 0 22 24" fill="none">
+                  {sequence.map((speaker, index) => (
+                    <g key={index} stroke={speaker === 0 ? "#E3CBAB" : "#B5B0AA"} strokeWidth="1.6" strokeLinecap="round">
+                      <circle cx="4" cy={3 + index * 6} r="1" fill={speaker === 0 ? "#E3CBAB" : "#B5B0AA"} />
+                      <path d={`M 9 ${3 + index * 6} H 19`} />
+                    </g>
+                  ))}
+                </svg>
+              </span>
+              <span className="block">
+                <span className="block">{firstLine}</span>
+                <span className="block">{secondLine}</span>
+              </span>
+            </button>
+          ))}
         </div>
         <ol aria-label="Speaking order" className="space-y-2">
           {order.map((index, position) => {
