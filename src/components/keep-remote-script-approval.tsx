@@ -3,12 +3,11 @@ import { ArrowLeft, ArrowRight, Check, Clipboard, RefreshCw, Share2, ShieldCheck
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { listRemoteInvites, shareScriptForReview, type RemoteInviteStatus, type RemoteScriptPart } from "@/lib/keep-remote";
 import type { KeepProject } from "@/lib/keep-project";
+import { transcriptParts } from "@/lib/keep-transcript-order";
 
 export function getSpeakerParts(project:KeepProject, contributorId:string):RemoteScriptPart[] {
-  return project.messageParagraphs.map((text,index)=>({
-    index,text:text.trim(),
-    speaker:project.paragraphSpeakers?.[index]||project.contributors?.[index%Math.max(1,project.contributors.length)]?.id||"",
-  })).filter(part=>part.text&&part.speaker===contributorId).map(({index,text})=>({index,text}));
+  return transcriptParts(project).filter(part=>part.text.trim()&&part.speaker===contributorId)
+    .map(({index,text})=>({index,text:text.trim()}));
 }
 const sameParts=(a:RemoteScriptPart[]|null|undefined,b:RemoteScriptPart[])=>!!a&&a.length===b.length&&a.every((part,i)=>part.index===b[i]?.index&&part.text.trim()===b[i]?.text.trim());
 export function matchesReview(project:KeepProject, status:RemoteInviteStatus|undefined,id:string){
@@ -83,8 +82,15 @@ export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:Ke
   };
   return <main className="mx-auto max-w-xl space-y-5 px-6 pb-12 pt-6 text-[#30271F]">
     <button type="button" disabled={busy} onClick={onBack} className="inline-flex min-h-10 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft size={16}/> Back to your message</button>
-    <header><p className="eyebrow">CREATING TOGETHER · REVIEW</p><h1 className="mt-2 font-display text-[clamp(38px,10vw,50px)] leading-[1.08]">Every word matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">Everyone gets to make their own words feel right. Approve yours, then let each contributor review and edit their own section privately.</p></header>
+    <header><p className="eyebrow">CREATING TOGETHER · REVIEW</p><h1 className="mt-2 font-display text-[clamp(38px,10vw,50px)] leading-[1.08]">Every word matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">Everyone gets to make their own words feel right. Confirm the speaking order and approve your words, then let each contributor review and edit their own section privately.</p></header>
     {legacyStarted?<section className="rounded-2xl border border-[#D8CCBF] bg-[#FFFDF9] p-5"><p className="text-sm leading-6">This Keep already has recordings. Continue with the original recording flow to protect your saved voices.</p><button type="button" className="mt-4 keep-message-actions__primary w-full" onClick={()=>onContinue(project.messageParagraphs)}>Continue to voices <ArrowRight size={18}/></button></section>:<>
+    <section className="rounded-2xl border border-[#D8CCBF] bg-[#FFFDF9] p-4">
+      <div className="flex items-center justify-between gap-3"><h2 className="font-display text-xl">Speaking order.</h2>{!statuses.some(status=>status.reviewRequired||status.total>0)&&loaded&&<button type="button" disabled={busy} onClick={onBack} className="text-xs font-medium text-[#6A5849] underline underline-offset-4">Edit order</button>}</div>
+      <ol aria-label="Final speaking order" className="mt-3 flex flex-wrap gap-2">
+        {transcriptParts(project).filter(part=>part.text.trim()).map((part,index)=><li key={part.index} className="flex items-center gap-1.5 rounded-full border border-[#E6DCD0] bg-[#F4EEE6] px-3 py-1.5 text-xs"><span className="font-semibold text-[#867158]">{index+1}.</span><span>{people.find(person=>person.id===part.speaker)?.name||"Contributor"}</span></li>)}
+      </ol>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">This is the order your voices will appear in the finished Keep.</p>
+    </section>
     <section className="rounded-2xl border border-[#D8CCBF] bg-[#FFFDF9] p-4">
       <div className="flex items-center justify-between gap-2"><strong className="text-sm font-medium">{loaded?`${approved} of ${people.length} approved`:"Checking approvals…"}</strong><button type="button" onClick={()=>void refresh()} className="flex items-center gap-1 text-xs text-[#6A5849]"><RefreshCw size={14}/> Refresh</button></div>
       <div role="progressbar" aria-label="Transcript approvals" aria-valuemin={0} aria-valuemax={people.length} aria-valuenow={approved} className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#E7DED3]"><div className="h-full rounded-full bg-[#867158]" style={{width:`${people.length?approved/people.length*100:0}%`}}/></div>
