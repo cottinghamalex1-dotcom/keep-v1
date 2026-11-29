@@ -97,7 +97,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
       {!story?.completed&&<p className="text-xs leading-5 text-muted-foreground">{local?"Share your own memories by answering questions or writing in your own words.":status?"Waiting for their memories. You can resend the same private invitation.":"Send a private invitation so they can contribute from their own device."}</p>}
       {local?<button className="keep-message-actions__primary w-full" type="button" disabled={!!busy} onClick={()=>setActive(p.id)}><span>{story?.completed?"Review my memories":(story?.answers.length||story?.written?.trim()||story?.question)?"Continue my memories":"Start"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>:!story?.completed&&
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="keep-message-actions__primary col-span-2 w-full" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"here")}><span>Share memories here</span><ArrowRight size={18}/></button>
+          <button type="button" className="keep-message-actions__primary col-span-2 w-full" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"here")}><span>Share memories here</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>
           <button type="button" className="keep-invite-action" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"share")}><Share2 size={16} aria-hidden="true"/>Share invitation</button>
           <button type="button" className="keep-invite-action keep-invite-action--copy" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"copy")}><Clipboard size={16} aria-hidden="true"/>Copy invitation</button>
         </div>}
@@ -130,7 +130,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     </Dialog>
     {notice&&<p role="status" className="text-sm">{notice}</p>}
     {error&&<p role="alert" className="rounded-xl bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error}</p>}
-    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":"Bring our stories together"}</span><Sparkles size={19}/></button>
+    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
     <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted-foreground">{ready===people.length?<Check size={15}/>:<Users size={15}/>} {ready===people.length?"Everyone’s story is ready.":"Once everyone has contributed, we’ll create your shared message."}</p>
   </div></>;
 }

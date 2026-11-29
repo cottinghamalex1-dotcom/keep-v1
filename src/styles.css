@@ -2386,7 +2386,9 @@ label.keep-message-paragraph__head {
   position: relative;
   isolation: isolate;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
+  min-width: 0;
   min-height: 64px;
   padding: 14px 52px;
   border: 1px solid #4d4238;
@@ -2409,8 +2411,18 @@ label.keep-message-paragraph__head {
   border-radius: 13px;
   pointer-events: none;
 }
+/* Keep every primary action icon in its own trailing slot, even with a long label. */
+.keep-message-actions__primary > svg,
 .keep-message-actions__arrow {
   position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+.keep-message-actions__primary > svg {
+  inset-inline-end: 20px;
+  pointer-events: none;
+}
+.keep-message-actions__arrow {
   inset-inline-end: 12px;
   display: grid;
   place-items: center;
@@ -2456,6 +2468,7 @@ label.keep-message-paragraph__head {
   .keep-message-review .keep-message-copy__revised { padding-inline: 14px; }
   .keep-message-actions__primary { padding-inline: 44px; }
   .keep-message-actions__arrow { inset-inline-end: 8px; width: 30px; height: 30px; }
+  .keep-message-actions__primary > svg { inset-inline-end: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .keep-message-paragraph, .keep-message-actions button { transition: none; }
