@@ -42,3 +42,38 @@ describe("private group progress projection",()=>{
     expect(collaborationProgress(draft,invites,[],"other",published)?.published).toBe(false);
   });
 });
+
+
+describe("creator finishing milestones",()=>{
+  const finishedInvites=invites.map(row=>({...row,script_approved_at:"date",creative_story:{completed:true,written:"private"}}));
+  const recorded=finishedInvites.flatMap(row=>row.script_parts.map(part=>({invite_id:row.id,paragraph_index:part.index,text_fingerprint:part.text})));
+  const combinedDraft:CollaborationDraft={
+    ...draft,stage:"editor",messageParagraphs:["Owner script","Edited guest script","Other script"],
+    voiceParts:[
+      {paragraphIndex:0,contributorId:"owner",textFingerprint:"Owner script",audioId:"audio-a"},
+      {paragraphIndex:1,contributorId:"guest",textFingerprint:"Edited guest script",audioId:"audio-b"},
+      {paragraphIndex:2,contributorId:"other",textFingerprint:"Other script",audioId:"audio-c"},
+    ],
+    finalVoiceRecording:{audioId:"mix-private",demo:false},
+    groupVoiceSignature:["owner::Owner script::audio-a","guest::Edited guest script::audio-b","other::Other script::audio-c"].join("\n"),
+  };
+  it("requires a durably saved current group mix before crediting the combine step",()=>{
+    expect(collaborationProgress(draft,finishedInvites,recorded,"guest")?.creatorStage).toBe("combine");
+    const progress=collaborationProgress(combinedDraft,finishedInvites,recorded,"guest");
+    expect(progress?.creatorStage).toBe("edit");
+    expect(JSON.stringify(progress)).not.toMatch(/mix-private|audio-a|Edited guest script/);
+    expect(collaborationProgress({...combinedDraft,groupVoiceSignature:"stale"},finishedInvites,recorded,"guest")?.creatorStage).toBe("combine");
+    expect(collaborationProgress({...combinedDraft,voiceParts:combinedDraft.voiceParts?.slice(0,2)},finishedInvites,recorded,"guest")?.creatorStage).toBe("combine");
+  });
+  it("marks editing complete only when the creator advances to final touches",()=>{
+    expect(collaborationProgress({...combinedDraft,stage:"card"},finishedInvites,recorded,undefined)?.creatorStage).toBe("final-touches");
+    expect(collaborationProgress({...combinedDraft,stage:"editor"},finishedInvites,recorded,undefined)?.creatorStage).toBe("edit");
+  });
+  it("waits for the matching completed MP4, including failed or unstarted renders",()=>{
+    const published={voiceMode:"together",contributors:draft.contributors,messageParagraphs:combinedDraft.messageParagraphs,paragraphSpeakers:draft.paragraphSpeakers};
+    for(const status of ["not-started","rendering","failed"] as const){
+      expect(collaborationProgress(combinedDraft,finishedInvites,recorded,"guest",published,status)).toMatchObject({published:true,creatorStage:"finish",filmStatus:status});
+    }
+    expect(collaborationProgress(combinedDraft,finishedInvites,recorded,"guest",published,"ready")).toMatchObject({published:true,creatorStage:"ready",filmStatus:"ready"});
+  });
+});
