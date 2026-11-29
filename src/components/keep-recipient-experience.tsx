@@ -490,7 +490,11 @@ export function KeepRecipientExperience({
           <p className="mt-10 font-display text-[17px] italic text-[#8D7763]">{from ? `With love, ${from}` : "With love"}{year ? ` · ${year}` : ""}</p>
         </div>
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
-          <Button variant="keep" size="touch" className="w-full justify-between" onClick={() => setStage("choose")}><RotateCcw className="size-4" /> Experience it again <ArrowRight className="size-4" /></Button>
+          <button type="button" className="keep-completion-replay" onClick={() => setStage("choose")}>
+            <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
+            <span className="keep-completion-replay__label">Experience it again</span>
+            <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
+          </button>
           {creatorPreview && <Button variant="quiet" size="touch" className="w-full justify-between border border-[#DED4CA]" onClick={onCreatorExit ?? onCreatorContinue}>Back to editor <ArrowRight className="size-4" /></Button>}
         </footer>
       </section>
