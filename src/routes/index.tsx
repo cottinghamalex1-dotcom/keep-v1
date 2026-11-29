@@ -1,3 +1,4 @@
+import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval } from "@/components/keep-remote-script-approval";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
@@ -1928,7 +1929,8 @@ function KeepApp() {
   const micMessage = recorder.supported === false ? "This browser can't record audio here." : recorder.status === "denied" ? "Microphone access was blocked. You can allow it in your browser settings." : recorder.status === "error" ? "The microphone couldn't start." : "";
   const isRecording = recorder.status === "recording" || recorder.status === "paused";
   const recordingPreparing = recorder.status === "countdown" || recorder.status === "requesting";
-  const accountLink = publishing ? <span className="w-10" /> : <KeepAppMenu />;
+  const showCollaborationSpace=!!project.publicationId&&project.collaborativeCreative&&usesRemoteRecording(project);
+  const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}<KeepAppMenu /></div>;
   const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => void addFiles(e)} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
 
   if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div></div></main>;
@@ -2510,7 +2512,7 @@ function KeepApp() {
         </Button>
       </div>}
       <div className="keep-studio-header flex items-center justify-between px-5 pt-[max(14px,env(safe-area-inset-top))]">
-        <Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>
+        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>

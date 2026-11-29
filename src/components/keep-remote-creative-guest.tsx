@@ -6,7 +6,7 @@ import { KeepCreativeInterview } from "./keep-creative-interview";
 import { KeepRemoteMediaContributor } from "./keep-remote-media-contributor";
 import { saveRemoteStory, reviewRemoteParts, type RemoteInviteDetails } from "@/lib/keep-remote";
 
-export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh}:{token:string;invite:RemoteInviteDetails;onUpdate:Dispatch<SetStateAction<RemoteInviteDetails|null>>;onRefresh:()=>void}) {
+export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh,onReturnToSpace}:{token:string;invite:RemoteInviteDetails;onUpdate:Dispatch<SetStateAction<RemoteInviteDetails|null>>;onRefresh:()=>void;onReturnToSpace?:()=>void}) {
   const story=invite.creativeStory!;
   const latestStory=useRef(story);
   const [mediaBusy,setMediaBusy]=useState(false);
@@ -21,7 +21,7 @@ export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh}:{token
       <h2 className="font-display text-3xl">Share your favorite moments.</h2><p className="text-sm leading-6 text-muted-foreground">Optional — add photos or videos now, or return to this link later.</p><KeepRemoteMediaContributor token={token} mediaCount={invite.mediaCount??0} contributorCount={invite.contributorCount??2} totalWordCount={invite.totalWordCount??0} onBusyChange={setMediaBusy} onUploaded={count=>onUpdate(old=>old?{...old,mediaCount:count}:old)}/>
       <button type="button" disabled={mediaBusy} onClick={()=>setConfirmationOpen(true)} className="keep-contribution-action keep-contribution-action--finish"><span>Finish for now</span><span className="keep-contribution-action__icon" aria-hidden="true"><Check size={17}/></span></button>
     </>}
-    <KeepContributorConfirmation open={confirmationOpen} onDone={()=>setConfirmationOpen(false)} stage="memories" contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
+    <KeepContributorConfirmation open={confirmationOpen} onDone={()=>{setConfirmationOpen(false);onReturnToSpace?.();}} stage="memories" contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
     <p className="text-center text-xs leading-5 text-muted-foreground">No account or download needed. Your words and moments are shared privately with the creator.</p>
   </main>;
 }

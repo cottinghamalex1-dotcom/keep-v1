@@ -1,3 +1,4 @@
+import { KeepOwnerCollaboration } from "./keep-owner-collaboration";
 import { useId, useState } from "react";
 import {
   Check,
@@ -118,12 +119,14 @@ export function KeepLibraryActions({
   const moreId = useId();
   const editHref = `/?edit=${encodeURIComponent(keep.id)}`;
 
+  const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
   if (!published)
-    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} />;
+    return <div className="space-y-2.5">{collaboration}<KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} /></div>;
 
   return (
     <div className="space-y-2.5">
       <KeepGiftSummary activity={activity} failed={activityFailed} />
+      {collaboration}
       <a
         href={viewingLink(keep.recipient_token)}
         target="_blank"
