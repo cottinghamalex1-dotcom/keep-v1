@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Play, RotateCcw, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Play, RotateCcw, Wrench, X } from "lucide-react";
 import type { CaptionCue } from "@/lib/keep-project";
 import { CAPTION_SIZE_MIN, CAPTION_SIZE_MAX, CAPTION_SIZE_DEFAULT, normalizeCaptionSize, captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
@@ -15,13 +15,14 @@ type Props = {
   onChangeStyle: (style: string) => void; onChangePosition: (position: "top" | "middle" | "bottom") => void;
   onChangeLines: (lines: number) => void; onChangeSize: (size: number) => void; onRegroup: (wordsPerCue: number) => void; onRestore: () => void;
   onRetrySync: () => void; onResync: () => void; onPreviewSync: () => void;
+  onTroubleshoot?: () => void; troubleshooting?: boolean;
 };
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 export function KeepCaptionEditor({
   cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
-  onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync,
+  onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync, onTroubleshoot, troubleshooting,
 }: Props) {
   const size = normalizeCaptionSize(captionSize);
   const [moreStyles, setMoreStyles] = useState(false);
@@ -51,10 +52,11 @@ export function KeepCaptionEditor({
     {hasVoice && <div className="mt-3 rounded-xl border border-[#6A5948] bg-[#2C2621] px-3 py-3" aria-label="Caption voice synchronization">
       <div className="flex items-center gap-2 text-[11px] text-[#E3D4C3]" role="status">
         {syncing ? <Loader2 className="size-3.5 shrink-0 animate-spin text-[#D9C0A1]" aria-hidden="true" /> : !syncError && cues.length ? <Check className="size-3.5 shrink-0 text-[#D9C0A1]" aria-hidden="true" /> : <RotateCcw className="size-3.5 shrink-0 text-[#D9C0A1]" aria-hidden="true" />}
-        <span>{syncing ? syncProgress?.total ? `Re-aligning captions · section ${syncProgress.completed} of ${syncProgress.total} completed` : "Preparing your saved voice…" : syncError ? "Caption sync needs attention" : cues.length ? timingEstimated ? "Caption timing was estimated — review recommended" : "Captions aligned to your voice" : "Captions aren't ready yet"}</span>
+        <span>{syncing ? syncProgress?.total ? `${troubleshooting ? "Troubleshooting" : "Re-aligning captions"} · section ${syncProgress.completed} of ${syncProgress.total} completed` : "Preparing your saved voice…" : syncError ? "Caption sync needs attention" : cues.length ? timingEstimated ? "Caption timing was estimated — review recommended" : "Captions aligned to your voice" : "Captions aren't ready yet"}</span>
       </div>
       <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Rebuild timing from your saved voice. Your actual recording stays unchanged.</p>
       {syncError && syncErrorMessage && <p role="alert" className="mt-2 text-[11px] leading-5 text-[#F2C3B3]">{syncErrorMessage}</p>}
+      {onTroubleshoot && !syncing && <button type="button" onClick={onTroubleshoot} className={`mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold ${syncError || timingEstimated ? "border-[#E6D5BF] bg-[#E6D5BF] text-[#2C2219]" : "border-[#8E7C69] text-[#F2E5D4]"}`}><Wrench className="size-4" aria-hidden="true" /> Troubleshoot captions</button>}
       <div className="mt-3 flex flex-col gap-2 min-[400px]:flex-row">
         <button type="button" onClick={() => cues.length ? setConfirmResync(true) : onRetrySync()} disabled={syncing}
           className="keep-studio-secondary-action flex min-h-10 flex-1 items-center justify-center gap-2 border-[#9E866D] px-3 text-[11px] font-semibold text-[#F5E5D1] disabled:cursor-not-allowed disabled:opacity-55">
