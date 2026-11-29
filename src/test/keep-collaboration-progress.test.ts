@@ -1,0 +1,37 @@
+import { describe, expect, it } from "vitest";
+import { collaborationProgress, publishedMember, type CollaborationDraft, type CollaborationInvite } from "../../supabase/functions/keep-remote-voices/collaboration";
+const draft:CollaborationDraft={
+  collaborativeCreative:true,voiceRecordingLocation:"remote",
+  contributors:[{id:"owner",name:"Alex",story:{completed:true,written:"owner secret"}},{id:"guest",name:"Mom"},{id:"other",name:"Hannah"}],
+  messageParagraphs:["Owner script","Guest script","Other script"],paragraphSpeakers:["owner","guest","other"],
+};
+const invites:CollaborationInvite[]=[
+  {id:"invite-owner",contributor_id:"owner",script_parts:[{index:0,text:"Owner script"}],script_review_required:true,script_approved_at:"date"},
+  {id:"invite-guest",contributor_id:"guest",creative_story:{completed:true,written:"guest secret"},script_parts:[{index:1,text:"Edited guest script"}],creative_base_parts:[{index:1,text:"Guest script"}],script_review_required:true,script_approved_at:"date"},
+  {id:"invite-other",contributor_id:"other",creative_story:{unfinishedAnswer:"other secret"},script_parts:[{index:2,text:"Other script"}],script_review_required:true},
+];
+describe("private group progress projection",()=>{
+  it("only returns names and explicit stage/count fields, with correct exact recording fingerprint",()=>{
+    const result=collaborationProgress(draft,invites,[{invite_id:"invite-guest",paragraph_index:1,text_fingerprint:"Edited guest script"}],"other")!;
+    expect(result.people).toEqual([
+      {name:"Alex",isCreator:true,isYou:false,memories:"submitted",approval:"approved",recording:"locked",recordingsSaved:0,recordingsTotal:1},
+      {name:"Mom",isCreator:false,isYou:false,memories:"submitted",approval:"approved",recording:"complete",recordingsSaved:1,recordingsTotal:1},
+      {name:"Hannah",isCreator:false,isYou:true,memories:"in-progress",approval:"pending",recording:"locked",recordingsSaved:0,recordingsTotal:1},
+    ]);
+    expect(JSON.stringify(result)).not.toMatch(/secret|script|invite-|contributor_id|token|file_path/);
+  });
+  it("never reports changed words as approved or counts a stale recording",()=>{
+    const result=collaborationProgress({...draft,messageParagraphs:["Owner script","Changed guest script","Other script"]},invites,[{invite_id:"invite-guest",paragraph_index:1,text_fingerprint:"Edited guest script"}],"guest")!;
+    expect(result.people[1]).toMatchObject({approval:"locked",recording:"locked",recordingsSaved:0});
+  });
+  it("does not show other group progress to an outsider",()=>{
+    expect(collaborationProgress(draft,invites,[],"unknown")).toBeNull();
+  });
+  it("uses the actual published roster, not a newer private draft, and prevents new members from seeing that film",()=>{
+    const published={voiceMode:"together",contributors:[{id:"owner",name:"Alex"},{id:"guest",name:"Mom"}]};
+    expect(publishedMember(published,"guest")).toBe(true);
+    expect(publishedMember(published,"other")).toBe(false);
+    expect(collaborationProgress(draft,invites,[],"guest",published)).toMatchObject({published:true,people:[{name:"Alex"},{name:"Mom"}]});
+    expect(collaborationProgress(draft,invites,[],"other",published)?.published).toBe(false);
+  });
+});

@@ -1,13 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, CircleCheck, ImagePlus, Mic, Pause, RefreshCw, ShieldCheck, Square } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, Check, CircleCheck, ImagePlus, Mic, Pause, RefreshCw, ShieldCheck, Square } from "lucide-react";
 import { KeepRemoteCreativeGuest, KeepRemoteScriptReview, KeepRemoteApprovalWaiting } from "@/components/keep-remote-creative-guest";
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { KeepContributorConfirmation } from "@/components/keep-contributor-confirmation";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
-import { resolveRemoteInvitation, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
+import { viewFinishedCollaboration, resolveRemoteInvitation, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
+
+import { KeepCollaborationSpace } from "@/components/keep-collaboration-space";
+import { KeepPublishedExperience } from "@/components/keep-published-experience";
+import type { PublishedProject } from "@/lib/keep-publish";
 
 export const Route=createFileRoute("/contribute")({
   head:()=>({meta:[
@@ -21,6 +25,12 @@ export function KeepRemoteContributor() {
   const token=useMemo(()=>typeof window==="undefined"?"":new URLSearchParams(window.location.search).get("invite")||"",[]);
   const [invite,setInvite]=useState<RemoteInviteDetails|null>(null);
   const [loading,setLoading]=useState(true);
+  const [spaceOpen,setSpaceOpen]=useState(true);
+  const [spaceMediaOnly,setSpaceMediaOnly]=useState(false);
+  const [spaceRefreshing,setSpaceRefreshing]=useState(false);
+  const spaceRequest=useRef(0);
+  const [spaceError,setSpaceError]=useState("");
+  const [finishedProject,setFinishedProject]=useState<PublishedProject|null>(null);
   const [error,setError]=useState("");
   const [sending,setSending]=useState(false);
   const [currentIndex,setCurrentIndex]=useState(0);
@@ -51,13 +61,42 @@ export function KeepRemoteContributor() {
   };
   useEffect(()=>{void load();},[token]);
   const refreshCreative=useCallback(()=>{void resolveRemoteInvitation(token).then(details=>setInvite(details)).catch(()=>{});},[token]);
+  // Poll only while viewing the shared space: never overwrite an active
+  // interview, script editor or recording with an asynchronous refresh.
+  const refreshSpace=useCallback(async()=>{
+    const request=++spaceRequest.current;
+    setSpaceRefreshing(true);
+    try{const details=await resolveRemoteInvitation(token);if(request===spaceRequest.current){setInvite(details);setSpaceError("");}}
+    catch(issue){if(request===spaceRequest.current)setSpaceError(issue instanceof Error?issue.message:"Couldn't refresh progress. Please try again.");}
+    finally{if(request===spaceRequest.current)setSpaceRefreshing(false);}
+  },[token]);
+  const hasSpace=!!invite?.collaboration;
+  useEffect(()=>{
+    if(!spaceOpen||!hasSpace||finishedProject)return;
+    const poll=()=>{if(document.visibilityState!=="hidden")void refreshSpace();};
+    const timer=window.setInterval(poll,15000);
+    window.addEventListener("focus",poll);
+    return()=>{window.clearInterval(timer);window.removeEventListener("focus",poll);};
+  },[spaceOpen,hasSpace,finishedProject,refreshSpace]);
+  const returnToSpace=()=>{
+    setSpaceOpen(true);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);
+    setReviewed(false);setCompletionOpen(false);setError("");setFinishedProject(null);
+    void refreshSpace();
+    window.scrollTo(0,0);
+  };
+  const openFinished=async()=>{
+    setSpaceRefreshing(true);setSpaceError("");
+    try{const {project}=await viewFinishedCollaboration(token);setFinishedProject(project);window.scrollTo(0,0);}
+    catch(issue){setSpaceError(issue instanceof Error?issue.message:"Couldn't open the finished Keep. Try again.");}
+    finally{setSpaceRefreshing(false);}
+  };
   const waitingForApprovals=!!invite?.reviewRequired&&!!invite.approvedAt&&!invite.recordingUnlocked&&invite.parts.some(p=>!p.completed);
   useEffect(()=>{
-    if(!waitingForApprovals)return;
+    if(!waitingForApprovals||hasSpace)return;
     const timer=window.setInterval(refreshCreative,10000);
     window.addEventListener("focus",refreshCreative);
     return()=>{window.clearInterval(timer);window.removeEventListener("focus",refreshCreative);};
-  },[waitingForApprovals,refreshCreative]);
+  },[waitingForApprovals,refreshCreative,hasSpace,spaceOpen]);
   const uploadSelfie=async(take:{blob:Blob;duration:number;partIndex:number;mime:string})=>{
     const extension=take.mime.includes("mp4")?"mp4":"webm";
     const file=new File([take.blob],`Selfie-part-${take.partIndex+1}.${extension}`,{type:take.mime||take.blob.type});
@@ -74,6 +113,7 @@ export function KeepRemoteContributor() {
     if(!selfie)recorder.disableSelfie();
   };
   const continueFromMedia=()=>{
+    if(spaceMediaOnly){returnToSpace();return;}
     if(!pending.length){setMediaMode(false);setCompletionOpen(true);return;}
     if(started){setMediaMode(false);setError("");return;}
     if((invite?.mediaCount??0)===0){setSelfieBackupOpen(true);return;}
@@ -142,13 +182,23 @@ export function KeepRemoteContributor() {
     <p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
     <button type="button" onClick={()=>void load()} className="mt-6 flex min-h-12 items-center gap-2 rounded-xl border border-[#BEAD9C] px-5 text-xs"><RefreshCw className="size-4"/>Try again</button>
   </main>;
-  if(invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative}/>;
-  if(invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);refreshCreative();}}/>;
-  if(waitingForApprovals)return <KeepRemoteApprovalWaiting invite={invite} onRefresh={refreshCreative}/>;
-  if(!invite.reviewRequired&&invite.creativeStory&&invite.parts.length&&!reviewed&&!invite.parts.some(p=>p.completed))return <KeepRemoteScriptReview token={token} invite={invite} onContinue={details=>{setInvite(details);setReviewed(true);}}/>;
+  if(finishedProject)return <>
+    <div className="sticky top-0 z-[70] flex items-center justify-center border-b border-[#D8D0C7] bg-[#F7F5F2] px-4 py-2"><button type="button" onClick={returnToSpace} className="flex min-h-10 items-center gap-2 text-xs font-medium text-[#6E5946]"><ArrowLeft size={16}/> Back to collaboration</button></div>
+    <KeepPublishedExperience project={finishedProject} experienceKey="collaboration"/>
+  </>;
+  if(invite.collaboration&&spaceOpen)return <KeepCollaborationSpace invite={invite}
+    onRefresh={()=>void refreshSpace()} refreshing={spaceRefreshing} error={spaceError}
+    onWatch={()=>void openFinished()}
+    onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
+    onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
+  if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;
+  if(!spaceMediaOnly&&invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);if(hasSpace)returnToSpace();else refreshCreative();}}/>;
+  if(!spaceMediaOnly&&waitingForApprovals)return <KeepRemoteApprovalWaiting invite={invite} onRefresh={refreshCreative}/>;
+  if(!spaceMediaOnly&&!invite.reviewRequired&&invite.creativeStory&&invite.parts.length&&!reviewed&&!invite.parts.some(p=>p.completed))return <KeepRemoteScriptReview token={token} invite={invite} onContinue={details=>{setInvite(details);setReviewed(true);}}/>;
   if(mediaMode)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">
     <div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span>
       <span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">Private invitation</span></div>
+    {spaceMediaOnly&&<button type="button" disabled={mediaBusy||sending} className="flex min-h-10 items-center gap-2 text-xs text-[#7D6A57]" onClick={returnToSpace}><ArrowLeft size={15}/> Back to collaboration</button>}
     <p className="mt-9 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">A KEEP FOR {invite.recipientName.toUpperCase()}</p>
     <h1 className="mt-3 font-display text-[clamp(36px,9vw,49px)] leading-[1.1] tracking-[-.03em]">The moments that matter.</h1>
     <p className="mb-6 mt-3 text-[13px] leading-6 text-[#76695E]">Share the photos and short videos you’d love them to relive{pending.length>0?" before recording your message":""}. They’ll be shared privately with the Keep creator.</p>
@@ -170,7 +220,7 @@ export function KeepRemoteContributor() {
       contributorCount={invite.contributorCount??1} totalWordCount={invite.totalWordCount??0}
       onBusyChange={setMediaBusy} onUploaded={count=>setInvite(old=>old?{...old,mediaCount:count}:old)}/>
     <button type="button" disabled={mediaBusy||sending||!!selfieRetry} onClick={continueFromMedia} className="mt-4 keep-contribution-action keep-contribution-action--finish">
-      <span>{pending.length>0?(started?"Return to recording":"Continue to recording"):"I'm finished · Thank you"}</span>
+      <span>{spaceMediaOnly?"Return to collaboration":pending.length>0?(started?"Return to recording":"Continue to recording"):"I'm finished · Thank you"}</span>
       <span className="keep-contribution-action__icon" aria-hidden="true">
         {pending.length>0?<ArrowRight className="size-[17px]"/>:<Check className="size-[17px]"/>}
       </span>
@@ -186,13 +236,15 @@ export function KeepRemoteContributor() {
       Thank you, {invite.contributorName}. Your recordings and any photos or videos you shared are safely with {invite.creatorName}, who will finish the Keep for {invite.recipientName}.
     </p>
     <p className="mt-5 max-w-xs rounded-xl border border-[#E3D9CB] bg-[#F0E9DF] px-5 py-4 text-sm leading-6 text-[#4B3E32]"><strong className="block">You’re all done.</strong> You can safely close this page. There’s nothing else you need to do.</p>
+    {hasSpace&&<button type="button" className="mt-7 keep-message-actions__primary w-full max-w-xs" onClick={returnToSpace}><span>Back to collaboration</span><ArrowRight size={18}/></button>}
     <button type="button" onClick={()=>setMediaMode(true)} className="mt-9 flex min-h-12 items-center gap-2 rounded-xl border border-[#BFAE9D] bg-[#FFFCF8] px-5 text-sm font-medium"><ImagePlus className="size-4"/> Add more photos or videos</button>
     <p className="mt-12 font-display text-2xl italic text-[#806B56]">Some things are worth keeping.</p>
-    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>setCompletionOpen(false)} stage="complete" contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
+    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
   </main>;
 
   if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">
     <div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">PRIVATE RECORDING</span></div>
+    {hasSpace&&<button type="button" className="mt-3 flex min-h-10 items-center gap-2 text-xs text-[#7D6A57]" onClick={returnToSpace}><ArrowLeft size={15}/> Back to collaboration</button>}
     <p className="mt-10 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">YOUR RECORDING PLAN</p>
     <h1 className="mt-3 font-display text-[clamp(38px,10vw,50px)] leading-[1.08] tracking-[-.03em]">A few short sections. One meaningful message.</h1>
     <p className="mt-4 text-[13px] leading-7 text-[#76695E]">

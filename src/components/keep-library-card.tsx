@@ -7,8 +7,8 @@ import type { GiftActivity } from "@/lib/keep-gift-activity";
 export type KeepLibraryItem = {
   id: string; recipient_name: string | null; occasion?: string | null;
   status: string; recipient_token: string; published_at: string | null;
-  created_at?: string | null;
-  published_project?: { openingMessage?: string; messageParagraphs?: string[]; cardEngraving?: string[]; cardEngravingLayout?: CardEngravingLayout; engraveOpeningMessage?: boolean } | null;
+  created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null;
+  published_project?: { voiceMode?: string; contributors?: {id:string;name:string}[]; openingMessage?: string; messageParagraphs?: string[]; cardEngraving?: string[]; cardEngravingLayout?: CardEngravingLayout; engraveOpeningMessage?: boolean } | null;
 };
 type Props = {
   keep: KeepLibraryItem;

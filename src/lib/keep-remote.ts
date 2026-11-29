@@ -1,3 +1,6 @@
+import type { CollaborationProgress } from "../../supabase/functions/keep-remote-voices/collaboration";
+import type { PublishedProject } from "./keep-publish";
+export type { CollaborationProgress, CollaborationPerson } from "../../supabase/functions/keep-remote-voices/collaboration";
 import type { CreativeStory } from "./keep-project";
 import { activeKeepSession, type KeepSession } from "./keep-cloud";
 import type { MomentFraming } from "./keep-framing";
@@ -26,6 +29,7 @@ export type RemoteInviteDetails = {
   parts: (RemoteScriptPart & { completed: boolean })[];
   creativeStory?: CreativeStory | null;
   reviewRequired?: boolean; approvedAt?: string | null; recordingUnlocked?: boolean;
+  collaboration?: CollaborationProgress; readOnly?: boolean;
 };
 type JsonResult = Record<string, unknown>;
 async function callApi<T>(payload: JsonResult, session?: KeepSession): Promise<T> {
@@ -89,6 +93,11 @@ export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"vid
     action:"complete-media",token,mediaId,path
   });
 }
+
+export const fetchOwnerCollaboration = (keepId:string) =>
+  callRemoteOwner<{collaboration:CollaborationProgress|null}>({action:"owner-collaboration",keepId});
+export const viewFinishedCollaboration = (token:string) =>
+  callApi<{project:PublishedProject}>({action:"view-finished",token});
 
 export const resolveRemoteInvitation = (token:string) =>
   callApi<RemoteInviteDetails>({action:"resolve",token});

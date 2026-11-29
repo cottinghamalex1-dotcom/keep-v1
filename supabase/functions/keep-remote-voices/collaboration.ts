@@ -1,0 +1,86 @@
+// The guest-facing projection intentionally contains no IDs, draft text, media,
+// storage paths, invitation URLs or recipient viewing tokens.
+export type MemoryStatus = "not-started" | "invited" | "in-progress" | "submitted";
+export type ApprovalStatus = "locked" | "pending" | "approved";
+export type RecordingStatus = "locked" | "pending" | "in-progress" | "complete";
+export type CollaborationPerson = {
+  name: string; isCreator: boolean; isYou: boolean;
+  memories: MemoryStatus; approval: ApprovalStatus; recording: RecordingStatus;
+  recordingsSaved: number; recordingsTotal: number;
+};
+export type CollaborationProgress = {
+  people: CollaborationPerson[];
+  published: boolean;
+};
+type Part = {index:number;text:string};
+type Person = {id:string;name:string;story?:Story|null};
+type Story = {completed?:boolean;answers?:unknown[];written?:string;question?:string;unfinishedAnswer?:string};
+export type CollaborationDraft = {
+  collaborativeCreative?:boolean; voiceRecordingLocation?:string;
+  contributors?:Person[]; messageParagraphs?:string[]; paragraphSpeakers?:string[];
+  voiceParts?:{paragraphIndex:number;contributorId:string;textFingerprint:string;audioId?:string}[];
+};
+export type CollaborationInvite = {
+  id:string; contributor_id:string; creative_story?:Story|null; script_parts:Part[];
+  creative_base_parts?:Part[]|null; script_review_required?:boolean; script_approved_at?:string|null;
+};
+type Recording = {invite_id:string;paragraph_index:number;text_fingerprint:string};
+type Published = {voiceMode?:string;contributors?:Person[]};
+export function publishedCollaborationPeople(value:unknown):Person[] {
+  const project=value as Published|null;
+  return project?.voiceMode==="together"&&Array.isArray(project.contributors)&&project.contributors.length>1
+    ?project.contributors.filter(p=>typeof p?.id==="string"&&typeof p?.name==="string"):[];
+}
+export function publishedMember(value:unknown, contributorId:string):boolean {
+  return publishedCollaborationPeople(value).some(p=>p.id===contributorId);
+}
+const matches=(a:Part[]|null|undefined,b:Part[])=>!!a&&a.length===b.length&&a.every((p,i)=>p.index===b[i]?.index&&p.text.trim()===b[i]?.text.trim());
+const currentParts=(draft:CollaborationDraft,id:string):Part[]=>{
+  const people=draft.contributors??[];
+  return (draft.messageParagraphs??[]).map((text,index)=>({index,text:text.trim()}))
+    .filter(p=>p.text&&(draft.paragraphSpeakers?.[p.index]||people[p.index%Math.max(1,people.length)]?.id)===id);
+};
+function memoryStatus(story:Story|null|undefined,invited:boolean):MemoryStatus {
+  if(story?.completed)return "submitted";
+  if(story&&(story.answers?.length||story.written?.trim()||story.question?.trim()||story.unfinishedAnswer?.trim()))return "in-progress";
+  return invited?"invited":"not-started";
+}
+export function collaborationProgress(
+  draft:CollaborationDraft|null, invites:CollaborationInvite[], recordings:Recording[],
+  viewerId:string|undefined, publishedProject?:unknown,
+):CollaborationProgress|null {
+  const publishedPeople=publishedCollaborationPeople(publishedProject);
+  // A finished copy uses the published roster, not a later private draft.
+  if(publishedPeople.length>1&&(!viewerId||publishedPeople.some(p=>p.id===viewerId))) {
+    return {published:true,people:publishedPeople.map((p,i)=>({
+      name:p.name,isCreator:i===0,isYou:viewerId?p.id===viewerId:i===0,
+      memories:"submitted",approval:"approved",recording:"complete",
+      recordingsSaved:0,recordingsTotal:0,
+    }))};
+  }
+  const people=draft?.contributors??[];
+  if(!draft?.collaborativeCreative||people.length<2||viewerId&&!people.some(p=>p.id===viewerId))return null;
+  const data=people.map((person,index)=>{
+    const row=invites.find(invite=>invite.contributor_id===person.id);
+    const parts=currentParts(draft,person.id);
+    const current=!!row&&parts.length>0&&(matches(row.creative_base_parts,parts)||matches(row.script_parts,parts));
+    const approved=current&&!!row?.script_review_required&&!!row.script_approved_at;
+    const story=index===0?person.story:row?.creative_story;
+    const memories=memoryStatus(story,index>0&&!!row);
+    // Reviewed edits can differ from the original draft; saved remote audio must
+    // match each current assigned part exactly, not just its paragraph index.
+    const exact=current?row!.script_parts:parts;
+    const saved=exact.filter(part=>{
+      const remote=current&&recordings.some(r=>r.invite_id===row!.id&&r.paragraph_index===part.index&&r.text_fingerprint===part.text.trim());
+      const local=draft.voiceParts?.some(r=>r.contributorId===person.id&&r.paragraphIndex===part.index&&r.textFingerprint===part.text.trim()&&!!r.audioId);
+      return remote||local;
+    }).length;
+    return {name:person.name,isCreator:index===0,isYou:viewerId?person.id===viewerId:index===0,
+      memories,approval:(approved?"approved":current?"pending":"locked") as ApprovalStatus,
+      recordingsSaved:saved,recordingsTotal:parts.length};
+  });
+  const allApproved=data.every(p=>p.approval==="approved");
+  return {published:false,people:data.map(p=>({
+    ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":allApproved?"pending":"locked",
+  }))};
+}
