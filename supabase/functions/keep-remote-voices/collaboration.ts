@@ -11,6 +11,8 @@ export type CollaborationPerson = {
 export type CollaborationProgress = {
   people: CollaborationPerson[];
   published: boolean;
+  /** The previous published copy can remain available during a new revision. */
+  finishedAvailable?: boolean;
 };
 type Part = {index:number;text:string};
 type Person = {id:string;name:string;story?:Story|null};
@@ -25,7 +27,7 @@ export type CollaborationInvite = {
   creative_base_parts?:Part[]|null; script_review_required?:boolean; script_approved_at?:string|null;
 };
 type Recording = {invite_id:string;paragraph_index:number;text_fingerprint:string};
-type Published = {voiceMode?:string;contributors?:Person[]};
+type Published = {voiceMode?:string;contributors?:Person[];messageParagraphs?:string[];paragraphSpeakers?:string[]};
 export function publishedCollaborationPeople(value:unknown):Person[] {
   const project=value as Published|null;
   return project?.voiceMode==="together"&&Array.isArray(project.contributors)&&project.contributors.length>1
@@ -50,8 +52,19 @@ export function collaborationProgress(
   viewerId:string|undefined, publishedProject?:unknown,
 ):CollaborationProgress|null {
   const publishedPeople=publishedCollaborationPeople(publishedProject);
-  // A finished copy uses the published roster, not a later private draft.
-  if(publishedPeople.length>1&&(!viewerId||publishedPeople.some(p=>p.id===viewerId))) {
+  const canViewFinished=publishedPeople.length>1&&(!viewerId||publishedPeople.some(p=>p.id===viewerId));
+  const currentPeople=draft?.contributors??[];
+  const inCurrentDraft=!viewerId||currentPeople.some(p=>p.id===viewerId);
+  const published=publishedProject as Published|undefined;
+  // A published copy should not lock out selective revisions. If the owner
+  // changes an assigned script or roster, show the current group's progress.
+  // The last published copy remains separately viewable by its original group.
+  const isRevision=!!draft?.collaborativeCreative&&inCurrentDraft&&Array.isArray(published?.messageParagraphs)&&(
+    JSON.stringify(draft.messageParagraphs??[])!==JSON.stringify(published.messageParagraphs)
+    ||JSON.stringify(draft.paragraphSpeakers??[])!==JSON.stringify(published.paragraphSpeakers??[])
+    ||JSON.stringify(currentPeople.map(p=>p.id))!==JSON.stringify(publishedPeople.map(p=>p.id))
+  );
+  if(canViewFinished&&!isRevision) {
     return {published:true,people:publishedPeople.map((p,i)=>({
       name:p.name,isCreator:i===0,isYou:viewerId?p.id===viewerId:i===0,
       memories:"submitted",approval:"approved",recording:"complete",
@@ -80,7 +93,7 @@ export function collaborationProgress(
       recordingsSaved:saved,recordingsTotal:parts.length};
   });
   const allApproved=data.every(p=>p.approval==="approved");
-  return {published:false,people:data.map(p=>({
+  return {published:false,...(canViewFinished?{finishedAvailable:true}:{}),people:data.map(p=>({
     ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":allApproved?"pending":"locked",
   }))};
 }

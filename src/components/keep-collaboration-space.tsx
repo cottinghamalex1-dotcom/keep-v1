@@ -66,7 +66,8 @@ export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onRefr
       <h2 className="mt-1 break-words font-display text-[29px] leading-tight">{progress.published?"Made with love.":`Welcome, ${invite.contributorName}.`}</h2>
       <p className="mt-3 text-sm leading-6 text-[#776554]">{next.description}</p>
       <button type="button" className="keep-message-actions__primary mt-4 w-full" disabled={refreshing||!!error} onClick={next.action==="watch"?onWatch:next.action==="media"?onMedia:onContinue}><span>{next.label}</span><span className="keep-message-actions__arrow" aria-hidden="true">{next.action==="watch"?<Play size={18}/>:<ArrowRight size={18}/>}</span></button>
-      <p className="mt-3 text-center text-[11px] leading-5 text-[#8A745D]">Save this invitation — it always brings you back here.</p>
+      {!progress.published&&progress.finishedAvailable&&<button type="button" className="mt-3 keep-message-actions__secondary w-full" disabled={refreshing||!!error} onClick={onWatch}><Play size={16}/> Watch our last published Keep</button>}
+      <p className="mt-3 text-center text-[11px] leading-5 text-[#8A745D]">Save this invitation to return here at any time. If it expires before the Keep is finished, the creator can renew it.</p>
     </section>
     {error&&<p role="alert" className="rounded-xl border border-[#E5C9BC] bg-[#FFF4EF] p-3 text-xs leading-5 text-[#90513E]">{error}</p>}
     {!progress.published&&<KeepSharedIntention message={invite.sharedIntent??""} feelings={invite.sharedFeelings??[]} note="Everyone brings their own perspective to this gift."/>}

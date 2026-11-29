@@ -27,6 +27,13 @@ describe("private group progress projection",()=>{
   it("does not show other group progress to an outsider",()=>{
     expect(collaborationProgress(draft,invites,[],"unknown")).toBeNull();
   });
+  it("does not hide revised contributions just because the previous version was published",()=>{
+    const published={voiceMode:"together",contributors:draft.contributors,messageParagraphs:["Owner script","Old words","Other script"],paragraphSpeakers:draft.paragraphSpeakers};
+    const result=collaborationProgress(draft,invites,[],"guest",published);
+    expect(result).toMatchObject({published:false,finishedAvailable:true});
+    expect(result?.people[1]?.approval).toBe("approved");
+    expect(collaborationProgress(null,invites,[],"guest",published)?.published).toBe(true);
+  });
   it("uses the actual published roster, not a newer private draft, and prevents new members from seeing that film",()=>{
     const published={voiceMode:"together",contributors:[{id:"owner",name:"Alex"},{id:"guest",name:"Mom"}]};
     expect(publishedMember(published,"guest")).toBe(true);

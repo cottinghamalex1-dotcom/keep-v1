@@ -254,8 +254,15 @@ Deno.serve(async req => {
         }
         // Re-sharing an active creative invitation must never replace its
         // original token, script, submitted memories, or uploads.
-        if(creative&&prior?.creative_story&&new Date(prior.expires_at).getTime()>Date.now()){
-          return answer({url:await reusableUrl(prior),contributorName,expiresAt:prior.expires_at});
+        if(creative&&prior?.creative_story){
+          let expiresAt=prior.expires_at;
+          if(new Date(expiresAt).getTime()<=Date.now()){
+            // Re-sharing renews the existing link, never changes its token.
+            expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
+            const {error:renewError}=await admin.from("keep_remote_invites").update({expires_at:expiresAt}).eq("id",prior.id).eq("token_hash",prior.token_hash);
+            if(renewError)throw renewError;
+          }
+          return answer({url:await reusableUrl(prior),contributorName,expiresAt});
         }
         if(creative&&prior?.script_parts?.length){
           const saved=await recordingsFor([prior.id]);
@@ -386,7 +393,7 @@ Deno.serve(async req => {
         const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",invite.keep_id).eq("owner_id",invite.owner_id);
         if(issue)throw issue;
         const rows=(data??[]) as Invite[];
-        collaboration=collaborationProgress(draft,rows,await recordingsFor(rows.map(row=>row.id)),invite.contributor_id,canView?published:undefined);
+        collaboration=collaborationProgress(expired?null:draft,rows,await recordingsFor(rows.map(row=>row.id)),invite.contributor_id,canView?published:undefined);
         if(!collaboration)return error("This contributor is no longer part of this Keep.",404);
       }
     }
