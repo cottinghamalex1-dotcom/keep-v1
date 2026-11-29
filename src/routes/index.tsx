@@ -1,6 +1,6 @@
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
-import { KeepRemoteScriptApproval } from "@/components/keep-remote-script-approval";
+import { KeepRemoteScriptApproval, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
 import { KeepCollaborativeVoices } from "@/components/keep-collaborative-voices";
 import { KeepOccasionChoices, KeepHeartAndFeelings, chosenKeepOccasion } from "@/components/keep-occasion-and-feelings";
@@ -16,7 +16,7 @@ import { KeepCaptionEditor } from "@/components/keep-caption-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
 import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager";
-import { remoteOwnerDownload, type RemoteMediaItem } from "@/lib/keep-remote";
+import { remoteOwnerDownload, listRemoteInvites, type RemoteMediaItem } from "@/lib/keep-remote";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { updateMomentFraming } from "@/lib/keep-framing";
@@ -289,6 +289,7 @@ function KeepApp() {
   const draftInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const [remoteReviewFinished,setRemoteReviewFinished]=useState(false);
+  const [remoteFinishHandoff,setRemoteFinishHandoff]=useState(false);
   const patch = (p: Partial<KeepProject>) => setProject((o) => ({ ...o, ...p }));
   const mix: AudioMix = { ...defaultAudioMix, ...project.audioMix };
   const patchMix = (m: Partial<AudioMix>) => setProject((o) => ({ ...o, audioMix: { ...defaultAudioMix, ...o.audioMix, ...m } }));
@@ -321,7 +322,7 @@ function KeepApp() {
   useEffect(() => {
     let cancelled = false;
     const initialize = async () => {
-      const { editId, finalTouchesRequested, resumeRequested, createRequested, redirectToDashboard } = getKeepEntryIntent(window.location.search);
+      const { editId, collaborationFinishRequested, finalTouchesRequested, resumeRequested, createRequested, redirectToDashboard } = getKeepEntryIntent(window.location.search);
       // A normal home visit should not restore a personal draft or show film-loading copy.
       if (redirectToDashboard) {
         window.location.replace("/app");
@@ -386,6 +387,27 @@ function KeepApp() {
       }
       if (cancelled) return;
       setOpeningPhase("finishing");
+      // A creator returning from their own contribution link should land on
+      // shared moments, not repeat approved words or record a second time.
+      // Recheck the exact current script and recording status after restoration.
+      if (collaborationFinishRequested && next?.active && next.collaborativeCreative &&
+          usesRemoteRecording(next) && !next.restoreIncomplete && next.messageParagraphs.length &&
+          (!next.finalVoiceRecording || next.stage === "remoteInvite")) {
+        next = { ...next, stage: "remoteInvite" };
+        try {
+          const { invites } = await listRemoteInvites(editId!);
+          if (cancelled) return;
+          const paragraphs = finishedCollaborationParagraphs(next, invites);
+          if (paragraphs) {
+            next = { ...next, messageParagraphs: paragraphs };
+            setRemoteReviewFinished(true);
+            setRemoteFinishHandoff(true);
+          }
+        } catch {
+          // If progress changed or the network failed, the existing approval
+          // screen can safely refresh and continue without losing contributions.
+        }
+      }
       if (next) {
         next = { ...next, draftOwnerId: owner, publicationId: next.publicationId || crypto.randomUUID() };
         if (cancelled) return;
@@ -2274,8 +2296,8 @@ function KeepApp() {
         onDismiss={() => { if (askBusy) return; setAskOpen(false); setAskSuggestion(null); setAskError(""); }}
       />}
     </>}
-    {screen === "remoteInvite" && <>{top()}{project.collaborativeCreative&&usesRemoteRecording(project)&&!remoteReviewFinished?<KeepRemoteScriptApproval project={project} onBack={()=>{setScreen("message");resetPageScroll();}} onContinue={paragraphs=>{patch({messageParagraphs:paragraphs});setRemoteReviewFinished(true);resetPageScroll();}}/>:<KeepRemoteInviteManager project={project}
-      onBack={()=>{setRemoteReviewFinished(false);setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
+    {screen === "remoteInvite" && <>{top()}{project.collaborativeCreative&&usesRemoteRecording(project)&&!remoteReviewFinished?<KeepRemoteScriptApproval project={project} onBack={()=>{setScreen("message");resetPageScroll();}} onContinue={paragraphs=>{patch({messageParagraphs:paragraphs});setRemoteReviewFinished(true);resetPageScroll();}}/>:<KeepRemoteInviteManager project={project} initialStep={remoteFinishHandoff?1:0}
+      onBack={()=>{setRemoteFinishHandoff(false);setRemoteReviewFinished(false);setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
       onContinue={()=>{if (personalMedia.length) beginFramingReview("remoteInvite"); else if(returnToEditorAfterRecording || project.memories.length) go("editor"); else go("memories");}}
       onCombine={combineRemoteVoices} onImportMedia={importContributorMoments} combining={groupBusy}/>}</>}
     {screen === "recordPrep" && <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#111113]/65 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[5px]">

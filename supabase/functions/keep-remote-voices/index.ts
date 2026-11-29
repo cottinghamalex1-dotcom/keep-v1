@@ -168,6 +168,20 @@ Deno.serve(async req => {
   try {
     const body=await req.json();
     const action=small(body.action,40);
+    // A creator's private recording link is not an account credential. Only
+    // the authenticated owner, using their own valid invitation, can resolve
+    // the exact draft to continue editing; never expose its ID to guests.
+    if(action==="owner-resume") {
+      const user=await ownerUser(req);
+      if(!user)return error("Sign in to your Keep account to finish this gift.",401);
+      const invite=await loadInvite(small(body.token,100));
+      if(!invite||invite.owner_id!==user.id)return error("Sign in with the account that created this Keep.",403);
+      const keep=await ownedKeep(invite.keep_id,user.id);
+      const draft=keep?.draft_project as CollaborationDraft|null;
+      if(!keep||!draft?.collaborativeCreative||draft.contributors?.[0]?.id!==invite.contributor_id)
+        return error("This invitation cannot open the creator's editor.",403);
+      return answer({keepId:keep.id});
+    }
     if(["owner-create","owner-list","owner-download","owner-media","owner-revoke","owner-release","owner-review","owner-collaboration"].includes(action)) {
       const user=await ownerUser(req);
       if(!user) return error("Sign in to Keep before inviting someone.",401);

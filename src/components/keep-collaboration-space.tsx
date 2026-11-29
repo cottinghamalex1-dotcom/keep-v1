@@ -41,6 +41,13 @@ export function KeepCollaborationProgress({progress,onRefresh,refreshing=false}:
     </section>
   </div>;
 }
+export function isCollaborationCreator(invite:RemoteInviteDetails) {
+  return !!invite.collaboration?.people.some(person=>person.isYou&&person.isCreator);
+}
+export function collaborationReady(progress?:CollaborationProgress) {
+  return !!progress&&!progress.published&&progress.people.length>1&&progress.people.every(p=>
+    p.memories==="submitted"&&p.approval==="approved"&&p.recording==="complete");
+}
 export function nextContribution(invite:RemoteInviteDetails) {
   if(invite.collaboration?.published)return {label:"Watch our finished Keep",description:"The creator has finished your shared gift. Revisit it right here, anytime.",action:"watch" as const};
   if(invite.creativeStory&&!invite.creativeStory.completed&&!invite.parts.length)return {label:"Share my memories",description:"Tell your own story — answer a few questions or write in your own words.",action:"continue" as const};
@@ -48,9 +55,14 @@ export function nextContribution(invite:RemoteInviteDetails) {
   if(invite.reviewRequired&&!invite.approvedAt)return {label:"Review my words",description:"Your speaking parts are ready. Review and approve your own words before recording.",action:"continue" as const};
   if(invite.reviewRequired&&!invite.recordingUnlocked)return {label:"Add photos or videos",description:"Your words are approved. Recording opens when everyone has approved.",action:"media" as const};
   if(invite.parts.some(part=>!part.completed))return {label:invite.parts.some(part=>part.completed)?"Continue my recording":"Record my voice",description:"Your words are ready to record. We'll guide you through each section.",action:"continue" as const};
+  if(isCollaborationCreator(invite)){
+    if(collaborationReady(invite.collaboration))return {label:"Finish our Keep",description:"Everyone’s words and voices are ready. Review your shared moments, personalize your film, and finish this gift.",action:"owner" as const};
+    return {label:"Return to my Keep",description:"Your contribution is saved. You can return to your Keep to check the remaining steps while everyone finishes.",action:"owner" as const};
+  }
+  if(collaborationReady(invite.collaboration))return {label:"Check for finished Keep",description:`Everyone’s contribution is complete! ${invite.creatorName} can now bring the film together. No more steps are required from you. Return to this same link to watch your finished Keep.`,action:"refresh" as const};
   return {label:"Add more photos or videos",description:"Your contribution is complete. You can return here to watch the finished Keep when it is ready.",action:"media" as const};
 }
-export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onRefresh,refreshing,error}:{invite:RemoteInviteDetails;onContinue:()=>void;onMedia:()=>void;onWatch:()=>void;onRefresh:()=>void;refreshing:boolean;error:string}) {
+export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onFinish,onRefresh,refreshing,error,finishing=false,finishError=""}:{invite:RemoteInviteDetails;onContinue:()=>void;onMedia:()=>void;onWatch:()=>void;onFinish:()=>void;onRefresh:()=>void;refreshing:boolean;error:string;finishing?:boolean;finishError?:string}) {
   const progress=invite.collaboration!;
   const next=nextContribution(invite);
   return <main className="mx-auto min-h-dvh max-w-xl space-y-5 bg-[#F7F5F2] px-5 pb-12 pt-[max(24px,env(safe-area-inset-top))] text-[#30271F] sm:px-6">
@@ -63,11 +75,13 @@ export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onRefr
     </section>
     <section aria-label="Your next step" className="rounded-[23px] border border-[#D8C9B8] bg-[#FFFDF9] p-5">
       <p className="eyebrow">{progress.published?"OUR FINISHED KEEP":"YOUR NEXT STEP"}</p>
-      <h2 className="mt-1 break-words font-display text-[29px] leading-tight">{progress.published?"Made with love.":`Welcome, ${invite.contributorName}.`}</h2>
+      <h2 className="mt-1 break-words font-display text-[29px] leading-tight">{progress.published?"Made with love.":next.action==="owner"&&collaborationReady(progress)?"Ready to finish.":next.action==="refresh"?"You’re all set.":`Welcome, ${invite.contributorName}.`}</h2>
       <p className="mt-3 text-sm leading-6 text-[#776554]">{next.description}</p>
-      <button type="button" className="keep-message-actions__primary mt-4 w-full" disabled={refreshing||!!error} onClick={next.action==="watch"?onWatch:next.action==="media"?onMedia:onContinue}><span>{next.label}</span><span className="keep-message-actions__arrow" aria-hidden="true">{next.action==="watch"?<Play size={18}/>:<ArrowRight size={18}/>}</span></button>
+      <button type="button" className="keep-message-actions__primary mt-4 w-full" disabled={refreshing||finishing||!!error} onClick={next.action==="watch"?onWatch:next.action==="media"?onMedia:next.action==="owner"?onFinish:next.action==="refresh"?onRefresh:onContinue}><span>{finishing?"Opening your Keep…":next.label}</span><span className="keep-message-actions__arrow" aria-hidden="true">{next.action==="watch"?<Play size={18}/>:<ArrowRight size={18}/>}</span></button>
+      {(next.action==="owner"||next.action==="refresh")&&<button type="button" className="mt-3 keep-message-actions__secondary w-full" disabled={refreshing||finishing} onClick={onMedia}>Add more photos or videos</button>}
+      {finishError&&<p role="alert" className="mt-3 rounded-xl bg-[#FFF4EF] p-3 text-xs text-[#90513E]">{finishError}</p>}
       {!progress.published&&progress.finishedAvailable&&<button type="button" className="mt-3 keep-message-actions__secondary w-full" disabled={refreshing||!!error} onClick={onWatch}><Play size={16}/> Watch our last published Keep</button>}
-      <p className="mt-3 text-center text-[11px] leading-5 text-[#8A745D]">Save this invitation to return here at any time. If it expires before the Keep is finished, the creator can renew it.</p>
+      <p className="mt-3 text-center text-[11px] leading-5 text-[#8A745D]">{isCollaborationCreator(invite)?"Your saved Keep is in your account. You can return to it at any time.":"Save this invitation to return here at any time. If it expires before the Keep is finished, the creator can renew it."}</p>
     </section>
     {error&&<p role="alert" className="rounded-xl border border-[#E5C9BC] bg-[#FFF4EF] p-3 text-xs leading-5 text-[#90513E]">{error}</p>}
     {!progress.published&&<KeepSharedIntention message={invite.sharedIntent??""} feelings={invite.sharedFeelings??[]} note="Everyone brings their own perspective to this gift."/>}

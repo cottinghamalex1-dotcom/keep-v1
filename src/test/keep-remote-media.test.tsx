@@ -166,3 +166,14 @@ it("releases the guest's attributed script to their original creative link witho
   expect(createRemoteInvite).not.toHaveBeenCalled();
   await screen.findByText(/same private links/);
 });
+
+it("opens shared moments directly from the creator handoff and proceeds to combining the saved voices",async()=>{
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[readyInvite("a","Alex"),readyInvite("b","Kristen")]});
+  const onCombine=vi.fn();
+  render(<KeepRemoteInviteManager project={groupProject} initialStep={1} onContinue={vi.fn()} onCombine={onCombine} onImportMedia={vi.fn()} onBack={vi.fn()} combining={false}/>);
+  expect(screen.getByRole("button",{name:/2. Photos/})).toHaveAttribute("aria-current","step");
+  expect(screen.getByText("Shared moments.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Continue to finish"}));
+  fireEvent.click(await screen.findByRole("button",{name:"Bring every voice together"}));
+  expect(onCombine).toHaveBeenCalledOnce();
+});
