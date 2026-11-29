@@ -4,6 +4,7 @@ import type { CaptionCue } from "@/lib/keep-project";
 import { CAPTION_SIZE_MIN, CAPTION_SIZE_MAX, CAPTION_SIZE_DEFAULT, normalizeCaptionSize, captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
 type Props = {
+  advanced?: boolean;
   cues: CaptionCue[]; time: number; style: string; position: "top" | "middle" | "bottom";
   maxLines: number; captionSize?: number | undefined; wordsPerCue: number; syncing: boolean; syncError: boolean;
   timingEstimated: boolean; hasVoice: boolean; canRestore: boolean;
@@ -19,7 +20,7 @@ type Props = {
 };
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-export function KeepCaptionEditor({
+export function KeepCaptionEditor({ advanced,
   cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
   onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync, onTroubleshoot, troubleshooting,
@@ -111,7 +112,7 @@ export function KeepCaptionEditor({
       {(["top", "middle", "bottom"] as const).map(pos => <button type="button" key={pos} aria-pressed={position === pos}
         onClick={() => onChangePosition(pos)} className={`keep-studio-choice min-h-9 px-2 text-[11px] capitalize ${position === pos ? "keep-studio-choice--selected" : ""}`}>{pos}</button>)}
     </div>
-    <details className="keep-studio-more mt-2">
+    <details open={advanced || undefined} className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         More caption tools <ChevronDown className="size-4" />
       </summary>

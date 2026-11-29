@@ -3,6 +3,7 @@ import { KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles
 import type { AudioMix, VoiceTone } from "@/lib/keep-project";
 
 type Props = {
+  advanced?: boolean;
   hasVoice: boolean; duration?: number; playing: boolean;
   tone: VoiceTone; voiceVolume: number; musicVolume: number; mix: AudioMix;
   onClose: () => void; onEditWords: () => void; onRerecord: () => void;
@@ -16,7 +17,7 @@ const formatTime = (seconds: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 
-export function KeepVoiceEditor({ hasVoice, duration, playing, tone, voiceVolume, musicVolume, mix,
+export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, voiceVolume, musicVolume, mix,
   onClose, onEditWords, onRerecord, onPlayPreview, onTone, onVolume, onMix, onRemoteManage }: Props) {
   const volumeSlider = (label: string, track: "voice" | "music", value: number) => <label className="block">
     <span className="mb-1 flex items-center justify-between text-[11px] text-[#D8CDC1]"><span>{label}</span><output className="tabular-nums">{value}%</output></span>
@@ -59,7 +60,7 @@ export function KeepVoiceEditor({ hasVoice, duration, playing, tone, voiceVolume
       </button>)}</div></div>)}
     </div>
 
-    <details className="keep-studio-more mt-3">
+    {advanced!==false && <details open={advanced || undefined} className="keep-studio-more mt-3">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         <span className="flex items-center gap-2"><Volume2 className="size-4" /> More voice & music settings</span>
         <ChevronDown className="size-4 transition-transform" />
@@ -77,6 +78,6 @@ export function KeepVoiceEditor({ hasVoice, duration, playing, tone, voiceVolume
         </div>
         <p className="text-[10px] leading-4 text-[#BEB4A9]">Rumble reduction, gentle noise cleanup, EQ, compression and peak protection apply automatically. Quiet noise reduction depends on browser support.</p>
       </div>
-    </details>
+    </details>}
   </section>;
 }
