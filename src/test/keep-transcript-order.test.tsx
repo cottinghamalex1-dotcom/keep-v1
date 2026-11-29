@@ -63,6 +63,10 @@ describe("creator transcript ordering", () => {
     expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Alex first");
     fireEvent.click(screen.getByRole("button",{name:"Group by contributor"}));
     expect(within(list).getAllByRole("listitem")[1]).toHaveTextContent("Alex second");
+    fireEvent.click(screen.getByRole("button",{name:"Alternate contributors"}));
+    expect(within(list).getAllByRole("listitem")[1]).toHaveTextContent("Hannah first");
+    expect(onApply).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Group by contributor"}));
     fireEvent.click(screen.getByRole("button",{name:"Move paragraph 4 up"}));
     expect(within(list).getAllByRole("listitem")[2]).toHaveTextContent("Hannah first");
     expect(onApply).not.toHaveBeenCalled();
