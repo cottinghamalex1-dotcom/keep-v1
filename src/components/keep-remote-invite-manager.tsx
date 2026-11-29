@@ -9,9 +9,9 @@ export { getSpeakerParts } from "./keep-remote-script-approval";
 type Props = {
   project: KeepProject; onContinue: () => void; onCombine: () => Promise<void>;
   onImportMedia: (media:RemoteMediaItem[]) => Promise<number>;
-  onBack: () => void; combining: boolean; initialStep?: 0|1|2;
+  onBack: () => void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
 };
-export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,combining,initialStep=0 }:Props) {
+export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,combining,initialStep=0,onStepChange }:Props) {
   const [step,setStep]=useState<number>(initialStep);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
   const [emailEnabled,setEmailEnabled]=useState<boolean|null>(null);
@@ -134,6 +134,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
   const goToStep=(next:number)=>{
     if(next===step||navigationBusy)return;
     setStep(next);
+    onStepChange?.(next as 0|1|2);
     window.requestAnimationFrame(()=>window.scrollTo({top:0,left:0,behavior:"auto"}));
   };
   const steps=["Voices","Photos","Finish"];

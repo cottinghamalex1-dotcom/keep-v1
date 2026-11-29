@@ -1,3 +1,4 @@
+import { clearRemoteTakeDraft,restoreRemoteTakeDraft,saveRemoteTakeDraft } from "@/lib/keep-remote-take-draft";
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, ImagePlus, Mic, Pause, RefreshCw, ShieldCheck, Square } from "lucide-react";
@@ -62,6 +63,14 @@ export function KeepRemoteContributor() {
       setInvite(details);
       const first=details.parts.find(part=>!part.completed);
       setCurrentIndex(first?.index??0);
+      const recovered=await restoreRemoteTakeDraft(token,details.parts);
+      if(recovered?.voice){
+        setCurrentIndex(recovered.partIndex);setUploadRetry(recovered.voice);setSelfieRetry(recovered.selfie);
+        setStarted(true);setWelcomeOpen(false);setSpaceOpen(false);
+        setError("Your unfinished upload was recovered from this device. Tap Retry upload to save your recording.");
+      }else if(recovered?.selfie){
+        setSelfieRetry(recovered.selfie);setSpaceOpen(false);setMediaMode(true);setWelcomeOpen(false);
+      }
     }catch(issue){setError(issue instanceof Error?issue.message:"This invitation couldn't be opened.");}
     finally{setLoading(false);}
   };
@@ -125,6 +134,7 @@ export function KeepRemoteContributor() {
     const updated=await resolveRemoteInvitation(token);
     setInvite(updated);
     setSelfieRetry(null);
+    await clearRemoteTakeDraft(token,"selfie");
   };
   // Ask about photos first. The front camera is only an optional fallback
   // when the contributor hasn't shared any visual memories.
@@ -153,7 +163,10 @@ export function KeepRemoteContributor() {
     if(selfie)setSelfieRetry(selfie);
     setSending(true);setError("");setUploadRetry({blob,duration});
     try{
+      const localSaved=await saveRemoteTakeDraft(token,partIndex,currentPart.text,blob,duration,selfie);
+      if(token&&!localSaved)setError("Device backup unavailable. Keep this page open while your voice uploads.");
       await uploadRemoteRecording(token,partIndex,blob,duration);
+      await clearRemoteTakeDraft(token,"voice");
       const next=await resolveRemoteInvitation(token);
       setUploadRetry(null);
       let mediaSaved=true;
@@ -181,6 +194,7 @@ export function KeepRemoteContributor() {
     recorder.cancel(); // Discard this unsaved take; previously uploaded sections stay safe.
     setRestartNonce(value=>value+1);
     setSent(false);setError("");setUploadRetry(null);
+    await clearRemoteTakeDraft(token);
     const success=await recorder.start({selfie:selfieSelected,countdown:true});
     if(success===false)setError(selfieSelected?"Camera or microphone is unavailable. You can continue with voice only.":"Couldn't restart the microphone. Try Start recording again.");
   };
@@ -234,7 +248,7 @@ export function KeepRemoteContributor() {
       }} className="mt-3 flex min-h-11 w-full items-center justify-center rounded-lg bg-[#211B17] text-xs font-semibold text-white disabled:opacity-50">
         {sending?"Sending selfie…":"Retry selfie upload"}
       </button>
-      <button type="button" className="mt-2 min-h-9 w-full text-xs text-[#7D6550]" onClick={()=>{setSelfieRetry(null);setError("");}}>Skip selfie video</button>
+      <button type="button" className="mt-2 min-h-9 w-full text-xs text-[#7D6550]" onClick={()=>{setSelfieRetry(null);setError("");void clearRemoteTakeDraft(token,"selfie");}}>Skip selfie video</button>
       {error&&<p role="alert" className="mt-2 text-[11px] text-[#9D4C3B]">{error}</p>}
     </section>}
     <KeepRemoteMediaContributor token={token} mediaCount={invite.mediaCount??0}
@@ -321,7 +335,7 @@ export function KeepRemoteContributor() {
       {sending? <p role="status" className="rounded-xl bg-[#E9DFD3] p-4 text-center text-[12px] font-medium">Uploading your voice securely… Please keep this page open.</p>
       : uploadRetry ? <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={()=>void submit(uploadRetry.blob,uploadRetry.duration,selfieRetry??undefined)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#171512] px-2 text-xs font-medium text-[#F9F1E7]"><RefreshCw className="size-4"/>Retry upload</button>
-          <button type="button" onClick={()=>{setUploadRetry(null);setSelfieRetry(null);setError("");}} className="min-h-12 rounded-xl border border-[#C9B9AA] px-2 text-xs">Record again</button>
+          <button type="button" onClick={()=>{if(!window.confirm("Discard this saved take and record again?"))return;setUploadRetry(null);setSelfieRetry(null);setError("");void clearRemoteTakeDraft(token);}} className="min-h-12 rounded-xl border border-[#C9B9AA] px-2 text-xs">Record again</button>
         </div>
       : recording ? <div className={recorder.canPause?"grid grid-cols-2 gap-2":"grid grid-cols-1 gap-2"}>
           {recorder.canPause&&<button type="button" onClick={recorder.status==="paused"?recorder.resume:recorder.pause} className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#BEB0A1] bg-[#FCF8F3] text-sm">

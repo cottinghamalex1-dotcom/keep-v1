@@ -1,4 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { clearGuestDraft,readGuestDraft,saveGuestDraft } from "@/lib/keep-guest-draft";
+import { deleteBlobs,getBlob,putBlob } from "@/lib/keep-media-store";
+import { newId } from "@/lib/keep-project";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { CheckCircle2, ImagePlus, Images, Loader2, Video } from "lucide-react";
 import { uploadRemoteMedia } from "@/lib/keep-remote";
 import { prepareRemoteMoment, REMOTE_MEDIA_LIMIT } from "@/lib/keep-remote-media-prep";
@@ -9,6 +12,7 @@ import { framingZoomPercent, momentFocus } from "@/lib/keep-framing";
 import type { MediaItem } from "@/lib/keep-project";
 
 type PendingMoment={file:File;moment:MediaItem};
+type MomentDraft={index:number;items:{moment:MediaItem;fileName:string;fileType:string}[]};
 
 type Props={token:string;mediaCount:number;onUploaded:(count:number)=>void;
   contributorCount?:number;totalWordCount?:number;onBusyChange?:(busy:boolean)=>void};
@@ -22,12 +26,47 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
   const [added,setAdded]=useState(0);
   const [review,setReview]=useState<PendingMoment[]>([]);
   const [reviewIndex,setReviewIndex]=useState(0);
+  const draftKey="keep:guest-moments:"+token;
+  const backedUp=useRef(new Set<string>());
+  const backupPromise=useRef<Promise<void>>(Promise.resolve());
+  const currentReview=useRef(review),currentIndex=useRef(reviewIndex);
+  const [deviceBackup,setDeviceBackup]=useState<"pending"|"saved"|"failed">("pending");
   const previewUrls=useRef<string[]>([]);
   const releasePreviews=()=>{
     previewUrls.current.forEach(url=>URL.revokeObjectURL(url));
     previewUrls.current=[];
   };
-  useEffect(()=>()=>releasePreviews(),[]);
+  const persistReview=(items:PendingMoment[],index:number)=>{
+    if(!token)return false;
+    const stored=items.filter(item=>backedUp.current.has(item.moment.id));
+    if(!stored.length)return false;
+    const saved=saveGuestDraft(draftKey,{index,items:stored.map(({file,moment})=>({fileName:file.name,fileType:file.type,moment:{...moment,url:""}}))} satisfies MomentDraft);
+    return saved&&stored.length===items.length;
+  };
+  useLayoutEffect(()=>{
+    currentReview.current=review;currentIndex.current=reviewIndex;
+    if(review.length&&persistReview(review,reviewIndex))setDeviceBackup("saved");
+  },[review,reviewIndex]);
+  useEffect(()=>{
+    let cancelled=false;
+    const stored=token?readGuestDraft<MomentDraft>(draftKey):null;
+    if(stored?.items.length)void(async()=>{
+      const restored:PendingMoment[]=[];
+      for(const item of stored.items){
+        const blob=await getBlob(item.moment.id);if(cancelled)return;if(!blob?.size)continue;
+        const file=new File([blob],item.fileName,{type:item.fileType});
+        const url=URL.createObjectURL(file);previewUrls.current.push(url);
+        backedUp.current.add(item.moment.id);restored.push({file,moment:{...item.moment,url}});
+      }
+      if(!cancelled&&restored.length&&!currentReview.current.length){
+        setReview(restored);setReviewIndex(Math.min(stored.index,restored.length-1));
+        setDeviceBackup(restored.length===stored.items.length?"saved":"failed");
+        if(restored.length!==stored.items.length)setError("Some selected files could not be restored. Your available moments are ready to review.");
+        onBusyChange?.(true);
+      }
+    })();
+    return()=>{cancelled=true;releasePreviews();};
+  },[token]);
   const choose=(event:ChangeEvent<HTMLInputElement>)=>{
     const files=Array.from(event.target.files??[]);
     event.target.value="";
@@ -35,23 +74,38 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     const available=Math.max(0,REMOTE_MEDIA_LIMIT-mediaCount);
     if(files.length>available) {setError(`You can share up to ${REMOTE_MEDIA_LIMIT} moments. Please choose ${available} or fewer.`);return;}
     releasePreviews();
-    const selected=files.map((file,i):PendingMoment=>{
+    const selected=files.map((file):PendingMoment=>{
       const kind=file.type.startsWith("video/")||/\.(mov|mp4|webm)$/i.test(file.name)?"video":"image";
       const url=URL.createObjectURL(file);
       previewUrls.current.push(url);
-      return {file,moment:{id:`contribution-${i}`,kind,source:"upload",url,name:file.name,mimeType:file.type}};
+      return {file,moment:{id:newId("contribution"),kind,source:"upload",url,name:file.name,mimeType:file.type}};
     });
-    setError("");setReviewIndex(0);setReview(selected);onBusyChange?.(true);
+    setError("");setReviewIndex(0);setReview(selected);onBusyChange?.(true);setDeviceBackup("pending");
+    currentReview.current=selected;currentIndex.current=0;
+    backupPromise.current=(async()=>{
+      for(const item of selected){
+        if(await putBlob(item.moment.id,item.file))backedUp.current.add(item.moment.id);
+        if(currentReview.current.some(p=>p.moment.id===item.moment.id))persistReview(currentReview.current,currentIndex.current);
+        else if(backedUp.current.has(item.moment.id)){await deleteBlobs([item.moment.id]);backedUp.current.delete(item.moment.id);}
+      }
+      if(currentReview.current.length)setDeviceBackup(persistReview(currentReview.current,currentIndex.current)?"saved":"failed");
+    })();
   };
   const cancelReview=()=>{
+    const ids=review.map(p=>p.moment.id);
+    currentReview.current=[];clearGuestDraft(draftKey);void deleteBlobs(ids);
+    ids.forEach(id=>backedUp.current.delete(id));
     releasePreviews();setReview([]);onBusyChange?.(false);
   };
   const upload=async(batch:PendingMoment[])=>{
     if(!batch.length||busy)return;
-    setBusy(true);setReview([]);releasePreviews();setError("");
+    setBusy(true);setError("");
+    await backupPromise.current;persistReview(batch,0);
+    setReview([]);releasePreviews();
     let count=mediaCount;
     const success:string[]=[];
     let failure="";
+    let remaining=batch;
     try{
       for(let i=0;i<batch.length;i++){
         const {file,moment}=batch[i]!;
@@ -62,6 +116,9 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
           const result=await uploadRemoteMedia(token,prepared.file,prepared.kind,prepared.durationSec,"moment",undefined,{...momentFocus(moment),zoom:framingZoomPercent(moment.zoom)/100});
           count=result.count;success.push(file.name);
           onUploaded(count);
+          remaining=batch.slice(i+1);
+          if(remaining.length)persistReview(remaining,0);else clearGuestDraft(draftKey);
+          backedUp.current.delete(moment.id);void deleteBlobs([moment.id]);
         }catch(issue){
           failure=`${file.name}: ${issue instanceof Error?issue.message:"Couldn't upload this moment."}`;
           break;
@@ -70,7 +127,11 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     }finally{
       setBusy(false);onBusyChange?.(false);setStatus("");
       if(success.length){setRecent(old=>[...success,...old].slice(0,8));setAdded(v=>v+success.length);}
-      if(failure)setError(failure+" Previously uploaded moments are safely saved. Try the remaining files again.");
+      if(failure){
+        setError(failure+" Previously uploaded moments are safely saved. Review and retry the remaining files.");
+        const retry=remaining.map(item=>{const url=URL.createObjectURL(item.file);previewUrls.current.push(url);return {...item,moment:{...item.moment,url}};});
+        setReview(retry);setReviewIndex(0);onBusyChange?.(true);
+      }
     }
   };
   const disabled=busy||review.length>0||mediaCount>=REMOTE_MEDIA_LIMIT;
@@ -108,10 +169,11 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
       <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold text-[#517349]"><CheckCircle2 className="size-4"/> {added} moment{added===1?"":"s"} sent successfully</p>
       <ul className="space-y-1">{recent.map((name,i)=><li key={name+i} className="flex items-center gap-2 truncate text-[11px] text-[#77695C]"><CheckCircle2 className="size-3.5 shrink-0 text-[#64835A]"/><span className="truncate">{name}</span></li>)}</ul>
     </div>}
-    <Dialog open={review.length>0} onOpenChange={open=>{if(!open)cancelReview();}}>
+    <Dialog open={review.length>0} onOpenChange={open=>{if(!open&&!busy)cancelReview();}}>
       <DialogContent className="max-h-[100dvh] max-w-[480px] overflow-y-auto rounded-[24px] bg-[#F7F5F2] p-0 pt-5 sm:rounded-[24px]"
         aria-describedby={undefined} onInteractOutside={event=>event.preventDefault()}>
         <DialogTitle className="sr-only">Review your shared moments</DialogTitle>
+        <p role="status" className="px-5 text-center text-xs text-muted-foreground">{deviceBackup==="saved"?"Selected moments and framing saved on this device.":deviceBackup==="pending"?"Backing up your selected moments…":"Device backup unavailable. Keep this page open."}</p>
         <KeepFramingReview moments={review.map(item=>item.moment)} index={reviewIndex} onIndex={setReviewIndex}
           onFocus={(id,focus)=>setReview(old=>old.map(item=>item.moment.id===id?{...item,moment:{...item.moment,...focus}}:item))}
           onComplete={()=>void upload(review)} completeLabel="Finish & send"/>

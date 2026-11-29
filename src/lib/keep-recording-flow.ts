@@ -32,6 +32,7 @@ export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesReques
   if (finalTouchesRequested && project.publicationToken && !project.restoreIncomplete && project.finalVoiceRecording && project.memories.length) return "card";
   const stage = resumeKeepCreationStage(project.stage || "recipient");
   if(stage==="collaboration")return stage;
+  if(stage==="card"||stage==="finalizing")return "card";
   if(project.voiceMode==="together"&&!project.messageParagraphs.length&&["path","interview","summary","write"].includes(stage))return "collaboration";
   // Recover remote drafts stranded in the old post-combination upload/review
   // loop, without skipping deliberate framing from the editor or shared media.
@@ -46,6 +47,6 @@ export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesReques
     if (!project.recordingVisualMode && !hasSavedVoice(project)) return "memories";
     if (project.recordingVisualMode || !project.memories.length) return stage;
   }
-  if (stage === "message" && !hasSavedVoice(project)) return stage;
+  if (["recipient","occasion","voices","intent","path","interview","summary","write","message"].includes(stage)) return stage;
   return project.memories.length ? "editor" : stage;
 }

@@ -179,7 +179,7 @@ export class KeepDraftNotFoundError extends Error {
 async function writeEditableDraft(project: KeepProject, session: KeepSession, snapshot: KeepProject) {
   const id = project.publicationId!;
   const key = baselineKey(session,id);
-  const baseline = draftBaselines.get(key);
+  const baseline = draftBaselines.get(key) ?? (project.draftRevision ? {hadRow:true,revision:project.draftRevision} : undefined);
   const fields = { recipient_name: project.recipientName || "someone special", occasion: project.occasion, draft_project: snapshot, updated_at: new Date().toISOString() };
   // New IDs are random. Never upsert an unrecognized existing ID: that could
   // silently overwrite edits from a different device after a lost response.
@@ -194,11 +194,11 @@ async function writeEditableDraft(project: KeepProject, session: KeepSession, sn
   trackDraftBaseline(session,id,snapshot);
   acknowledgeDraftRevision(session.user.id,id,snapshot.draftRevision!,snapshot.draftSavedAt!);
 }
-export async function saveCloudDraft(project:KeepProject,session:KeepSession):Promise<void> {
+export async function saveCloudDraft(project:KeepProject,session:KeepSession,savedAt=Date.now()):Promise<void> {
   if (!project.active) return;
   if (project.draftOwnerId && project.draftOwnerId !== session.user.id) throw new Error("This draft belongs to a different Keep account.");
   if (project.restoreIncomplete) throw new Error("Restore the missing media before backing up this Keep.");
-  const snapshot = safeProject({...project, draftOwnerId: session.user.id, draftSavedAt: Date.now(), draftRevision: crypto.randomUUID(), draftCloudSavedAt: undefined});
+  const snapshot = safeProject({...project, draftOwnerId: session.user.id, draftSavedAt: savedAt, draftRevision: crypto.randomUUID(), draftCloudSavedAt: undefined});
   if (project.finalVoiceRecording && !project.finalVoiceRecording.demo && !project.finalVoiceRecording.audioId)
     throw new Error("Your voice wasn't saved to this device. Keep the editor open and retry recording before relying on cloud backup.");
   return enqueueCloudMutation(session, async () => {

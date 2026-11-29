@@ -1,3 +1,4 @@
+import { useKeepAutosave } from "@/hooks/use-keep-autosave";
 import { KeepNotificationSettingsPanel } from "@/components/keep-notification-settings";
 import { VISUAL_STYLE_CHOICES } from "../../supabase/functions/keep-render/composition";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
@@ -176,11 +177,10 @@ function KeepApp() {
   const [openingPhase, setOpeningPhase] = useState<"session" | "draft" | "media" | "finishing">("session");
   const [openingProgress, setOpeningProgress] = useState<KeepRestoreProgress | null>(null);
   const [cloudSyncAllowed, setCloudSyncAllowed] = useState(true);
-  const [accountBackupState, setAccountBackupState] = useState<"saving" | "saved" | "retry">("saving");
-  const [backupAttempt, setBackupAttempt] = useState(0);
   const [restoreRetrying, setRestoreRetrying] = useState(false);
   const [viewingDemo, setViewingDemo] = useState(false);
-  const [activeParagraph, setActiveParagraph] = useState(0);
+  const activeParagraph=Math.min(project.activeParagraph??0,Math.max(0,project.messageParagraphs.length-1));
+  const setActiveParagraph=(index:number)=>setProject(p=>p.activeParagraph===index?p:{...p,activeParagraph:index});
   const [askOpen, setAskOpen] = useState(false);
   const [appliedAiOriginal, setAppliedAiOriginal] = useState<{ before: string[]; changedIndexes: number[] } | null>(null);
   const [editingAiParagraph, setEditingAiParagraph] = useState<number | null>(null);
@@ -223,8 +223,10 @@ function KeepApp() {
   const [creatorPreviewMode, setCreatorPreviewMode] = useState<KeepExperienceMode | null>(null);
   const [readArrangeOpen, setReadArrangeOpen] = useState(false);
   const [readArrangeIndex, setReadArrangeIndex] = useState(0);
-  const [returnToEditorAfterRecording, setReturnToEditorAfterRecording] = useState(false);
-  const [groupPartIndex, setGroupPartIndex] = useState(0);
+  const returnToEditorAfterRecording=!!project.returnToEditorAfterRecording;
+  const setReturnToEditorAfterRecording=(value:boolean)=>setProject(p=>({...p,returnToEditorAfterRecording:value}));
+  const groupPartIndex=Math.min(project.groupPartIndex??0,Math.max(0,project.messageParagraphs.length-1));
+  const setGroupPartIndex=(index:number)=>setProject(p=>({...p,groupPartIndex:index}));
   const [recordRestartNonce,setRecordRestartNonce]=useState(0);
   const [selfieBackupOpen, setSelfieBackupOpen] = useState(false);
   const selfieSelected = project.recordingVisualMode === "selfie";
@@ -283,17 +285,24 @@ function KeepApp() {
   const [mediaImport, setMediaImport] = useState<{ total: number; completed: number; detail?: string; compressionPercent?: number } | null>(null);
   const [voiceSampling, setVoiceSampling] = useState<VoiceTone | null>(null);
   const voiceSampleRef = useRef<{ tone: VoiceTone; audio: HTMLAudioElement; mixer: NonNullable<ReturnType<typeof createKeepVoiceMix>>; timer: number | null } | null>(null);
-  const [otherRelationship, setOtherRelationship] = useState("");
+  const otherRelationship=project.customRelationshipDraft??"";
+  const setOtherRelationship=(value:string)=>setProject(p=>({...p,customRelationshipDraft:value}));
   const [dictating, setDictating] = useState(false);
   const [writeInputMode, setWriteInputMode] = useState<"speak" | "type" | "upload">("type");
   const [uploadedDraftName, setUploadedDraftName] = useState("");
   const dictationRef = useRef<any>(null);
   const dictationTargetRef = useRef<"write" | "intent">("write");
   const recorder = useRecorder();
+  useEffect(()=>{
+    if(!["recording","paused"].includes(recorder.status)&&!voiceFinalizing&&!pendingVoice&&!mediaImport)return;
+    const warn=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue="";};window.addEventListener("beforeunload",warn);
+    return()=>window.removeEventListener("beforeunload",warn);
+  },[recorder.status,voiceFinalizing,pendingVoice,mediaImport]);
   const addInput = useRef<HTMLInputElement>(null);
   const draftInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
-  const [remoteReviewFinished,setRemoteReviewFinished]=useState(false);
+  const remoteReviewFinished=!!project.remoteReviewFinished;
+  const setRemoteReviewFinished=(value:boolean)=>setProject(p=>({...p,remoteReviewFinished:value}));
   const [remoteFinishHandoff,setRemoteFinishHandoff]=useState(false);
   const patch = (p: Partial<KeepProject>) => setProject((o) => ({ ...o, ...p }));
   const mix: AudioMix = { ...defaultAudioMix, ...project.audioMix };
@@ -360,7 +369,11 @@ function KeepApp() {
             setOpeningPhase("media");
             setOpeningProgress(progress);
           };
-          const remote = editId ? await loadEditableKeep(editId, session, onRestore) : await loadResumeDraft(session, requestedLocalId, onRestore);
+          const remote = await (editId ? loadEditableKeep(editId,session,onRestore) : loadResumeDraft(session,requestedLocalId,onRestore)).catch(error=>{
+            const id=editId||requestedLocalId;
+            if(local?.active&&local.draftOwnerId===session.user.id&&(!id||local.publicationId===id))return null;
+            throw error;
+          });
           if (remote) {
             // A slow or failed upload must never make an older cloud draft erase
             // a playable voice already stored on this phone.
@@ -409,8 +422,7 @@ function KeepApp() {
           if (cancelled) return;
           const paragraphs = finishedCollaborationParagraphs(next, invites);
           if (paragraphs) {
-            next = { ...next, messageParagraphs: paragraphs };
-            setRemoteReviewFinished(true);
+            next = { ...next, messageParagraphs: paragraphs, remoteReviewFinished:true,remoteInviteStep:1 };
             setRemoteFinishHandoff(true);
           }
         } catch {
@@ -437,39 +449,14 @@ function KeepApp() {
     void initialize();
     return () => { cancelled = true; };
   }, []);
-  useEffect(() => {
-    if (!hydrated || project.restoreIncomplete) return;
-    const localSaved = saveDraft(project);
-    if (!cloudSyncAllowed) return;
-    let cancelled = false;
-    setAccountBackupState("saving");
-    const timer = window.setTimeout(async () => {
-      try {
-        const session = await activeKeepSession();
-        if (!session || project.draftOwnerId !== session.user.id) throw new Error("Sign in again to back up your Keep.");
-        if (project.active) await saveCloudDraft(project,session);
-        else await removeCloudDraft(session);
-        if (!cancelled) setAccountBackupState("saved");
-      } catch (error) {
-        if (cancelled) return;
-        setAccountBackupState("retry");
-        if (error instanceof KeepDraftConflictError) {
-          setCloudSyncAllowed(false);
-          toast.error(error.message, {duration:15000});
-        } else toast.error(error instanceof Error ? error.message : localSaved ? "Cloud sync failed. This device still has your draft." : "Cloud sync failed. Keep this page open and retry.");
-      }
-    }, 650);
-    return () => { cancelled=true; window.clearTimeout(timer); };
-  }, [project, hydrated, cloudSyncAllowed, backupAttempt]);
-  useEffect(() => {
-    if (!hydrated || !project.active || accountBackupState === "saved") return;
-    const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
-    const retry = () => { if (cloudSyncAllowed && !project.restoreIncomplete) setBackupAttempt(attempt=>attempt+1); };
-    window.addEventListener("beforeunload",protect);
-    window.addEventListener("online",retry);
-    return () => { window.removeEventListener("beforeunload",protect); window.removeEventListener("online",retry); };
-  }, [hydrated,project.active,project.restoreIncomplete,accountBackupState,cloudSyncAllowed]);
-  useEffect(() => { if (project.active && !viewingDemo && creationScreens.includes(screen)) setProject((o) => (o.stage === resumeScreen(screen) ? o : { ...o, stage: resumeScreen(screen) })); }, [screen]);
+  const checkpointStage=!viewingDemo&&creationScreens.includes(screen)&&!publishing?resumeScreen(screen):project.stage;
+  const autosave=useKeepAutosave(project,checkpointStage,hydrated&&!viewingDemo,cloudSyncAllowed,()=>{
+    setCloudSyncAllowed(false);
+    toast.error("This Keep was updated on another device. Your local edits are preserved.",{duration:15000});
+  });
+  useEffect(()=>{
+    if(project.active&&project.stage!==checkpointStage)setProject(o=>({...o,stage:checkpointStage}));
+  },[checkpointStage,project.stage,project.active]);
   useEffect(() => { if (screen !== "interview" && screen !== "record" && screen !== "groupRecord") recorder.cancel(); }, [screen]);
   useEffect(() => {
     if ((screen === "record" || screen === "groupRecord") && selfieSelected && recorder.supported === true) {
@@ -972,11 +959,7 @@ function KeepApp() {
       captionSyncToken.current++;
       setProject(updated);
       go("recorded");
-      // Upload now rather than relying on the 2.5-second autosave delay.
-      // The local copy is already safe if cellular upload fails or the tab closes.
-      void activeKeepSession().then(session => session ? saveCloudDraft(updated, session) : undefined)
-        .then(() => toast.success("Your recording was saved."))
-        .catch(() => toast.warning("Voice saved on this phone. Cloud backup is pending; don't clear browser data."));
+      // The account autosave immediately backs up the recorded checkpoint.
       void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The recording couldn't be saved. Please try again.");
@@ -1372,6 +1355,14 @@ function KeepApp() {
             optimizedPhotoBytes += optimizedPhoto.size;
           }
           items.push({ id, kind, source: "upload", url: URL.createObjectURL(displayBlob), name: savedFile.name, mimeType: savedFile.type, persisted, displayDurationSec });
+          if(replacementId===undefined){
+            const added=items.at(-1)!;
+            setProject(old=>{
+              const base=old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories);
+              const nextBase=[...base,added];
+              return {...old,memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
+            });
+          }
         } catch (error) {
           skipped.push(`${f.name}: ${error instanceof Error ? error.message : "This file could not be added."}`);
         } finally {
@@ -1419,17 +1410,7 @@ function KeepApp() {
             toast.success("Moment updated");
           }
         } else {
-          // The user can adjust other controls while iCloud uploads; append to
-          // the *current* draft, never an older render captured before awaits.
-          setProject(old => {
-            const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
-            const nextBase = [...base, ...items];
-            return {
-              ...old,
-              memories: composeSelfieStory(nextBase, old.selfieVideos ?? [], old.finalVoiceRecording?.durationSec ?? 150, old),
-              selfieBaseMedia: nextBase,
-            };
-          });
+          // Accepted media were checkpointed individually.
           toast.success(`${items.length} ${items.length === 1 ? "moment" : "moments"} added`);
         }
       }
@@ -2096,7 +2077,7 @@ function KeepApp() {
   const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
     {project.active && cloudSyncAllowed && !publishing && !viewingDemo && <div className="flex min-h-8 items-center justify-center gap-1.5 border-b border-border/40 bg-background px-4 py-1.5 text-center text-[10px] leading-4 text-muted-foreground" role="status" aria-live="polite">
-      {accountBackupState === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : accountBackupState === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>Account backup pending.</span><button type="button" className="font-semibold underline" onClick={()=>setBackupAttempt(attempt=>attempt+1)}>Retry</button></>}
+      {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
     </div>}
     {!cloudSyncAllowed && !project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">This Keep has newer changes on another device. Cloud backup is paused to protect the latest version. Your local edits have not been uploaded. <button type="button" className="font-semibold underline" onClick={()=>window.location.reload()}>Review latest version</button></div>}
     {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
@@ -2118,7 +2099,7 @@ function KeepApp() {
         "--keep-interview-height": `${interviewViewport.height}px`,
         "--keep-interview-top": `${interviewViewport.top}px`,
       } as CSSProperties : undefined}>
-    {screen === "you" && <>{top()}<div className="px-7 pt-8">{title("Your space", "Your Keeps.", "The things worth keeping, all in one place.")}<div className="mt-12 border-t border-border">{[{ label: "My cards", Icon: Radio }, { label: "Downloads & backups", Icon: Download }, { label: "Privacy", Icon: LockKeyhole }, { label: "Help", Icon: CircleHelp }].map(({ label, Icon }) => <Button key={label} variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal" onClick={() => setSetting(label)}><span className="flex items-center gap-4"><Icon className="size-4 text-accent" />{label}</span><ChevronRight className="size-4 text-muted-foreground" /></Button>)}{project.active && <Button variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal text-destructive" onClick={() => { if (!window.confirm("Delete your draft Keep? Recordings and photos added to it will be removed from this device.")) return; discard(project); clearDraft(project.publicationId); setProject({...newProject(),draftOwnerId:project.draftOwnerId}); toast.success("Draft deleted"); }}><span className="flex items-center gap-4"><Trash2 className="size-4" />Delete draft Keep</span></Button>}</div><p className="mt-9 text-xs leading-6 text-muted-foreground">Your Keeps are private.</p></div>{setting && sheet(setting, () => setSetting(""), <><p className="mt-5 text-sm leading-7 text-muted-foreground">{setting === "Privacy" ? "Your working draft is saved on this device and can sync to your signed-in Keep account. Published Keeps use private viewing links; anyone with a link can view that Keep, so share it intentionally." : setting === "My cards" ? "Digital Keeps can be viewed and managed in My Keeps. Physical card ordering and fulfillment are not yet live." : setting === "Downloads & backups" ? "Keep saves drafts on this device and syncs to your account when signed in. If an upload is still in progress, keep this browser's data until backup finishes. Finished Keeps are saved as 1080p MP4 films. Find your finished film in My Keeps." : "If something doesn't work, don't clear your browser data. Return to My Keeps and preserve your draft. In-app support is being prepared for launch."}</p><Button variant="quiet" className="mt-8 w-full" onClick={() => setSetting("")}>Done</Button></>)}</>}
+    {screen === "you" && <>{top()}<div className="px-7 pt-8">{title("Your space", "Your Keeps.", "The things worth keeping, all in one place.")}<div className="mt-12 border-t border-border">{[{ label: "My cards", Icon: Radio }, { label: "Downloads & backups", Icon: Download }, { label: "Privacy", Icon: LockKeyhole }, { label: "Help", Icon: CircleHelp }].map(({ label, Icon }) => <Button key={label} variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal" onClick={() => setSetting(label)}><span className="flex items-center gap-4"><Icon className="size-4 text-accent" />{label}</span><ChevronRight className="size-4 text-muted-foreground" /></Button>)}{project.active && <Button variant="bare" className="flex h-17 w-full justify-between border-b border-border px-0 text-sm font-normal text-destructive" onClick={() => { if (!window.confirm("Delete your draft Keep? Recordings and photos added to it will be removed from this device.")) return; discard(project); clearDraft(project.publicationId); setProject({...newProject(),draftOwnerId:project.draftOwnerId}); void activeKeepSession().then(session=>session&&removeCloudDraft(session)).catch(()=>toast.error("Cloud draft could not be deleted.")); toast.success("Draft deleted"); }}><span className="flex items-center gap-4"><Trash2 className="size-4" />Delete draft Keep</span></Button>}</div><p className="mt-9 text-xs leading-6 text-muted-foreground">Your Keeps are private.</p></div>{setting && sheet(setting, () => setSetting(""), <><p className="mt-5 text-sm leading-7 text-muted-foreground">{setting === "Privacy" ? "Your working draft is saved on this device and can sync to your signed-in Keep account. Published Keeps use private viewing links; anyone with a link can view that Keep, so share it intentionally." : setting === "My cards" ? "Digital Keeps can be viewed and managed in My Keeps. Physical card ordering and fulfillment are not yet live." : setting === "Downloads & backups" ? "Keep saves drafts on this device and syncs to your account when signed in. If an upload is still in progress, keep this browser's data until backup finishes. Finished Keeps are saved as 1080p MP4 films. Find your finished film in My Keeps." : "If something doesn't work, don't clear your browser data. Return to My Keeps and preserve your draft. In-app support is being prepared for launch."}</p><Button variant="quiet" className="mt-8 w-full" onClick={() => setSetting("")}>Done</Button></>)}</>}
     {screen === "detail" && <>{top("READY")}<div className="relative mx-4 h-[min(55dvh,520px)] overflow-hidden"><img src={memoryImages[0]} alt="Couple at the coast, illustrative prototype photograph" className="h-full w-full object-cover" /><div className="absolute inset-0 photo-bottom" /><div className="absolute bottom-8 left-6"><p className="eyebrow text-foreground">ANNIVERSARY · 2026</p><h1 className="display mt-3 text-5xl">HANNA</h1><p className="mt-3 text-sm">from Alex · 2:30</p></div></div><div className="space-y-3 px-6 pt-7">{nextButton("Play Keep", () => { setViewingDemo(true); go("preview"); })}<Button variant="quiet" size="touch" className="w-full" onClick={editDemoCopy}><Settings2 /> Edit a copy</Button><Button variant="bare" size="touch" className="w-full" asChild><Link to="/recipient" search={{ keep: "" }}><Radio /> View as recipient</Link></Button></div></>}
     {screen === "recipient" && <>{top("01 / 05")}<div className="px-7 pb-12 pt-11">
       {title("Begin with someone", "Who is this Keep for?")}<KeepPhoneTip />
@@ -2416,6 +2397,7 @@ function KeepApp() {
           patch({ messageParagraphs: project.messageParagraphs.filter((p) => p.trim()), paragraphSpeakers: project.messageParagraphs.map((p,i)=>p.trim()?speakerFor(i):"").filter(Boolean) });
           setAppliedAiOriginal(null);
           setRemoteReviewFinished(false);
+          if(usesRemoteRecording(project))patch({remoteReviewFinished:false,remoteInviteStep:0});
           go(nextAfterMessage(project, returnToEditorAfterRecording));
         }} disabled={!project.messageParagraphs.some((p) => p.trim()) || (isTogether && (project.contributors??[]).some(person=>!project.messageParagraphs.some((p,i)=>p.trim()&&speakerFor(i)===person.id)))}>
           <span>{nextAfterMessage(project, returnToEditorAfterRecording) === "memories" ? "Choose photos & videos" : isTogether ? project.voiceRecordingLocation==="remote" ? project.collaborativeCreative ? "Review & approve together" : "Record yours & invite others" : "Record together" : "Record Your Keep"}</span>
@@ -2437,8 +2419,8 @@ function KeepApp() {
         onDismiss={() => { if (askBusy) return; setAskOpen(false); setAskSuggestion(null); setAskError(""); }}
       />}
     </>}
-    {screen === "remoteInvite" && <>{top()}{project.collaborativeCreative&&usesRemoteRecording(project)&&!remoteReviewFinished?<KeepRemoteScriptApproval project={project} onBack={()=>{setScreen("message");resetPageScroll();}} onContinue={paragraphs=>{patch({messageParagraphs:paragraphs});setRemoteReviewFinished(true);resetPageScroll();}}/>:<KeepRemoteInviteManager project={project} initialStep={remoteFinishHandoff?1:0}
-      onBack={()=>{setRemoteFinishHandoff(false);setRemoteReviewFinished(false);setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
+    {screen === "remoteInvite" && <>{top()}{project.collaborativeCreative&&usesRemoteRecording(project)&&!remoteReviewFinished?<KeepRemoteScriptApproval project={project} onBack={()=>{setScreen("message");resetPageScroll();}} onContinue={paragraphs=>{patch({messageParagraphs:paragraphs});setRemoteReviewFinished(true);resetPageScroll();}}/>:<KeepRemoteInviteManager project={project} initialStep={remoteFinishHandoff?1:project.remoteInviteStep??0} onStepChange={step=>patch({remoteInviteStep:step})}
+      onBack={()=>{setRemoteFinishHandoff(false);setRemoteReviewFinished(false);patch({remoteInviteStep:0});setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
       onContinue={()=>{if (personalMedia.length) beginFramingReview("remoteInvite"); else if(returnToEditorAfterRecording || project.memories.length) go("editor"); else go("memories");}}
       onCombine={combineRemoteVoices} onImportMedia={importContributorMoments} combining={groupBusy}/>}</>}
     {screen === "recordPrep" && <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#111113]/65 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[5px]">

@@ -48,7 +48,7 @@ export type InterviewAnswer = {
 };
 
 export type CreativeAnswer = { question: string; transcript: string };
-export type CreativeStory = { relationship: string; answers: CreativeAnswer[]; question?: string | undefined; written?: string | undefined; completed: boolean; unfinishedAnswer?: string; interviewMode?: "choice" | "guided" | "written" };
+export type CreativeStory = { relationship: string; answers: CreativeAnswer[]; question?: string | undefined; written?: string | undefined; completed: boolean; unfinishedAnswer?: string | undefined; interviewMode?: "choice" | "guided" | "written" };
 export type KeepContributor = { id: string; name: string; relationship?: string | undefined; story?: CreativeStory | undefined };
 export type KeepVoicePart = { paragraphIndex: number; contributorId: string; textFingerprint: string; audioId: string; audioUrl?: string; durationSec: number; mimeType?: string };
 export type VoiceRecording = { audioId?: string | undefined; audioUrl?: string | undefined; durationSec: number; mimeType?: string | undefined; demo: boolean };
@@ -67,6 +67,13 @@ export type KeepProject = {
   restoreMissingCount?: number;
   stage: string;
   recipientName: string;
+  customRelationshipDraft?: string;
+  groupPartIndex?: number;
+  activeParagraph?: number;
+  activeContributorId?: string | null;
+  returnToEditorAfterRecording?: boolean;
+  remoteInviteStep?: 0 | 1 | 2;
+  remoteReviewFinished?: boolean;
   /** Short personalized note shown when the NFC card is opened, before playback. */
   openingMessage?: string;
   /** Optional personal final words on the dark film fadeout. */
@@ -208,19 +215,21 @@ export function acknowledgeDraftRevision(owner: string, id: string, revision: st
   }
 }
 
-export function saveDraft(p: KeepProject): boolean {
+export function saveDraft(p: KeepProject, savedAt=Date.now()): boolean {
   try {
     const owner = p.draftOwnerId ?? deviceOwner();
     if (owner && owner !== deviceOwner()) return false;
     if (p.restoreIncomplete) return false;
     // Don't replace an intact snapshot with one whose new photo/video only
     // exists in memory. Otherwise reopening silently removes that moment.
-    if ([...p.memories, ...(p.selfieBaseMedia ?? []), ...(p.selfieVideos ?? [])].some(m => m.source === "upload" && m.persisted === false)) return false;
+    if ([...p.memories, ...(p.selfieBaseMedia ?? []), ...(p.selfieVideos ?? [])].some(m => m.source === "upload" && !m.persisted)) return false;
+    const unsavedVoice = p.finalVoiceRecording && !p.finalVoiceRecording.demo && !p.finalVoiceRecording.audioId;
+    if (unsavedVoice && loadDraft(p.publicationId)?.finalVoiceRecording) return false;
     if (!p.active) { localStorage.removeItem(draftKey(owner)); return true; }
     const lite: KeepProject = {
       ...p,
       draftOwnerId: owner,
-      draftSavedAt: Date.now(),
+      draftSavedAt: savedAt,
       draftRevision: owner && p.publicationId ? knownDraftRevisions.get(draftKey(owner,p.publicationId)) ?? p.draftRevision : p.draftRevision,
       draftCloudSavedAt: owner && p.publicationId ? cloudSavedTimes.get(draftKey(owner,p.publicationId)) ?? p.draftCloudSavedAt : p.draftCloudSavedAt,
       memories: p.memories.filter((m) => m.source === "sample" || m.source === "text" || m.persisted).map((m) => ({ ...m, url: m.source === "text" ? m.url : "" })),
@@ -237,7 +246,7 @@ export function saveDraft(p: KeepProject): boolean {
     const serialized = JSON.stringify(lite);
     if (owner && p.publicationId) localStorage.setItem(draftKey(owner, p.publicationId), serialized);
     localStorage.setItem(draftKey(owner), serialized);
-    return true;
+    return !unsavedVoice;
   } catch { return false; /* Never claim to have saved when storage is unavailable. */ }
 }
 
@@ -301,7 +310,7 @@ export function preferLocalKeepDraft(local: KeepProject | null, remote: KeepProj
   if (localMissingMedia) return false;
   const localAt = local.draftSavedAt ?? 0;
   const remoteAt = remote.draftSavedAt ?? 0;
-  return localAt > 0 && remoteAt > 0 && localAt > remoteAt + 250;
+  return localAt > 0 && remoteAt > 0 && localAt > remoteAt;
 }
 
 export function clearDraft(publicationId?: string) {
