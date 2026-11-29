@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Mic, Square, Sparkles } from "lucide-react";
 import { fetchCreativeQuestion, transcribeAudio, type InterviewContext } from "@/lib/keep-ai";
 import type { CreativeStory } from "@/lib/keep-project";
@@ -32,6 +32,7 @@ function InterviewTransition({ phase, answerSaved = false }: { phase: InterviewP
 type Recovery = { base:string; draft:CreativeStory; answer:string; mode:"choice"|"guided"|"written" };
 function recover(key:string|undefined,story:CreativeStory):Recovery|null {try{if(!key||story.completed||typeof window==="undefined")return null;const saved=JSON.parse(sessionStorage.getItem(key)??"null") as Recovery|null;return saved?.base===JSON.stringify(story)?saved:null;}catch{return null;}}
 export function KeepCreativeInterview({name,context,story,onSave,onDone,recoveryKey,cloudAutosave=false}:{cloudAutosave?:boolean;recoveryKey?:string;name:string;context:InterviewContext;story:CreativeStory;onSave:(story:CreativeStory)=>Promise<void>;onDone:()=>void}) {
+  const writingGuideId = useId();
   const [restored]=useState(()=>recover(recoveryKey,story));
   const [savedBase,setSavedBase]=useState(()=>JSON.stringify(story));
   const [mode,setMode]=useState<"choice"|"guided"|"written">(restored?.mode??story.interviewMode??(story.question||story.answers.length?"guided":story.written?"written":"choice"));
@@ -88,7 +89,12 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
       </>:<button type="button" className={primary} onClick={start}><span>Continue interview</span>{actionIcon(<ArrowRight size={18}/>)}</button>}
       {!busy&&<button type="button" disabled={recorder.status==="recording"} className="keep-creative-interview__alternate" onClick={()=>void run("saving",async()=>{if(answer.trim()&&draft.question){await save({...draft,answers:[...draft.answers,{question:draft.question,transcript:answer.trim()}],question:undefined});setAnswer("");}setMode("written");})}>Write my own words instead</button>}
     </div>}
-    {mode==="written"&&<div className="keep-creative-interview__question"><textarea aria-label="Your own words" value={draft.written??""} maxLength={12000} rows={8} className={field} onChange={e=>setDraft({...draft,written:e.target.value})} placeholder="A memory, a thank you, something you have always wanted to say…" disabled={busy}/>
+    {mode==="written"&&<div className="keep-creative-interview__question">
+      <div id={writingGuideId} className="keep-creative-interview__writing-guide">
+        <h3>A little guidance.</h3>
+        <p>Aim for <strong>100–150 words</strong> (about a minute when read aloud). Share a specific memory, what they mean to you, and something you’ve always wanted them to know. Your words don’t have to be perfect.</p>
+      </div>
+      <textarea aria-label="Your own words" aria-describedby={writingGuideId} value={draft.written??""} maxLength={12000} rows={8} className={field} onChange={e=>setDraft({...draft,written:e.target.value})} placeholder="A memory, a thank you, something you have always wanted to say…" disabled={busy}/>
       {phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:true});onDone();})}><span>Submit my words</span>{actionIcon(<ArrowRight size={18}/>)}</button>}
       {!busy&&<button type="button" className={secondary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:false});setNotice("Your draft is saved. You can return and finish later.");})}>Save draft for later</button>}
       {!busy&&<button type="button" className="keep-creative-interview__alternate" disabled={!draft.relationship.trim()||draft.answers.length>=5} onClick={start}>Prefer guided questions? {draft.answers.length?"Continue interview":"Start interview"}</button>}
