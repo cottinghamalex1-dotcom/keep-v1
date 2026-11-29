@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Music2, Pause, Play, X } from "lucide-react";
 import type { PlayerMedia } from "@/components/keep-player";
-import { MUSIC_FILES } from "@/lib/keep-audio";
+import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
+import { claimSoundtrackFocus, releaseSoundtrackFocus, lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 
 type Props = {
   media: PlayerMedia[];
@@ -16,10 +17,16 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
   const [musicError, setMusicError] = useState(false);
   const soundtrack = useRef<HTMLAudioElement>(null);
   const touchStart = useRef<number | null>(null);
-  const track = MUSIC_FILES[musicMood === "Worth Keeping" ? "Intentional" : musicMood] ?? MUSIC_FILES["Warm + Nostalgic"];
+  const track = soundtrackPath(musicMood);
   const selected = media[index];
 
-  useEffect(() => { if (soundtrack.current) soundtrack.current.volume = 0.4; }, []);
+  useEffect(() => {
+    const audio = soundtrack.current;
+    if (!audio) return;
+    audio.volume = 0.4;
+    const unlock = lockOriginalAudioRate(audio);
+    return () => { unlock(); releaseSoundtrackFocus(audio); audio.pause(); };
+  }, [track]);
   useEffect(() => {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -32,15 +39,14 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
     return () => {
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", onKeyDown);
-      soundtrack.current?.pause();
     };
   }, [media.length, onClose]);
 
   const toggleMusic = async () => {
     const player = soundtrack.current;
-    if (!player) return;
+    if (!player || !track) return;
     if (!player.paused) { player.pause(); setMusicPlaying(false); return; }
-    try { await player.play(); setMusicPlaying(true); setMusicError(false); }
+    try { claimSoundtrackFocus(player, () => player.pause()); await player.play(); setMusicPlaying(true); setMusicError(false); }
     catch { setMusicPlaying(false); setMusicError(true); }
   };
 
@@ -87,7 +93,7 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
               : <span className="flex h-full w-full items-center justify-center bg-[#292622] text-white"><Play className="size-4" /></span>}
           </button>)}
         </div>}
-        <audio ref={soundtrack} src={track} loop preload="none" onPause={() => setMusicPlaying(false)} onPlay={() => setMusicPlaying(true)} />
+        <audio ref={soundtrack} src={track} loop preload="none" onPause={e => { releaseSoundtrackFocus(e.currentTarget); setMusicPlaying(false); }} onPlay={() => setMusicPlaying(true)} />
         <button type="button" disabled={!track} onClick={() => void toggleMusic()} aria-pressed={musicPlaying} className="mx-auto flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D6CABF] bg-white px-5 py-2.5 text-sm text-[#463A30] disabled:opacity-50">
           {musicPlaying ? <Pause className="size-4" /> : <Music2 className="size-4" />}
           {musicPlaying ? "Pause background music" : "Play background music"}

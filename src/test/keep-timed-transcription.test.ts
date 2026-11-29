@@ -10,13 +10,14 @@ function fakeVoice(duration: number, silent = false, speech?: {start:number;end:
     duration, sampleRate, numberOfChannels: 1, length: channel.length,
     getChannelData: () => channel,
   }));
-  const close = vi.fn(async () => {});
-  class FakeAudioContext { decodeAudioData = decode; close = close; }
-  vi.stubGlobal("AudioContext", FakeAudioContext);
+  const liveContext = vi.fn(() => { throw new Error("Caption analysis must not touch live playback"); });
+  class FakeOfflineAudioContext { decodeAudioData = decode; }
+  vi.stubGlobal("AudioContext", liveContext);
+  vi.stubGlobal("OfflineAudioContext", FakeOfflineAudioContext);
   const blob = new Blob(["synthetic voice"], {type: "audio/wav"});
   // jsdom's Blob has no arrayBuffer in some versions.
   Object.defineProperty(blob, "arrayBuffer", {value: async () => new ArrayBuffer(1)});
-  return {blob, close};
+  return {blob, liveContext};
 }
 type Word = {word: string; start: number; end: number};
 const response = (words: Word[]) => new Response(JSON.stringify({ transcript: words.map(w => w.word).join(" "), words }));
@@ -26,7 +27,7 @@ const bad = () => Array.from({length: 12}, (_, i) => ({word:`wrong${i}`, start:1
 describe("long Keep caption transcription", () => {
   afterEach(() => vi.unstubAllGlobals());
   it("retries only the failed section as shorter clips at the original recording offsets", async () => {
-    const {blob, close} = fakeVoice(54);
+    const {blob, liveContext} = fakeVoice(54);
     const filenames: string[] = [];
     const sizes: number[] = [];
     const prompts: unknown[] = [];
@@ -48,7 +49,7 @@ describe("long Keep caption transcription", () => {
     expect(result.words.filter(w => w.word.startsWith("keep-voice")).map(w => w.start)).toEqual([0.4,18.4,27.4,36.4]);
     expect(result.transcript).not.toContain("wrong");
     expect(progress.mock.calls).toEqual([[0,3],[1,3],[2,3],[3,3]]);
-    expect(close).toHaveBeenCalledOnce();
+    expect(liveContext).not.toHaveBeenCalled();
   });
   it("automatically repairs the last of seven sections using independently padded audio and the original clock", async () => {
     const {blob} = fakeVoice(120);

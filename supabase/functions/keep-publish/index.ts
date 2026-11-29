@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { manifestSchema, ownedPaths } from './schema.ts';
-import {renderRevisionHash, PREVIOUS_RENDER_COMPOSITION_VERSION} from './revision.ts';
+import {renderRevisionHash, PREVIOUS_RENDER_COMPOSITION_VERSION, OLDER_RENDER_COMPOSITION_VERSION} from './revision.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
 const admin=createClient(endpoint,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
@@ -36,6 +36,7 @@ Deno.serve(async(req:Request)=>{
       // Keep the same published snapshot's prior MP4 available until a new
       // audio-smoothed render is ready. Never return a different snapshot.
       if(!film)({data:film}=await findFilm(await renderRevisionHash(keep.published_project, PREVIOUS_RENDER_COMPOSITION_VERSION)));
+      if(!film)({data:film}=await findFilm(await renderRevisionHash(keep.published_project, OLDER_RENDER_COMPOSITION_VERSION)));
       let renderedVideoUrl:string|undefined;
       if(film?.render_path){
         const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,86400);

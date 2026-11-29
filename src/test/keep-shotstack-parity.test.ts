@@ -158,3 +158,14 @@ it("renders the same smooth audio handoff without cutting or restarting the musi
   expect(await renderRevisionHash(project)).not.toBe(await renderRevisionHash(project, "full-screen-guided-framing-v4"));
   expect(await renderRevisionHash(project)).toBe(await recipientHash(project));
 });
+
+it("locks the same original soundtrack arrangement through caption and visual revisions, including long films", () => {
+  const project = {...p(),voiceDuration:400};
+  const musicSource = s();
+  const musicClips = (input:RenderProject) => buildShotstackEdit(input,musicSource).timeline.tracks.flatMap(t=>t.clips).filter(c=>c.asset.src===musicSource.musicUrl);
+  const base = musicClips(project);
+  const edited = musicClips({...project,captionCues:[],captionStyle:"None",visualStyle:"Film"});
+  expect(edited).toEqual(base);
+  expect(base.map(c=>[c.start,c.length,c.asset.trim])).toEqual([[0,180,0],[180,180,0],[360,52,0]]);
+  expect(base.every(c => !("speed" in c.asset) && !("playbackRate" in c.asset))).toBe(true);
+});

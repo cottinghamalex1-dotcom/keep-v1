@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { MUSIC_FILES } from "@/lib/keep-audio";
+import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
+import { claimSoundtrackFocus, releaseSoundtrackFocus, lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 
 type Props = { musicMood: string };
 
@@ -12,7 +13,7 @@ export function KeepReadingMusic({ musicMood }: Props) {
   const [playing, setPlaying] = useState(false);
   const [volume, setVolume] = useState(40);
   const [error, setError] = useState("");
-  const track = MUSIC_FILES[musicMood === "Worth Keeping" ? "Intentional" : musicMood] ?? MUSIC_FILES["Warm + Nostalgic"]!;
+  const track = soundtrackPath(musicMood);
 
   // Audio element volume is fixed on iOS Safari. Route it through a GainNode,
   // created only after a user gesture to comply with iPhone audio permissions.
@@ -51,8 +52,13 @@ export function KeepReadingMusic({ musicMood }: Props) {
     }
   }, [volume]);
 
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const unlock = lockOriginalAudioRate(audio);
+    return () => { unlock(); releaseSoundtrackFocus(audio); audio.pause(); };
+  }, [track]);
   useEffect(() => () => {
-    audioRef.current?.pause();
     gainRef.current?.disconnect();
     gainRef.current = null;
     const context = contextRef.current;
@@ -62,12 +68,13 @@ export function KeepReadingMusic({ musicMood }: Props) {
 
   const toggle = async () => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || !track) return;
     if (!audio.paused) { audio.pause(); return; }
     setError("");
     const context = ensureGain();
     try {
       // Both are invoked synchronously in the tap handler, before awaiting.
+      claimSoundtrackFocus(audio, () => audio.pause());
       const resume = context?.resume();
       const play = audio.play();
       await Promise.all([resume, play]);
@@ -81,10 +88,10 @@ export function KeepReadingMusic({ musicMood }: Props) {
 
   return <section className="mx-auto mt-9 w-full max-w-[450px] rounded-[18px] border border-[#D8C9B7] bg-[#FFFCF8] px-4 py-4 text-left shadow-[0_12px_28px_rgba(46,33,21,.045)]" aria-label="Optional background music">
     <audio ref={audioRef} src={track} loop preload="none" onEnded={() => setPlaying(false)}
-      onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)}
+      onPause={e => { releaseSoundtrackFocus(e.currentTarget); setPlaying(false); }} onPlay={() => setPlaying(true)}
       onError={() => setError("This soundtrack could not load. Please try again.")} />
     <div className="flex items-center gap-3">
-      <button type="button" aria-label={playing ? "Pause background music" : "Play background music"}
+      <button type="button" disabled={!track} aria-label={playing ? "Pause background music" : "Play background music"}
         onClick={() => void toggle()}
         className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#28221D] text-white">
         {playing ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
