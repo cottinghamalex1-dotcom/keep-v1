@@ -1,3 +1,4 @@
+import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { ArrowRight, BookOpen, CalendarDays, ChevronDown, Heart, Plus, Sparkles } from "lucide-react";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
 import { FirstExperienceBadge } from "@/components/keep-gift-activity";
@@ -15,6 +16,7 @@ type Props = {
   onToggle: (id: string) => void;
   onCopy: (keep: KeepLibraryItem) => void;
   onDelete: (keep: KeepLibraryItem) => void;
+  onCoverChange?: (keep: KeepLibraryItem, choice: KeepCoverChoice) => void;
 };
 
 const formatCreated = (date?: string | null) => {
@@ -26,7 +28,7 @@ const formatCreated = (date?: string | null) => {
 };
 
 function CreationCard({
-  keep, thumbnail, expanded, copied, deleting, onToggle, onCopy, onDelete, activity, activityFailed,
+  keep, thumbnail, expanded, copied, deleting, onToggle, onCopy, onDelete, activity, activityFailed, onCoverChange,
 }: {
   keep: KeepLibraryItem;
   thumbnail?: string;
@@ -38,6 +40,7 @@ function CreationCard({
   onToggle: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  onCoverChange?: ((choice: KeepCoverChoice) => void) | undefined;
 }) {
   const published = keep.status === "ready" && !!keep.published_at && !!keep.recipient_token;
   const recipient = keep.recipient_name?.trim() || "someone special";
@@ -94,7 +97,7 @@ function CreationCard({
         <p className="line-clamp-4 font-display text-[19px] leading-7 text-[#65503F]">{excerpt}</p>
       </div>}
       <KeepLibraryActions keep={keep} published={published} copied={copied} deleting={deleting}
-        activity={activity} activityFailed={activityFailed} onCopy={onCopy} onDelete={onDelete} />
+        activity={activity} activityFailed={activityFailed} onCopy={onCopy} onDelete={onDelete} onCoverChange={onCoverChange} />
     </div>}
   </article>;
 }
@@ -102,7 +105,7 @@ function CreationCard({
 /** Your Keeps is the digital-creation archive, not the physical-card collection.
  * Keep the design consistent with Given/Received without conflating their counts. */
 export function KeepMyKeepsCollection({
-  keeps, thumbnails, expandedId, copiedId, deletingId, onToggle, onCopy, onDelete, giftActivities, giftActivityFailed,
+  keeps, thumbnails, expandedId, copiedId, deletingId, onToggle, onCopy, onDelete, giftActivities, giftActivityFailed, onCoverChange,
 }: Props) {
   const count = keeps.length;
   const ready = keeps.filter(keep => keep.status === "ready" && !!keep.published_at).length;
@@ -151,7 +154,8 @@ export function KeepMyKeepsCollection({
         deleting={deletingId === keep.id}
         onToggle={() => onToggle(keep.id)}
         onCopy={() => onCopy(keep)}
-        onDelete={() => onDelete(keep)} />)}
+        onDelete={() => onDelete(keep)}
+        onCoverChange={onCoverChange ? (choice) => onCoverChange(keep, choice) : undefined} />)}
     </div> : <div className="overflow-hidden rounded-[22px] border border-[#E0D4C7] bg-[#FFFCF8] px-6 pb-8 pt-9 text-center shadow-[0_8px_28px_rgba(56,39,23,.04)]">
       <span className="mx-auto flex size-[70px] items-center justify-center rounded-full border border-[#E6D8C7] bg-[#F5EDE4] text-[#8C735B]">
         <Heart className="size-7" strokeWidth={1.3} aria-hidden="true" />

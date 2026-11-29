@@ -1,3 +1,4 @@
+import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -19,7 +20,6 @@ const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 type Session = {access_token:string; refresh_token:string; expires_at?:number; user:{id:string}};
 type KeepRecord = KeepLibraryItem & { owner_id: string };
 type CardRef = {keep_id:string|null};
-type Resolved = {project?:{memories?:{kind:string;url?:string}[]}};
 
 function MyKeeps() {
   const [session,setSession] = useState<Session|null>(null);
@@ -46,22 +46,15 @@ function MyKeeps() {
         if(cancelled)return;
         if(!current) { setLoading(false); return; }
         const [records,cards]=await Promise.all([
-          request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,recipient_token,published_at,created_at,published_project,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
+          request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,recipient_token,published_at,created_at,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
           request("/rest/v1/keep_cards?select=keep_id&creator_id=eq."+encodeURIComponent(current.user.id),current.access_token)
         ]);
         if(cancelled)return;
         setSession(current);setKeeps(records);setLinkedIds((cards as CardRef[]).map(c=>c.keep_id).filter((id):id is string=>!!id));
         setLoading(false);
-        for(const keep of (records as KeepRecord[]).filter(k=>k.published_at).slice(0,24)) {
-          // The existing publication resolver signs private media temporarily; no media bucket becomes public.
-          try {
-            const response=await fetch(endpoint+"/functions/v1/keep-publish",{method:"POST",headers:{"apikey":publicKey,"Content-Type":"application/json"},body:JSON.stringify({action:"resolve",token:keep.recipient_token})});
-            if(!response.ok)continue;
-            const result=(await response.json()) as Resolved;
-            const first=result.project?.memories?.find(m=>m.kind==="image"&&m.url)?.url;
-            if(first&&!cancelled)setThumbs(prev=>({...prev,[keep.id]:first}));
-          }catch { /* card illustration remains as the fallback */ }
-        }
+        void loadKeepLibraryThumbnails(records as KeepRecord[], (id, url) => {
+          setThumbs(prev => id in prev ? prev : {...prev, [id]:url});
+        }, () => cancelled);
       } catch(e) {if(!cancelled){setError(e instanceof Error?e.message:"Could not load your Keeps");setLoading(false);}}
     }
     void load();return()=>{cancelled=true;};
@@ -117,6 +110,11 @@ function MyKeeps() {
             toast.success("Link copied");
           } catch { toast.error("Copy unavailable. Open the Keep to copy its address."); }
         })()}
+        onCoverChange={(keep,choice)=>{
+          setKeeps(items=>items.map(item=>item.id===keep.id?{...item,cover_photo_id:choice.id}:item));
+          setThumbs(items=>({...items,[keep.id]:choice.url}));
+          toast.success("Cover photo updated.");
+        }}
         onDelete={keep=>{ const selected = keeps.find(item=>item.id===keep.id); if (selected) void remove(selected); }}
       />}
     </div>
