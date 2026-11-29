@@ -41,6 +41,17 @@ describe("creative collaboration",()=>{
     const [,people]=vi.mocked(fetchCollaborativeDraft).mock.calls[0]!;
     expect(people.map(p=>[p.id,p.story.relationship,p.story.written])).toEqual([["alex","grandson","Grandma baked with me."],["mom","daughter","Mom taught me to be patient."]]);
   });
+  it("uses the trailing icon slot for all primary actions on the remote collaboration screen",()=>{
+    const project={...newProject(),voiceMode:"together" as const,voiceRecordingLocation:"remote" as const,recipientName:"Dad",contributors:[{id:"alex",name:"Alex",relationship:"son"},{id:"hannah",name:"Hannah",relationship:"daughter-in-law"}]};
+    render(<KeepCreativeCollaboration project={project} onChange={()=>{}} onComplete={()=>{}}/>);
+    for(const name of ["Start","Share memories here","Bring our stories together"]){
+      const action=screen.getByRole("button",{name});
+      const icon=action.querySelector(":scope > .keep-message-actions__arrow");
+      expect(icon).toHaveAttribute("aria-hidden","true");
+      expect(icon?.querySelector("svg")).toBeInTheDocument();
+    }
+    expect(screen.getByRole("button",{name:"Bring our stories together"})).toBeDisabled();
+  });
   it("recommends a meaningful written contribution without requiring a minimum word count",async()=>{
     const save=vi.fn().mockResolvedValue(undefined);
     const done=vi.fn();
