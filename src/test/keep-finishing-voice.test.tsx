@@ -12,6 +12,10 @@ it("offers all six sounds with separate sample and selection actions and a premi
     onCaption={vi.fn()} onMusic={vi.fn()} onSample={vi.fn()} onStyle={vi.fn()}
     onVoice={onVoice} onVoiceSample={onVoiceSample} onCreate={onCreate} />);
   const section = within(screen.getByRole("region",{name:"Your voice"}));
+  expect(within(section.getByRole("group",{name:"Natural voice"})).getAllByRole("button")).toHaveLength(6);
+  expect(within(section.getByRole("group",{name:"Creative voice"})).getAllByRole("button")).toHaveLength(6);
+  expect(section.queryByRole("button",{name:/^Clear/})).toBeNull();
+  expect(section.queryByRole("button",{name:/^Studio/})).toBeNull();
   for (const preset of KEEP_VOICE_CHOICES) {
     fireEvent.click(section.getByRole("button",{name:new RegExp("^"+preset.title)}));
     expect(onVoice).toHaveBeenLastCalledWith(preset.key);

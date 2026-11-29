@@ -1,4 +1,5 @@
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
+import { recipientVoiceMix } from "@/lib/keep-voice-profiles";
 import type { PublishedProject } from "@/lib/keep-publish";
 
 /** Recipients and contributors see the same authored Keep. Only the recipient
@@ -11,5 +12,5 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
     subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} audioDuration={project.voiceDuration}
     messageParagraphs={project.messageParagraphs} style={project.visualStyle} captions={project.captionStyle} lines={project.captionCues.map(c=>c.text)} captionCues={project.captionCues}
     musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume}
-    captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={project.audioMix} persistVisit={false} {...(onFirstExperience?{onFirstExperience}:{})} />;
+    captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={recipientVoiceMix(project.audioMix)} persistVisit={false} {...(onFirstExperience?{onFirstExperience}:{})} />;
 }

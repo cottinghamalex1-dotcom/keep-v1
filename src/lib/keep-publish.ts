@@ -3,6 +3,7 @@ import { getBlob, putBlob } from './keep-media-store';
 import { keepOptimizedPhotoId, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from './keep-photo-optimization';
 import type { KeepProject, MediaItem } from './keep-project';
 import { renderKeepVoice } from './keep-voice-render';
+import { publicationVoiceMix } from './keep-voice-profiles';
 import { normalizeCaptionSize, CAPTION_SIZE_DEFAULT } from '../../supabase/functions/keep-render/composition';
 
 const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
@@ -31,7 +32,7 @@ export function publicationSettings(p: KeepProject) {
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,
     // Omit the unchanged default to preserve fingerprints of previously rendered Keeps.
     ...(normalizeCaptionSize(p.captionSize) !== CAPTION_SIZE_DEFAULT ? {captionSize: normalizeCaptionSize(p.captionSize)} : {}),
-    audioMix: p.audioMix, captionStyle: p.captionStyle, captionPosition: p.captionPosition, captionLines: p.captionLines,
+    audioMix: publicationVoiceMix(p.audioMix), captionStyle: p.captionStyle, captionPosition: p.captionPosition, captionLines: p.captionLines,
     captionCues: p.captionCues, visualStyle: p.visualStyle, cardEngraving: p.cardEngraving, ...(p.cardEngravingLayout ? { cardEngravingLayout: p.cardEngravingLayout } : {}), voiceDuration: p.finalVoiceRecording?.durationSec ?? 0 };
 }
 // Hash only saved source identities and the authored film settings, not temporary

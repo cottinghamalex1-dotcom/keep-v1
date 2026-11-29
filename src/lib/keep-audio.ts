@@ -177,7 +177,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   const ctx: AudioContext = new AudioCtx();
   const source = ctx.createMediaElementSource(audio);
   const unlockVoiceRate = lockOriginalAudioRate(audio);
-  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural");
+  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural", initialOptions.voiceTreatmentVersion ?? 2);
   const highpass = treatment.input;
 
   const voiceGain = ctx.createGain();

@@ -23,7 +23,7 @@ export const manifestSchema = z.object({
   })).min(1).max(300),
   voicePath:text(300), renderVoicePath:text(300).optional(), voiceDuration:number(0.01,7200), musicMood:text(100), voiceMusicBalance:text(40),
   voiceVolume:number(0,100).default(60), musicVolume:number(0,100).default(60),
-  audioMix:z.object({voiceMuted:z.boolean(),musicMuted:z.boolean(),fadeIn:number(0,30),fadeOut:number(0,30),ducking:z.boolean(),voiceTone:z.enum(['natural','warm','clear','studio','soft','vintage']).optional()}).optional(),
+  audioMix:z.object({voiceMuted:z.boolean(),musicMuted:z.boolean(),fadeIn:number(0,30),fadeOut:number(0,30),ducking:z.boolean(),voiceTone:z.enum(['natural','warm','clear','studio','soft','vintage','radio','dreamscape']).optional(),voiceTreatmentVersion:z.union([z.literal(1),z.literal(2)]).optional()}).optional(),
   captionStyle:text(40), visualStyle:text(40), captionPosition:z.enum(['top','middle','bottom']).optional(), captionLines:number(1,3).optional(), captionSize:number(50,150).int().optional(),
   captionCues:z.array(z.object({text:text(2000),start:number(0,7200),end:number(0,7200)}).refine(c=>c.end>=c.start)).max(10000),
 });
