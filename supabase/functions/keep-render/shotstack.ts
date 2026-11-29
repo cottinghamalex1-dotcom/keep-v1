@@ -2,9 +2,10 @@ import {
   FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS,
   captionDisplayIntervals, captionLayout, cameraGeometry, coverCrop,
   keepOpeningLeadSeconds, sceneBoundary, transitionSeconds, visualFilters,
-  musicGainPoints, musicBalanceLevel, musicUnderLevel, filmCardLayout, musicLoopPlan, KEEP_VOICE_ATTACK_SECONDS,
+  musicGainPoints, musicBalanceLevel, musicUnderLevel, filmCardLayout, KEEP_VOICE_ATTACK_SECONDS,
   type FilmMoment, type FilmCaptionCue, type CaptionPosition,
 } from "./composition.ts";
+import { soundtrackSegments } from "./soundtrack.ts";
 import type { MediaDimensions } from "./media-metadata.ts";
 
 export type RenderProject = {
@@ -224,31 +225,15 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
       for(let i=1;i<points.length;i++){const a=points[i-1]!,b=points[i]!;if(at<=b[0]!)return a[1]!+(b[1]!-a[1]!)*clamp((at-a[0]!)/Math.max(0.001,b[0]!-a[0]!),0,1);}
       return 0;
     };
-    // Use the same soundtrack body, skipping its composed ending and
-    // re-entering at the same established phrase as Watch.
-    const loop=musicLoopPlan(duration,filmEnd);
-    const clips:Clip[][]=[[],[]];
-    let index=0,start=0,trim=0;
-    while(start<filmEnd-0.01){
-      const available=loop?loop.crossfadeEnd-trim:duration-trim;
-      const length=Math.min(available,filmEnd-start);
-      const isLast=start+length>=filmEnd-0.01;
-      const overlap=loop?loop.crossfadeSeconds:0;
-      const cuts=[...points.map(p=>p[0]!),start,start+length];
-      for(let i=0;i<=8;i++){
-        if(index>0)cuts.push(start+overlap*i/8);
-        if(!isLast&&overlap)cuts.push(start+length-overlap+overlap*i/8);
-      }
-      const unique=[...new Set(cuts.filter(v=>v>=start&&v<=start+length))].sort((a,b)=>a-b);
-      const gain=(at:number)=>clamp(value(at)*
-        (index>0&&overlap?Math.sin(clamp((at-start)/overlap,0,1)*Math.PI/2):1)*
-        (!isLast&&overlap?Math.sin(clamp((start+length-at)/overlap,0,1)*Math.PI/2):1),0,1);
-      clips[index%2]!.push({asset:{type:"audio",src:file,trim,volume:unique.slice(1).map((to,i)=>tween(gain(unique[i]!),gain(to),unique[i]!-start,to-unique[i]!)).filter(t=>t.length>0)},
-        start:round(start),length:round(length)});
-      if(isLast)break;
-      start+=length-overlap;trim=loop?.loopFrom??0;index++;
-    }
-    tracks.push(...clips.map(clips=>({clips})));
+    // Same source at native speed. Fill the whole film without overlapping
+    // unrelated musical phrases; repeat only from the natural end of the file.
+    const clips:Clip[]=soundtrackSegments(duration,filmEnd).map(({start,length,trim})=>{
+      const end=start+length;
+      const unique=[...new Set([start,end,...points.map(p=>p[0]!).filter(v=>v>start&&v<end)])].sort((a,b)=>a-b);
+      return {asset:{type:"audio",src:file,trim,volume:unique.slice(1).map((to,i)=>tween(value(unique[i]!),value(to),unique[i]!-start,to-unique[i]!)).filter(t=>t.length>0)},
+        start:round(start),length:round(end)-round(start)};
+    });
+    tracks.push({clips});
   }
   return {timeline:{background:FILM_BACKGROUND,fonts,tracks:tracks.filter(t=>t.clips.length)},output:{
     format:"mp4",size:{width:1080,height:1920},fps:30,quality:"high",destinations:[{provider:"shotstack",exclude:true}],

@@ -351,27 +351,3 @@ export function filmCardLayout(mode:"opening"|"closing",name:string,message:stri
     height:e.height*factor,width:e.width*factor,...(e.size?{size:e.size*factor}:{}),...(e.letterSpacing?{letterSpacing:e.letterSpacing*factor}:{})}));
 }
 
-export const MUSIC_CROSSFADE_SECONDS = 7;
-export const MUSIC_OUTRO_SKIP_SECONDS = 9;
-export const MUSIC_REENTRY_SECONDS = 8;
-
-export type MusicLoopPlan = {
-  crossfadeStart: number;
-  crossfadeSeconds: number;
-  loopFrom: number;
-  crossfadeEnd: number;
-};
-
-export function musicLoopPlan(trackSeconds: number, keepSeconds: number): MusicLoopPlan | null {
-  if (!Number.isFinite(trackSeconds) || trackSeconds < 40 || !Number.isFinite(keepSeconds)) return null;
-  const crossfadeEnd = trackSeconds - MUSIC_OUTRO_SKIP_SECONDS;
-  if (keepSeconds <= crossfadeEnd) return null;
-  const crossfadeStart = crossfadeEnd - MUSIC_CROSSFADE_SECONDS;
-  return {
-    crossfadeStart,
-    crossfadeSeconds: MUSIC_CROSSFADE_SECONDS,
-    loopFrom: MUSIC_REENTRY_SECONDS,
-    crossfadeEnd,
-  };
-}
-

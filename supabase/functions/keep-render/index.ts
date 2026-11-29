@@ -1,7 +1,8 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildShotstackEdit, filmDuration, type ShotstackSources, type RenderProject } from "./shotstack.ts";
 import { inspectStill, probeDimensions, type MediaDimensions } from "./media-metadata.ts";
-import { renderRevisionHash } from "./revision.ts";
+import { renderRevisionHash, PREVIOUS_RENDER_COMPOSITION_VERSION, OLDER_RENDER_COMPOSITION_VERSION } from "./revision.ts";
+import { soundtrackPath, soundtrackDuration, soundtrackDurationMatches } from "./soundtrack.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(endpoint, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -16,11 +17,6 @@ const reply = (value: unknown, status = 200) => new Response(JSON.stringify(valu
 const fail = (error: string, status = 400) => reply({ error }, status);
 const uuid = (s: unknown): s is string => typeof s === "string" && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s);
 const t = (v: number) => Math.round(v * 1000) / 1000;
-const MUSIC: Record<string, string> = {
-  Intentional: "intentional", "Warm + Nostalgic": "warm-nostalgic", Joyful: "joyful",
-  Cinematic: "cinematic", Romantic: "romantic", Hopeful: "hopeful",
-  Playful: "playful", Reflective: "reflective", Acoustic: "acoustic", Piano: "piano",
-};
 const providerBase = () => "https://api.shotstack.io/edit/" +
   (Deno.env.get("SHOTSTACK_ENV") === "production" ? "v1" : "stage");
 const providerCall = async (path: string, init: RequestInit = {}) => {
@@ -90,9 +86,25 @@ Deno.serve(async (req: Request) => {
   const prefix = owner + "/publications/" + keepId + "/";
   if (paths.length < 2 || paths.some(p => !p.startsWith(prefix) || !/^[-a-zA-Z0-9/]+$/.test(p)))
     return fail("The Keep sources could not be validated.", 403);
-  const revision = await renderRevisionHash(project);
-  const { data: found } = await admin.from("keep_render_jobs").select("*")
-    .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", revision).maybeSingle();
+  let revision = await renderRevisionHash(project);
+  const findJob = (hash: string) => admin.from("keep_render_jobs").select("*")
+    .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", hash).maybeSingle();
+  let {data: found} = await findJob(revision);
+  // Do not strand a paid render submitted just before an audio engine upgrade.
+  // Only the exact same authorized published snapshot may finish an older job.
+  // Completed old versions remain available via keep-publish, and a new start
+  // after completion uses the current locked soundtrack revision.
+  if (!found && ["status","start","recover"].includes(String(request.action))) {
+    for (const version of [PREVIOUS_RENDER_COMPOSITION_VERSION, OLDER_RENDER_COMPOSITION_VERSION]) {
+      const oldRevision = await renderRevisionHash(project, version);
+      const {data: old} = await findJob(oldRevision);
+      if (old && (["queued","rendering"].includes(old.status) || (request.action === "recover" && old.status === "failed" && old.provider_render_id))) {
+        found = old;
+        revision = oldRevision;
+        break;
+      }
+    }
+  }
   const job = found as Job | null;
   if (request.action === "status") {
     if (!job) return reply({ status: "not_started" });
@@ -185,13 +197,15 @@ Deno.serve(async (req: Request) => {
   }
   if (project.audioMix && typeof project.audioMix !== "object")
     return fail("The selected audio settings are invalid.");
-  const mood = String(project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood);
-  if (!MUSIC[mood] && !(project.audioMix as Record<string, unknown> | undefined)?.musicMuted)
+  const mood = String(project.musicMood);
+  const musicPath = soundtrackPath(mood);
+  if (!musicPath && !(project.audioMix as Record<string, unknown> | undefined)?.musicMuted)
     return fail("The selected soundtrack is unavailable.");
-  const musicDurationSec = Number(request.musicDurationSec);
-  if (MUSIC[mood] && !((project.audioMix as Record<string, unknown> | undefined)?.musicMuted) &&
-      (!Number.isFinite(musicDurationSec) || musicDurationSec < 30 || musicDurationSec > 900))
-    return fail("The selected music file duration must be checked before rendering.");
+  const measuredDuration = Number(request.musicDurationSec);
+  if (musicPath && !((project.audioMix as Record<string, unknown> | undefined)?.musicMuted) &&
+      !soundtrackDurationMatches(mood, measuredDuration))
+    return fail("The original soundtrack could not be verified. Reload and retry before rendering.");
+  const musicDurationSec = soundtrackDuration(mood);
   const renderProject=project as unknown as RenderProject;
   if(!Array.isArray(renderProject.memories) || !renderProject.memories.length ||
      !Number.isFinite(renderProject.voiceDuration) || renderProject.voiceDuration<=0 || renderProject.voiceDuration>7200)
@@ -263,8 +277,7 @@ Deno.serve(async (req: Request) => {
       voiceUrl: map.get(String(project.renderVoicePath ?? project.voicePath))!,
       memoryUrls: Object.fromEntries(renderProject.memories.map(m=>[m.storagePath,map.get(m.storagePath)!])),
       mediaDimensions:dimensions,
-      musicUrl: MUSIC[mood] ? "https://keep-v1.vercel.app/audio/" + MUSIC[mood] + ".mp3" : undefined,
-      musicDurationSec,
+      ...(musicPath && musicDurationSec ? {musicUrl: "https://keep-v1.vercel.app" + musicPath, musicDurationSec} : {}),
     };
     const edit = buildShotstackEdit(renderProject, sources);
     const result = await providerCall("/render", { method: "POST", body: JSON.stringify(edit) });

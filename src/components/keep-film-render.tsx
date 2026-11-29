@@ -1,15 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, Download, Loader2, RotateCcw } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
+import { soundtrackPath, soundtrackDurationMatches } from "../../supabase/functions/keep-render/soundtrack";
 
 const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-render";
 const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
-const soundtrack: Record<string, string> = {
-  Intentional: "intentional", "Warm + Nostalgic": "warm-nostalgic",
-  Joyful: "joyful", Cinematic: "cinematic", Romantic: "romantic",
-  Hopeful: "hopeful", Playful: "playful", Reflective: "reflective",
-  Acoustic: "acoustic", Piano: "piano", "Worth Keeping": "intentional",
-};
 class FilmRequestError extends Error {}
 export type RenderResult = {
   id?: string;
@@ -21,8 +16,8 @@ export type RenderResult = {
 };
 
 async function soundtrackLength(mood: string): Promise<number> {
-  const filename = soundtrack[mood];
-  if (!filename) throw new Error("The selected soundtrack is unavailable. Return to the editor to choose another.");
+  const path = soundtrackPath(mood);
+  if (!path) throw new Error("The selected soundtrack is unavailable. Return to the editor to choose another.");
   return new Promise((resolve, reject) => {
     const audio = document.createElement("audio");
     let settled = false;
@@ -32,14 +27,14 @@ async function soundtrackLength(mood: string): Promise<number> {
       window.clearTimeout(timeout);
       audio.removeAttribute("src");
       audio.load();
-      if (duration && Number.isFinite(duration) && duration >= 30 && duration <= 900) resolve(duration);
+      if (duration && soundtrackDurationMatches(mood, duration)) resolve(duration);
       else reject(new Error("Couldn't verify the music duration. Please retry before rendering."));
     };
     audio.preload = "metadata";
     audio.onloadedmetadata = () => finish(audio.duration);
     audio.onerror = () => finish();
     const timeout = window.setTimeout(() => finish(), 12000);
-    audio.src = "/audio/" + filename + ".mp3";
+    audio.src = path;
     audio.load();
   });
 }

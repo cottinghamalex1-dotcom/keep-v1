@@ -1152,7 +1152,12 @@ function KeepApp() {
   const resyncCaptionsFromVoice = async (troubleshooting = false) => {
     // The editor presents a reliable inline confirmation on iPhone.
     setEditorPlaying(false);
+    cancelEditorIntro();
+    clearEditorOutro();
     editorAudioRef.current?.pause();
+    stopMusicSample();
+    setMusicSampling("");
+    await editorMixRef.current?.pause().catch(() => undefined);
     const synced = await retryCaptionSync(troubleshooting);
     if (synced) {
       seekEditor(0);
@@ -1160,6 +1165,15 @@ function KeepApp() {
       toast.success("Captions re-synced to your saved voice. Preview them before publishing.");
     }
   };
+  useEffect(() => {
+    if (screen === "editor" && captionSyncing) {
+      setEditorPlaying(false);
+      cancelEditorIntro();
+      clearEditorOutro();
+      editorAudioRef.current?.pause();
+      void editorMixRef.current?.pause();
+    }
+  }, [screen, captionSyncing]);
   useEffect(() => {
     if (screen !== "editor" && screen !== "recorded") return;
     if (!rec?.audioUrl || rec.demo || project.captionCues.length || captionSyncing || captionSyncError) return;
@@ -1564,6 +1578,14 @@ function KeepApp() {
     setReadArrangeIndex(to);
   };
   const openCreatorPreview = (mode: KeepExperienceMode) => {
+    setEditorPlaying(false);
+    cancelEditorIntro();
+    clearEditorOutro();
+    editorAudioRef.current?.pause();
+    void editorMixRef.current?.pause();
+    stopMusicSample();
+    setMusicSampling("");
+    seekEditor(0);
     setPreviewChooserOpen(false);
     setReadArrangeOpen(false);
     setCreatorPreviewMode(mode);
@@ -1596,7 +1618,7 @@ function KeepApp() {
     musicSampleTimer.current = null;
     const audio = new Audio(rec.audioUrl);
     audio.preload = "auto";
-    const mixer = createKeepVoiceMix(audio, project.musicMood, "Soft", Math.max(rec.durationSec, 10), 0, { voiceTone: tone, voiceMuted: false, musicMuted: true });
+    const mixer = createKeepVoiceMix(audio, project.musicMood, "Soft", Math.max(rec.durationSec, 10), 0, { voiceTone: tone, voiceMuted: false, musicMuted: true }, true);
     if (!mixer) {
       toast.error("Voice samples are not supported in this browser.");
       return;
@@ -1633,6 +1655,15 @@ function KeepApp() {
   }, []);
 
   const toggleMusicSample = async (trackName: string) => {
+    // Audition the music alone, never over the still-playing editor mix.
+    if (screen === "editor") {
+      setEditorPlaying(false);
+      cancelEditorIntro();
+      clearEditorOutro();
+      editorAudioRef.current?.pause();
+      void editorMixRef.current?.pause();
+    }
+    stopVoiceSample();
     if (musicSampleTimer.current) window.clearTimeout(musicSampleTimer.current);
     musicSampleTimer.current = null;
     if (musicSampling === trackName) {
@@ -1677,10 +1708,15 @@ function KeepApp() {
   const editorCue = captionAtTime(project.captionCues, editorTime);
   const editorCaption = editorCue?.text ?? (rec?.demo ? captionLines[Math.min(captionLines.length - 1, Math.floor(editorTime / Math.max(1, editorDuration / Math.max(1, captionLines.length))))] ?? "" : "");
   const seekEditor = (time: number) => {
+    cancelEditorIntro();
     clearEditorOutro();
+    editorAudioRef.current?.pause();
+    void editorMixRef.current?.pause().catch(() => undefined);
     const next = Math.max(0, Math.min(editorDuration, time));
-    // Seeking should not restart the soundtrack; that causes audible jumps and drift.
+    // Both original tracks share the same film clock. Rewinding captions or
+    // replaying begins at the music intro; scrubbing aligns to the same song time.
     if (editorAudioRef.current) editorAudioRef.current.currentTime = next;
+    editorMixRef.current?.seekNarration(next);
     if(next<0.05){
       editorNarrationStartedRef.current=false;
       editorIntroRemainingRef.current=KEEP_MUSIC_LEAD_SECONDS*1000;
@@ -1713,6 +1749,12 @@ function KeepApp() {
       controller = createKeepVoiceMix(audio, project.musicMood, project.voiceMusicBalance as MusicBalance, rec.durationSec, KEEP_MUSIC_LEAD_SECONDS, mix);
       editorMixRef.current = controller;
       controller?.setLevels(project.voiceVolume ?? 60, project.musicVolume ?? 60);
+      // A new audio element is a new transport, not the previous session clock.
+      editorNarrationStartedRef.current = false;
+      editorIntroRemainingRef.current = KEEP_MUSIC_LEAD_SECONDS * 1000;
+      setEditorTime(0);
+      setFrame(0);
+      setEditorPlaying(false);
       if (controller) void controller.pause();
     } catch {
       toast.error("Music mixing is unavailable on this device. Voice playback will still work.");
@@ -1724,8 +1766,13 @@ function KeepApp() {
       if (editorMixRef.current === controller) editorMixRef.current = null;
       void controller?.stop();
     };
-  }, [screen, rec?.audioUrl, rec?.demo, rec?.durationSec]);
+  }, [screen, rec?.audioUrl, rec?.demo]);
 
+  // Caption alignment can refine the measured narration duration. Never
+  // rebuild MediaElementSource/AudioContext on the existing voice element.
+  useEffect(() => {
+    if (screen === "editor" && rec?.durationSec) editorMixRef.current?.setNarrationDuration(rec.durationSec);
+  }, [screen, rec?.durationSec]);
   useEffect(() => {
     if (screen !== "editor" || !editorMixRef.current) return;
     editorMixRef.current.restartMusic(project.musicMood, project.voiceMusicBalance as MusicBalance, mix);
@@ -1775,7 +1822,8 @@ function KeepApp() {
     if(screen!=="editor")return;
     const audio=editorAudioRef.current;
     if(!audio||!rec?.audioUrl||rec.demo)return;
-    if(!editorPlaying){
+    if(!editorPlaying || captionSyncing){
+      if(captionSyncing && editorPlaying)setEditorPlaying(false);
       cancelEditorIntro();
       clearEditorOutro();
       audio.pause();
@@ -1816,7 +1864,7 @@ function KeepApp() {
       cancelEditorIntro();
       audio.pause();
     };
-  },[screen,editorPlaying,rec?.audioUrl,rec?.demo]);
+  },[screen,editorPlaying,rec?.audioUrl,rec?.demo,captionSyncing]);
   useEffect(()=>{
     if(screen!=="editor")return;
     const onHide=()=>{if(document.hidden)setEditorPlaying(false);};
@@ -2593,7 +2641,7 @@ function KeepApp() {
       </div>
 
       {(publishing || publishError) && <div className={`mx-4 mt-2 rounded-xl border px-4 py-3 text-xs leading-5 ${publishError ? "border-[#BE7363] bg-[#3B2826] text-[#FFE5DF]" : "border-[#927B61] bg-[#302922] text-[#F7EBDD]"}`} role={publishError ? "alert" : "status"}>{publishError || publishStatus || "Saving changes to your Keep…"}</div>}
-      {rec?.audioUrl && !rec.demo && <audio ref={editorAudioRef} src={rec.audioUrl} preload="auto" onWaiting={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onStalled={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
+      {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onWaiting={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onStalled={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
         if (editorDuration > (rec?.durationSec ?? 0) + 0.1) return;
         setEditorTime(editorDuration);
         clearEditorOutro();

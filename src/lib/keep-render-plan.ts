@@ -1,4 +1,5 @@
-import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, MUSIC_FILES, musicEnvelope } from "./keep-audio";
+import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
+import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope } from "./keep-audio";
 import { normalizeCaptionSize } from "../../supabase/functions/keep-render/composition";
 import { motionFor, sceneBoundary, sceneDuration } from "./keep-film-timing";
 import type { AudioMix, CaptionCue, MediaItem } from "./keep-project";
@@ -127,8 +128,7 @@ export function buildKeepRenderPlan(input: RenderInput): KeepRenderPlan {
       endSec: t(lead + end),
     }] : [];
   });
-  const mood = input.musicMood === "Worth Keeping" ? "Intentional" : input.musicMood;
-  const file = MUSIC_FILES[mood];
+  const file = soundtrackPath(input.musicMood);
   if (!file && !input.audioMix?.musicMuted)
     throw new Error("The selected soundtrack must be available before rendering.");
 

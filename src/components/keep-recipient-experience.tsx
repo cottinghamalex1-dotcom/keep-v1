@@ -8,6 +8,7 @@ import { KeepReadingMusic } from "@/components/keep-reading-music";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
 import { makeReadingFrames, readingFrameAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
+import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
 import { enterKeepFullscreen, leaveKeepFullscreen, startKeepVideoFullscreen, leaveKeepVideoFullscreen } from "@/lib/keep-fullscreen";
@@ -132,6 +133,13 @@ export function KeepRecipientExperience({
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
+  const renderedVisible = stage === "reveal" || (stage === "experience" && experience === "watch");
+  useEffect(() => {
+    const video = renderedFilm.current;
+    if (!video || !renderedVisible) return;
+    const unlock = lockOriginalAudioRate(video);
+    return () => { unlock(); video.pause(); };
+  }, [renderedVideoUrl, renderedVisible]);
   const openingMoment = media?.[0];
   useEffect(() => {
     if (stage !== "reveal" || renderedVideoUrl || !openingMoment?.url) return;
@@ -195,7 +203,10 @@ export function KeepRecipientExperience({
       listenHasStarted.current = false;
       listenIntroRemaining.current = KEEP_MUSIC_LEAD_SECONDS * 1000;
     };
-  }, [stage, experience, audioUrl, audioDuration]);
+  }, [stage, experience, audioUrl]);
+  useEffect(() => {
+    listenMix.current?.setNarrationDuration(listenDuration || audioDuration);
+  }, [stage, experience, listenDuration, audioDuration]);
   useEffect(()=>{
     listenMix.current?.setLevels(voiceVolume,musicVolume);
   },[stage,experience,voiceVolume,musicVolume]);
@@ -302,12 +313,12 @@ export function KeepRecipientExperience({
       }
       const wasFinished=Number.isFinite(element.duration)&&element.currentTime>=element.duration-.1;
       if(wasFinished){
+        void listenMix.current?.pause().catch(()=>undefined);
         element.currentTime=0;
         setListenProgress(0);
         listenHasStarted.current=false;
         listenIntroRemaining.current=KEEP_MUSIC_LEAD_SECONDS*1000;
-        listenMix.current?.restartMusic(musicMood,
-          (["Soft","Balanced","Full"].includes(voiceMusicBalance)?voiceMusicBalance:"Balanced") as MusicBalance,audioMix);
+        listenMix.current?.seekNarration(0);
       }
       const attempt=++listenAttempt.current;
       setListening(true);
@@ -414,6 +425,18 @@ export function KeepRecipientExperience({
       audioRef={audio} listening={listening} progress={listenProgress}
       knownDuration={listenDuration} onToggle={toggleListen}
       onProgress={setListenProgress} onDuration={setListenDuration}
+      onSeek={(seconds, pct) => {
+        // Scrubbing is an explicit pause and seek of both original tracks.
+        cancelPendingListen();
+        audio.current?.pause();
+        void listenMix.current?.pause();
+        setListening(false);
+        if (audio.current) audio.current.currentTime = seconds;
+        listenHasStarted.current = seconds >= 0.05;
+        listenIntroRemaining.current = seconds < 0.05 ? KEEP_MUSIC_LEAD_SECONDS * 1000 : 0;
+        listenMix.current?.seekNarration(seconds);
+        setListenProgress(pct);
+      }}
       onListening={setListening} onBack={backToChoose}
       onBuffering={()=>{if(listening)void listenMix.current?.pause();}}
       onBufferEnded={()=>{reportExperience();if(listening)void listenMix.current?.play().catch(()=>setListening(false));}}
@@ -499,11 +522,12 @@ type ListenReadProps = {
   listening: boolean; progress: number;
   onToggle: () => void; onProgress: (value: number) => void; onDuration: (value: number) => void;
   onListening: (value: boolean) => void; onBack: () => void;
+  onSeek: (seconds: number, percent: number) => void;
   onBuffering: () => void; onBufferEnded: () => void;
 };
 
 function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl, audioDuration, knownDuration, audioRef,
-  listening, progress, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded }: ListenReadProps) {
+  listening, progress, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const frames = useMemo(() => makeReadingFrames(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
   const elapsed = Math.min(seconds, progress * seconds / 100);
@@ -524,7 +548,7 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         <h1 className="mt-3 truncate font-display text-[clamp(39px,9vw,56px)] leading-none tracking-[-.055em]">{name}</h1>
         <p className="mt-2 text-xs text-[#8B7D70]">{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
       </div>
-      {audioUrl && <audio ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
+      {audioUrl && <audio key={audioUrl} ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
         onWaiting={onBuffering}
@@ -552,7 +576,7 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-[.16em] text-[#847260]">{listening ? "NOW PLAYING" : finished ? "EXPERIENCE IT AGAIN" : "LISTEN TO THE MESSAGE"}</p>
         <div className="mx-auto mt-5 flex max-w-[400px] items-center gap-3 text-[10px] tabular-nums text-[#877869]">
           <span>{stamp(elapsed)}</span>
-          <input type="range" min="0" max="100" step=".2" value={progress} aria-label="Narration position" onChange={e=>{const pct=Number(e.target.value);onProgress(pct);if(audioRef.current&&Number.isFinite(audioRef.current.duration)&&audioRef.current.duration>0)audioRef.current.currentTime=pct/100*audioRef.current.duration;}}
+          <input type="range" min="0" max="100" step=".2" value={progress} aria-label="Narration position" onChange={e=>{const pct=Number(e.target.value);onSeek(pct/100*seconds,pct);}}
             className="h-1 flex-1 cursor-pointer accent-[#79634E]" />
           <span>{stamp(seconds)}</span>
         </div>

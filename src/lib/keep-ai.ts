@@ -189,21 +189,21 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
 }
 
 async function voiceChunks(blob: Blob): Promise<DecodedVoice | null> {
-  const AudioContextClass = typeof AudioContext !== "undefined" ? AudioContext
-    : (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioContextClass) return null;
-  let context: AudioContext | undefined;
+  const OfflineContext = typeof OfflineAudioContext !== "undefined" ? OfflineAudioContext
+    : (globalThis as typeof globalThis & { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!OfflineContext) return null;
   try {
-    context = new AudioContextClass();
+    // Caption analysis never opens or resumes an output audio device. Creating
+    // and closing a live AudioContext during repeated repairs can renegotiate
+    // hardware sample rates on iOS, interfering with the active music mix.
+    const context = new OfflineContext(1, 1, CAPTION_RATE);
     const buffer = await context.decodeAudioData(await blob.arrayBuffer());
     if (!Number.isFinite(buffer.duration) || buffer.duration <= 0 || !buffer.numberOfChannels) return null;
     return splitVoiceBuffer(buffer);
   } catch {
-    // Some browser codecs can't be decoded locally. Try the original file,
-    // but never accept collapsed timestamps or invent timing for it.
+    // A codec the offline decoder cannot read still uses the original file
+    // with provider timings; never open a second live music/voice context.
     return null;
-  } finally {
-    if (context) await context.close().catch(() => undefined);
   }
 }
 
