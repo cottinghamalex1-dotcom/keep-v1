@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Pause, Play, RotateCcw } from "lucide-react";
 
-type Props = { src: string; durationSec?: number };
+type Props = {
+  src: string;
+  durationSec?: number;
+  /** Saved group takes use a darker treatment and name the contributor. */
+  savedBy?: string;
+};
 const validDuration = (value?: number) => Number.isFinite(value) && (value ?? 0) > 0 ? value! : 0;
 
 function timeLabel(seconds: number) {
@@ -9,8 +14,10 @@ function timeLabel(seconds: number) {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** A compact, native-media-backed player for the guided interview. */
-export function KeepRecordedAnswerPlayer({ src, durationSec }: Props) {
+/** A compact, native-media-backed player for recorded answers and saved group takes. */
+export function KeepRecordedAnswerPlayer({ src, durationSec, savedBy }: Props) {
+  const title = savedBy ? `${savedBy}’s saved recording` : "Your recorded answer";
+  const recordingLabel = savedBy ? "saved recording" : "recorded answer";
   const audioRef = useRef<HTMLAudioElement>(null);
   const [measuredDuration, setMeasuredDuration] = useState(0);
   const [position, setPosition] = useState(0);
@@ -68,7 +75,7 @@ export function KeepRecordedAnswerPlayer({ src, durationSec }: Props) {
     } catch { /* Some mobile recordings are not seekable until metadata loads. */ }
   };
 
-  return <section className="keep-answer-player" aria-label="Your recorded answer">
+  return <section className={`keep-answer-player${savedBy ? " keep-answer-player--saved" : ""}`} aria-label={title}>
     <audio ref={audioRef} src={src} preload="metadata" hidden
       onLoadedMetadata={syncPlayback} onDurationChange={syncPlayback}
       onTimeUpdate={syncPlayback} onSeeked={syncPlayback}
@@ -77,7 +84,7 @@ export function KeepRecordedAnswerPlayer({ src, durationSec }: Props) {
       onEnded={() => { syncPlayback(); setPlaying(false); setFinished(true); }}
       onError={() => { setPlaying(false); setError(true); }} />
     <button type="button" className="keep-answer-player__play"
-      aria-label={playing ? "Pause recorded answer" : finished ? "Replay recorded answer" : "Play recorded answer"}
+      aria-label={`${playing ? "Pause" : finished ? "Replay" : "Play"} ${recordingLabel}`}
       onClick={() => void toggle()}>
       {playing ? <Pause aria-hidden="true" fill="currentColor" strokeWidth={1.5} />
         : finished ? <RotateCcw aria-hidden="true" strokeWidth={1.8} />
@@ -85,11 +92,11 @@ export function KeepRecordedAnswerPlayer({ src, durationSec }: Props) {
     </button>
     <div className="keep-answer-player__content">
       <div className="keep-answer-player__heading">
-        <span className="keep-answer-player__title">Your recorded answer</span>
+        <span className="keep-answer-player__title">{title}</span>
         <span className="keep-answer-player__time" aria-hidden="true">{timeLabel(elapsed)} <span>/</span> {duration ? timeLabel(duration) : "—:—"}</span>
       </div>
       <input type="range" className="keep-answer-player__range"
-        aria-label="Recorded answer playback position"
+        aria-label={savedBy ? "Saved recording playback position" : "Recorded answer playback position"}
         aria-valuetext={`${timeLabel(elapsed)} of ${duration ? timeLabel(duration) : "unknown duration"}`}
         min={0} max={duration || 1} step={0.01} value={elapsed}
         disabled={!duration}

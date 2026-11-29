@@ -24,6 +24,17 @@ describe("Keep recorded answer player", () => {
     expect(container.querySelector("audio")).not.toHaveAttribute("controls");
   });
 
+  it("names a saved group take, shows its stored duration and keeps native controls hidden", async () => {
+    const { container } = render(<KeepRecordedAnswerPlayer src="blob:group-part" durationSec={23} savedBy="Hannah" />);
+    expect(screen.getByRole("region", { name: "Hannah’s saved recording" })).toHaveClass("keep-answer-player--saved");
+    expect(screen.getByRole("slider", { name: "Saved recording playback position" })).toHaveAttribute("aria-valuetext", "0:00 of 0:23");
+    expect(container.querySelector("audio")).not.toHaveAttribute("controls");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Play saved recording" })));
+    expect(screen.getByRole("button", { name: "Pause saved recording" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("slider"), { target: { value: "7" } });
+    expect(container.querySelector("audio")!.currentTime).toBe(7);
+  });
+
   it("plays, pauses, follows the real recording time and seeks", async () => {
     const { container, unmount } = render(<KeepRecordedAnswerPlayer src="blob:answer" durationSec={12} />);
     const audio = container.querySelector("audio")!;
