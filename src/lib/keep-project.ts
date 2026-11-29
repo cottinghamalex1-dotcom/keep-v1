@@ -29,7 +29,7 @@ export type MediaItem = {
 };
 
 /** Per-track audio settings. Optional on KeepProject so older saved drafts load unchanged. */
-export type VoiceTone = "natural" | "clear" | "warm";
+export type VoiceTone = "natural" | "clear" | "warm" | "studio" | "soft" | "vintage";
 export type AudioMix = { voiceMuted: boolean; musicMuted: boolean; fadeIn: number; fadeOut: number; ducking: boolean; voiceTone?: VoiceTone };
 export const defaultAudioMix: AudioMix = { voiceMuted: false, musicMuted: false, fadeIn: 2.5, fadeOut: 3, ducking: true, voiceTone: "natural" };
 

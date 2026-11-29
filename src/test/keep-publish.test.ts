@@ -5,7 +5,10 @@ import { newProject } from '@/lib/keep-project';
 import { publishKeep, publicationSettings, publicationFingerprint, viewingLink } from '@/lib/keep-publish';
 import { activeKeepSession } from '@/lib/keep-cloud';
 import { getBlob } from '@/lib/keep-media-store';
+import { renderKeepVoice } from '@/lib/keep-voice-render';
+import { KEEP_VOICE_CHOICES } from '@/lib/keep-voice-profiles';
 import { manifestSchema, ownedPaths } from '../../supabase/functions/keep-publish/schema';
+vi.mock('@/lib/keep-voice-render',()=>({renderKeepVoice:vi.fn()}));
 vi.mock('@/lib/keep-cloud',()=>({activeKeepSession:vi.fn()}));
 vi.mock('@/lib/keep-media-store',()=>({getBlob:vi.fn()}));
 const owner='00000000-0000-4000-8000-000000000001';
@@ -56,7 +59,7 @@ describe('Publishing a Keep',()=>{
    expect(publicationSettings(project()).captionSize).toBeUndefined();
  });
  it('preserves the chosen voice treatment through server validation and recipient serialization',()=>{
-   for(const voiceTone of ['natural','warm','clear'] as const){
+   for(const {key:voiceTone} of KEEP_VOICE_CHOICES){
      const edited={...project(),audioMix:{voiceMuted:false,musicMuted:false,fadeIn:2.5,fadeOut:3,ducking:true,voiceTone}};
      const payload={...publicationSettings(edited),voicePath:`${owner}/publications/${id}/version/voice`,
        memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]};
@@ -79,6 +82,24 @@ describe('Publishing a Keep',()=>{
    expect(manifestSchema.safeParse({...payload,cardEngravingLayout:{title:'',order:['title','to','to','date']}}).success).toBe(false);
    expect(manifestSchema.safeParse({...payload,cardEngraving:['','',''],cardEngravingLayout:{...layout,title:''}}).success).toBe(true);
    expect(manifestSchema.parse({...payload,cardEngravingLayout:undefined}).cardEngravingLayout).toBeUndefined();
+
+ });
+ it('uploads an independent treated narration for the selected effect while retaining the editable original',async()=>{
+   const edited={...project(),audioMix:{...project().audioMix!,voiceMuted:false,musicMuted:false,fadeIn:2.5,fadeOut:3,ducking:true,voiceTone:'vintage' as const}};
+   const treated=new Blob(['treated'],{type:'audio/wav'});
+   vi.mocked(renderKeepVoice).mockResolvedValue(treated);
+   await publishKeep(edited,id,()=>{});
+   expect(renderKeepVoice).toHaveBeenCalledWith(expect.any(Blob),'vintage');
+   const requests=vi.mocked(fetch).mock.calls;
+   expect(requests[1]![0]).toMatch(/\/voice$/);
+   expect(requests[2]![0]).toMatch(/\/voice-treated$/);
+   expect(requests[2]![1]?.body).toBe(treated);
+   const body=JSON.parse(requests[3]![1]!.body as string);
+   const parsed=manifestSchema.parse(body.project);
+   expect(parsed.voicePath).toMatch(/\/voice$/);
+   expect(parsed.renderVoicePath).toMatch(/\/voice-treated$/);
+   expect(ownedPaths(parsed,owner,id)).toContain(parsed.renderVoicePath);
+   expect(()=>ownedPaths({...parsed,renderVoicePath:'other-owner/voice'},owner,id)).toThrow();
  });
  it('does not publish metadata after a failed upload',async()=>{
    vi.mocked(fetch).mockResolvedValue(new Response('',{status:500}));

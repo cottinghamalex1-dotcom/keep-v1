@@ -86,7 +86,7 @@ Deno.serve(async (req: Request) => {
   if (!keep?.published_project || Object.keys(keep.published_project).length === 0)
     return fail("Publish the Keep before rendering.", 404);
   const project = keep.published_project as Record<string, unknown>;
-  const paths = [...(Array.isArray(project.memories) ? project.memories.map((m: Record<string, unknown>) => String(m.storagePath)) : []), String(project.voicePath ?? "")];
+  const paths = [...(Array.isArray(project.memories) ? project.memories.map((m: Record<string, unknown>) => String(m.storagePath)) : []), String(project.voicePath ?? ""), ...(project.renderVoicePath ? [String(project.renderVoicePath)] : [])];
   const prefix = owner + "/publications/" + keepId + "/";
   if (paths.length < 2 || paths.some(p => !p.startsWith(prefix) || !/^[-a-zA-Z0-9/]+$/.test(p)))
     return fail("The Keep sources could not be validated.", 403);
@@ -260,7 +260,7 @@ Deno.serve(async (req: Request) => {
     };
     await Promise.all(Array.from({length:Math.min(8,pending.length)},inspect));
     const sources: ShotstackSources = {
-      voiceUrl: map.get(String(project.voicePath))!,
+      voiceUrl: map.get(String(project.renderVoicePath ?? project.voicePath))!,
       memoryUrls: Object.fromEntries(renderProject.memories.map(m=>[m.storagePath,map.get(m.storagePath)!])),
       mediaDimensions:dimensions,
       musicUrl: MUSIC[mood] ? "https://keep-v1.vercel.app/audio/" + MUSIC[mood] + ".mp3" : undefined,

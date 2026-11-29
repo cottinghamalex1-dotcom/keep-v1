@@ -337,7 +337,7 @@ export async function loadEditableKeep(id: string, session: KeepSession, onProgr
   const audioUrl = await restore(published.voicePath, audioId);
   completed += 1;
   onProgress?.({completed,total,kind:"media"});
-  const { voicePath, voiceDuration, memories: oldMemories, ...settings } = published;
+  const { voicePath, renderVoicePath: _renderVoicePath, voiceDuration, memories: oldMemories, ...settings } = published;
   const idMap = new Map(oldMemories.map((m: {id: string}, i: number) => [m.id, memories[i]!.id]));
   return { ...newProject(), ...settings, active: true, stage: "editor", draftOwnerId: session.user.id, publicationId: id, publicationToken: keep.recipient_token, memories, readMemoryOrder: (published.readMemoryOrder ?? []).map((oldId: string) => idMap.get(oldId)).filter(Boolean), finalVoiceRecording: { audioId, audioUrl, durationSec: voiceDuration ?? 0, demo: false } };
 }

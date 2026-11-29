@@ -21,15 +21,15 @@ export const manifestSchema = z.object({
     displayDurationSec:number(0.01,7200).optional(), videoStartSec:number(0,7200).optional(), videoDurationSec:number(0,7200).optional(), isSelfie:z.boolean().optional(), selfieRole:z.enum(["full","intro","outro"]).optional(), focusX:number(0,100).optional(), focusY:number(0,100).optional(), zoom:number(1,4).optional(),
     motion:z.enum(['in','out','left','right']).optional(), transition:z.enum(['fade','dissolve','cut']).optional(),
   })).min(1).max(300),
-  voicePath:text(300), voiceDuration:number(0.01,7200), musicMood:text(100), voiceMusicBalance:text(40),
+  voicePath:text(300), renderVoicePath:text(300).optional(), voiceDuration:number(0.01,7200), musicMood:text(100), voiceMusicBalance:text(40),
   voiceVolume:number(0,100).default(60), musicVolume:number(0,100).default(60),
-  audioMix:z.object({voiceMuted:z.boolean(),musicMuted:z.boolean(),fadeIn:number(0,30),fadeOut:number(0,30),ducking:z.boolean(),voiceTone:z.enum(['natural','warm','clear']).optional()}).optional(),
+  audioMix:z.object({voiceMuted:z.boolean(),musicMuted:z.boolean(),fadeIn:number(0,30),fadeOut:number(0,30),ducking:z.boolean(),voiceTone:z.enum(['natural','warm','clear','studio','soft','vintage']).optional()}).optional(),
   captionStyle:text(40), visualStyle:text(40), captionPosition:z.enum(['top','middle','bottom']).optional(), captionLines:number(1,3).optional(), captionSize:number(50,150).int().optional(),
   captionCues:z.array(z.object({text:text(2000),start:number(0,7200),end:number(0,7200)}).refine(c=>c.end>=c.start)).max(10000),
 });
 export function ownedPaths(project:z.infer<typeof manifestSchema>,owner:string,id:string) {
   const prefix=`${owner}/publications/${id}/`;
-  const paths=[...project.memories.map(m=>m.storagePath),project.voicePath];
+  const paths=[...project.memories.map(m=>m.storagePath),project.voicePath,...(project.renderVoicePath?[project.renderVoicePath]:[])];
   if(paths.some(path=>!path.startsWith(prefix)||!/^[-a-zA-Z0-9/]+$/.test(path)||path.slice(prefix.length).split('/').length!==2)) throw new Error('Invalid media path');
   return [...new Set(paths)];
 }

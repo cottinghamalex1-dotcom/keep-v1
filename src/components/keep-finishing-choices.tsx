@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { KEEP_VOICE_CHOICES } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
 import { visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
@@ -42,11 +42,6 @@ const captionTitleStyles: Record<string, string> = {
   "Classic Caps": "font-sans text-[15px] font-semibold uppercase tracking-[.045em]",
   None: "font-sans text-[18px] font-normal text-muted-foreground",
 };
-const voiceChoices: { name: VoiceTone; label: string; note: string }[] = [
-  { name: "natural", label: "Natural", note: "Your voice, just as it is" },
-  { name: "clear", label: "Clear", note: "A little more presence" },
-  { name: "warm", label: "Warm", note: "Soft and rich" },
-];
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function CaptionChoice({ name, note, chosen, onSelect }: { name: string; note: string; chosen: boolean; onSelect: () => void }) {
@@ -119,29 +114,34 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
 
     <section className="keep-finish-section" aria-labelledby="finish-voice">
       <div className="mb-3"><h2 id="finish-voice" className="font-display text-[29px]">Your voice</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">{hasVoice ? "Tap play to compare each effect using your own voice. Choose the sound you love." : "Record your voice to hear and compare these effects."}</p></div>
-      <div className="grid grid-cols-2 gap-2.5">{voiceChoices.map((c) => {
-        const chosen = voiceTone === c.name;
-        const sampling = voiceSampling === c.name;
-        return <div key={c.name} className={`keep-choice-bubble keep-finish-music min-w-0 !p-0 ${chosen ? "keep-choice-bubble--selected" : ""}`}>
-          <button type="button" aria-pressed={chosen} onClick={() => onVoice(c.name)} className="flex min-h-[92px] min-w-0 flex-1 flex-col items-start justify-center px-3 py-3 text-left">
-            <span className="flex w-full items-center justify-between gap-1">
-              <span className="text-[13px] font-medium">{c.label}</span>
-              {chosen && <span className="keep-choice-check !size-5 shrink-0"><Check className="!size-3" /></span>}
+      <div className="grid grid-cols-1 gap-2.5 min-[375px]:grid-cols-2">{KEEP_VOICE_CHOICES.map((c) => {
+        const chosen = voiceTone === c.key;
+        const sampling = voiceSampling === c.key;
+        return <div key={c.key} className={`keep-choice-bubble keep-finish-voice min-w-0 !p-0 ${chosen ? "keep-choice-bubble--selected" : ""}`}>
+          <button type="button" aria-pressed={chosen} onClick={() => onVoice(c.key)} className="flex min-h-[93px] min-w-0 flex-1 flex-col items-start justify-center px-3 py-3 text-left">
+            <span className="flex w-full items-center gap-1.5">
+              <span className="text-[13px] font-semibold">{c.title}</span>
+              {chosen && <span className="keep-choice-check !size-4 shrink-0"><Check className="!size-2.5" /></span>}
             </span>
-            <span className="mt-1 text-left text-[11px] leading-4 text-muted-foreground">{c.note}</span>
+            <span className="mt-1 text-left text-[11px] leading-4 text-[#766E66]">{c.description}</span>
           </button>
-          <button type="button" aria-label={`${sampling ? "Stop" : "Play"} ${c.label} voice sample`}
-            aria-pressed={sampling} disabled={!hasVoice} onClick={() => onVoiceSample(c.name)}
-            className={`mr-3 flex size-10 shrink-0 self-center items-center justify-center rounded-full border disabled:cursor-not-allowed disabled:opacity-35 ${sampling ? "border-[#6A5849] bg-[#E6DED3]" : "border-border bg-white/70"}`}>
+          <button type="button" aria-label={`${sampling ? "Stop" : "Play"} ${c.title} voice sample`}
+            aria-pressed={sampling} disabled={!hasVoice} onClick={() => onVoiceSample(c.key)}
+            className={`mr-2.5 flex size-10 shrink-0 self-center items-center justify-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-35 ${sampling ? "border-[#6A5849] bg-[#6A5849] text-white" : "border-[#BBAE9E] bg-white/70 text-[#342C24]"}`}>
             {sampling ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
           </button>
         </div>;
       })}</div>
-      {voiceSampling && <p role="status" className="mt-3 text-xs text-[#6A5849]">Playing your voice with the {voiceSampling} effect…</p>}
+      {voiceSampling && <p role="status" className="mt-3 text-xs text-[#6A5849]">Playing your voice with the {KEEP_VOICE_CHOICES.find(c => c.key === voiceSampling)?.title} effect…</p>}
     </section>
 
     <div className="mt-9 border-t border-border pt-7">
-      <Button variant="keep" size="touch" className="keep-premium-action w-full justify-between" onClick={onCreate}>Build My Keep <ArrowRight className="size-5" /></Button>
+      <button type="button" className="keep-home-create-cta keep-build-action group relative flex min-h-[68px] w-full items-center justify-center overflow-hidden rounded-[18px] px-4 py-3 text-[#FFFAF3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#AD9275]" onClick={onCreate}>
+        <span className="relative z-10 flex items-center justify-center gap-3">
+          <span className="font-display text-[22px] font-normal tracking-[-.025em]">Build My Keep</span>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-[#B9A58B] bg-white/[.06] transition-colors group-hover:bg-white/[.13]" aria-hidden="true"><ArrowRight className="size-[18px]" strokeWidth={1.6} /></span>
+        </span>
+      </button>
       <p className="mt-3 text-center text-[11px] leading-5 text-muted-foreground">You can change every choice later in the editor.</p>
     </div>
   </div>;

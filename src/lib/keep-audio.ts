@@ -2,7 +2,7 @@ import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope, musicB
 export { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope };
 import type { AudioMix, VoiceTone } from "./keep-project";
 import { musicCrossfadeCurves, musicLoopPlan, shouldPrepareMusicLoop } from "./keep-music-loop";
-import { KEEP_VOICE_PROFILES } from "./keep-voice-profiles";
+import { createVoiceTreatment } from "./keep-voice-profiles";
 
 export type MusicBalance = "Soft" | "Balanced" | "Full";
 type MixOptions = Partial<AudioMix>;
@@ -350,54 +350,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   const ctx: AudioContext = new AudioCtx();
   const source = ctx.createMediaElementSource(audio);
-  // Every voice is polished automatically, even on the Natural preset.
-  // The speech-band filters reduce rumble/mud and unwanted high-frequency hiss.
-  const highpass = ctx.createBiquadFilter();
-  highpass.type = "highpass";
-  const lowShelf = ctx.createBiquadFilter();
-  lowShelf.type = "lowshelf";
-  lowShelf.frequency.value = 220;
-  const lowMids = ctx.createBiquadFilter();
-  lowMids.type = "peaking";
-  lowMids.frequency.value = 390;
-  lowMids.Q.value = 0.85;
-  const presence = ctx.createBiquadFilter();
-  presence.type = "peaking";
-  presence.frequency.value = 2850;
-  presence.Q.value = 0.85;
-  const air = ctx.createBiquadFilter();
-  air.type = "highshelf";
-  air.frequency.value = 5400;
-  const deEss = ctx.createBiquadFilter();
-  deEss.type = "peaking";
-  deEss.frequency.value = 7600;
-  deEss.Q.value = 1.25;
-  deEss.gain.value = -1.7;
-  const hissCut = ctx.createBiquadFilter();
-  hissCut.type = "lowpass";
-  hissCut.frequency.value = 12700;
-  hissCut.Q.value = 0.3;
-
-  const compressor = ctx.createDynamicsCompressor();
-  compressor.knee.value = 12;
-  const toneMakeUp = ctx.createGain();
-
-  const applyVoiceTone = (tone: VoiceTone = "natural") => {
-    // More obvious yet natural-sounding differences without pitch alteration.
-    const profile = KEEP_VOICE_PROFILES[tone] ?? KEEP_VOICE_PROFILES.natural;
-    const at = ctx.currentTime;
-    const ease = 0.07;
-    highpass.frequency.setTargetAtTime(profile.highpassHz, at, ease);
-    lowShelf.gain.setTargetAtTime(profile.lowShelfDb, at, ease);
-    lowMids.gain.setTargetAtTime(profile.lowMidDb, at, ease);
-    presence.gain.setTargetAtTime(profile.presenceDb, at, ease);
-    air.gain.setTargetAtTime(profile.highShelfDb, at, ease);
-    compressor.threshold.setTargetAtTime(profile.compressorThreshold, at, ease);
-    compressor.ratio.setTargetAtTime(profile.compressorRatio, at, ease);
-    compressor.attack.setTargetAtTime(profile.compressorAttack, at, ease);
-    compressor.release.setTargetAtTime(profile.compressorRelease, at, ease);
-    toneMakeUp.gain.setTargetAtTime(profile.makeUp, at, ease);
-  };
+  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural");
+  const highpass = treatment.input;
 
   const voiceGain = ctx.createGain();
   voiceGain.gain.value = 0.6;
@@ -411,15 +365,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   master.gain.value = 0.92;
 
   source.connect(highpass);
-  highpass.connect(lowShelf);
-  lowShelf.connect(lowMids);
-  lowMids.connect(presence);
-  presence.connect(air);
-  air.connect(deEss);
-  deEss.connect(hissCut);
-  hissCut.connect(compressor);
-  compressor.connect(toneMakeUp);
-  toneMakeUp.connect(voiceGain);
+  treatment.output.connect(voiceGain);
   // A low-level adaptive expander attenuates background noise between phrases.
   // AudioWorklet is optional; the EQ/compression/limiter stay active on older iOS.
   let disposed = false;
@@ -443,7 +389,6 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       }
     }).catch(() => undefined);
   }
-  applyVoiceTone(initialOptions.voiceTone ?? "natural");
   voiceGain.connect(voiceMute);
   voiceMute.connect(master);
   // A gentle peak limiter protects the combined voice and music from overs.
@@ -474,7 +419,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       voiceGain.gain.setTargetAtTime(v * 1.0, at, 0.025);
       musicLevel.gain.setTargetAtTime(m * 2.5, at, 0.025);
     },
-    setVoiceTone: (tone: VoiceTone) => applyVoiceTone(tone),
+    setVoiceTone: treatment.setTone,
     setMuted: (muted: boolean) => {
       const at = ctx.currentTime;
       master.gain.cancelScheduledValues(at);

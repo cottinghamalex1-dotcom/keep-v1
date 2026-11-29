@@ -31,6 +31,11 @@ describe("Keep fully rendered film edit decision list", () => {
     expect(plan.output).toMatchObject({container: "mp4", width: 1080, height: 1920, fps: 30});
   });
 
+  it("uses the treated narration when present and otherwise keeps the original", () => {
+    expect(buildKeepRenderPlan(makeInput()).voice.sourcePath).toBe(makeInput().voicePath);
+    expect(buildKeepRenderPlan({...makeInput(), renderVoicePath:"treated"}).voice.sourcePath).toBe("treated");
+  });
+
   it("covers every millisecond with media, including opening and ending, without black gaps", () => {
     const plan = buildKeepRenderPlan(makeInput());
     expect(plan.scenes[0]?.startSec).toBe(0);
