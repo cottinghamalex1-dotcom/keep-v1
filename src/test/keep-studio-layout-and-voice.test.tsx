@@ -5,7 +5,7 @@ import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
-import { KEEP_VOICE_PROFILES } from "@/lib/keep-voice-profiles";
+import { KEEP_VOICE_CHOICES, KEEP_VOICE_PROFILES } from "@/lib/keep-voice-profiles";
 import { defaultAudioMix } from "@/lib/keep-project";
 
 afterEach(() => {cleanup();vi.restoreAllMocks();});
@@ -24,8 +24,13 @@ describe("resizable studio editing layout", () => {
 });
 
 describe("automatic voice polish", () => {
-  it("enhances all three voice profiles and provides distinct tone and compression settings", () => {
-    const {natural,clear,warm} = KEEP_VOICE_PROFILES;
+  it("enhances all six voice profiles and provides distinct tone and compression settings", () => {
+    const {natural,clear,warm,studio,soft,vintage} = KEEP_VOICE_PROFILES;
+    expect(Object.keys(KEEP_VOICE_PROFILES)).toHaveLength(6);
+    expect(studio.compressorRatio).toBeGreaterThan(clear.compressorRatio);
+    expect(soft.highShelfDb).toBeLessThan(warm.highShelfDb);
+    expect(vintage.lowpassHz).toBeLessThan(soft.lowpassHz);
+    expect(vintage.highpassHz).toBeGreaterThan(clear.highpassHz);
     expect(natural.compressorRatio).toBeGreaterThan(2);
     expect(clear.compressorRatio).toBeGreaterThan(natural.compressorRatio);
     expect(warm.compressorRatio).toBeGreaterThan(natural.compressorRatio);
@@ -41,8 +46,10 @@ describe("automatic voice polish", () => {
       onClose={vi.fn()} onEditWords={vi.fn()} onRerecord={vi.fn()} onPlayPreview={vi.fn()} onTone={onTone}
       onVolume={vi.fn()} onMix={vi.fn()} />);
     expect(screen.getByText(/Enhanced automatically/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button",{name:/Clear.*Bright/}));
-    expect(onTone).toHaveBeenCalledWith("clear");
+    for (const choice of KEEP_VOICE_CHOICES) {
+      fireEvent.click(screen.getByRole("button",{name:new RegExp(choice.title)}));
+      expect(onTone).toHaveBeenLastCalledWith(choice.key);
+    }
     const more = screen.getByText("More voice & music settings").closest("details");
     expect(more).not.toBeNull();
     expect(more!.open).toBe(false);

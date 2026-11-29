@@ -2,6 +2,7 @@ import { activeKeepSession, type KeepSession } from './keep-cloud';
 import { getBlob, putBlob } from './keep-media-store';
 import { keepOptimizedPhotoId, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from './keep-photo-optimization';
 import type { KeepProject, MediaItem } from './keep-project';
+import { renderKeepVoice } from './keep-voice-render';
 import { normalizeCaptionSize, CAPTION_SIZE_DEFAULT } from '../../supabase/functions/keep-render/composition';
 
 const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
@@ -72,7 +73,9 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   }
   const prefix = `${session.user.id}/publications/${keepId}/${crypto.randomUUID()}`;
   let done = 0;
-  const total = new Set(p.memories.map(m => m.source === "upload" ? m.blobId ?? m.id : m.id)).size + 1;
+  const tone = p.audioMix?.voiceTone ?? "natural";
+  const needsTreatment = tone !== "natural" && !p.audioMix?.voiceMuted;
+  const total = new Set(p.memories.map(m => m.source === "upload" ? m.blobId ?? m.id : m.id)).size + 1 + Number(needsTreatment);
   async function upload(blob: Blob, name: string) {
     const path = `${prefix}/${name}`;
     const res = await boundedFetch(endpoint + '/storage/v1/object/keep-media/' + path, {method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+session!.access_token,'Content-Type':blob.type || 'application/octet-stream'},body:blob});
@@ -118,6 +121,12 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   const voice = await getBlob(p.finalVoiceRecording.audioId);
   if (!voice) throw new Error('Your voice recording is missing from this phone. Reopen your saved draft or record it again.');
   const voicePath = await upload(voice, 'voice');
+  let renderVoicePath: string | undefined;
+  if (needsTreatment) {
+    progress('Preparing your selected voice sound…');
+    const rendered = await renderKeepVoice(voice, tone);
+    renderVoicePath = await upload(rendered, 'voice-treated');
+  }
   progress('Creating your permanent link…');
-  return publicationRequest({action:'publish',keepId,project:{...publicationSettings(p),sourceFingerprint,memories,voicePath}}, session);
+  return publicationRequest({action:'publish',keepId,project:{...publicationSettings(p),sourceFingerprint,memories,voicePath,...(renderVoicePath ? {renderVoicePath} : {})}}, session);
 }

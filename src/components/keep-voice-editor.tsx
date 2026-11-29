@@ -1,4 +1,5 @@
 import { ArrowRight, Check, ChevronDown, Headphones, MessageCircle, Mic2, Pause, Play, Volume2, X } from "lucide-react";
+import { KEEP_VOICE_CHOICES } from "@/lib/keep-voice-profiles";
 import type { AudioMix, VoiceTone } from "@/lib/keep-project";
 
 type Props = {
@@ -10,11 +11,6 @@ type Props = {
   onMix: (change: Partial<AudioMix>) => void;
   onRemoteManage?: (() => void) | undefined;
 };
-const presets: { key: VoiceTone; title: string; description: string }[] = [
-  { key: "natural", title: "Natural", description: "Balanced & true" },
-  { key: "clear", title: "Clear", description: "Bright & defined" },
-  { key: "warm", title: "Warm", description: "Full & intimate" },
-];
 const formatTime = (seconds: number) => {
   const total = Math.max(0, Math.round(seconds));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -51,7 +47,7 @@ export function KeepVoiceEditor({ hasVoice, duration, playing, tone, voiceVolume
     </button>}
 
     <div className="mt-3 grid grid-cols-3 gap-2" aria-label="Voice sound options">
-      {presets.map(item => <button key={item.key} type="button" disabled={!hasVoice}
+      {KEEP_VOICE_CHOICES.map(item => <button key={item.key} type="button" disabled={!hasVoice}
         onClick={() => onTone(item.key)} aria-pressed={tone === item.key}
         className={`keep-studio-choice relative min-h-[70px] min-w-0 px-2.5 py-2.5 text-left disabled:opacity-40 ${tone === item.key ? "keep-studio-choice--selected" : ""}`}>
         <span className="flex items-center justify-between gap-1 text-[12px] font-semibold text-[#F8F3EC]">{item.title}

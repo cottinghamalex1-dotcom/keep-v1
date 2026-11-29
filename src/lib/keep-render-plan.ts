@@ -14,6 +14,7 @@ import type { AudioMix, CaptionCue, MediaItem } from "./keep-project";
 export type RenderSource = Omit<MediaItem, "url"> & { storagePath: string };
 export type RenderInput = {
   voicePath: string;
+  renderVoicePath?: string;
   voiceDuration: number;
   memories: RenderSource[];
   captionCues: CaptionCue[];
@@ -136,7 +137,7 @@ export function buildKeepRenderPlan(input: RenderInput): KeepRenderPlan {
     output: { container: "mp4", videoCodec: "h264", audioCodec: "aac", width: 1080, height: 1920, fps: 30 },
     durationSec: t(duration),
     voice: {
-      sourcePath: input.voicePath,
+      sourcePath: input.renderVoicePath ?? input.voicePath,
       startSec: lead,
       endSec: t(lead + input.voiceDuration),
       volume: clamp(input.voiceVolume, 0, 100) / 100,
