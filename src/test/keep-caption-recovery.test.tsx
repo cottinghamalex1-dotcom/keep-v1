@@ -1,0 +1,55 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { KeepCaptionRecovery } from "@/components/keep-caption-recovery";
+import { captionRecoveryStatus } from "@/lib/keep-caption-recovery";
+import { newProject } from "@/lib/keep-project";
+
+const valid = {
+  ...newProject(),
+  captionStyle: "Reel",
+  finalVoiceRecording: { audioId: "joined-recording", durationSec: 30, demo: false },
+  captionCues: [{ text: "I love these memories.", start: 1, end: 3 }],
+};
+
+describe("automatic creator caption recovery", () => {
+  it("detects missing, estimated, invalid and failed timing for the saved combined voice", () => {
+    expect(captionRecoveryStatus(valid, false, false)).toBe("ready");
+    expect(captionRecoveryStatus({ ...valid, captionCues: [] }, false, false)).toBe("missing");
+    expect(captionRecoveryStatus({ ...valid, captionTimingEstimated: true }, false, false)).toBe("timing");
+    expect(captionRecoveryStatus({ ...valid, captionCues: [{ text: "Broken", start: 50, end: 51 }] }, false, false)).toBe("timing");
+    expect(captionRecoveryStatus(valid, false, true)).toBe("failed");
+    expect(captionRecoveryStatus(valid, true, true)).toBe("syncing");
+  });
+  it("does not ask to repair intentionally disabled captions or demo/missing recordings", () => {
+    expect(captionRecoveryStatus({ ...valid, captionStyle: "None" }, false, true)).toBeNull();
+    expect(captionRecoveryStatus({ ...valid, finalVoiceRecording: null }, false, true)).toBeNull();
+    expect(captionRecoveryStatus({ ...valid, finalVoiceRecording: { durationSec: 30, demo: true } }, false, true)).toBeNull();
+    expect(captionRecoveryStatus({ ...valid, finalVoiceRecording: { durationSec: 30, demo: false } }, false, true)).toBeNull();
+  });
+  it("offers immediate repair, progress, and retry without entering the captions editor", () => {
+    const onResync = vi.fn();
+    const { rerender } = render(<KeepCaptionRecovery status="failed" onResync={onResync} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("We couldn't sync your captions.");
+    fireEvent.click(screen.getByRole("button", { name: "Re-sync captions" }));
+    expect(onResync).toHaveBeenCalledOnce();
+    rerender(<KeepCaptionRecovery status="syncing" progress={{ completed: 1, total: 2 }} onResync={onResync} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Section 1 of 2 completed");
+    expect(screen.queryByRole("button", { name: "Re-sync captions" })).toBeNull();
+    rerender(<KeepCaptionRecovery status="failed" onResync={onResync} />);
+    expect(screen.getByRole("button", { name: "Re-sync captions" })).toBeVisible();
+    rerender(<KeepCaptionRecovery status="ready" onResync={onResync} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Re-sync captions" })).toBeNull();
+  });
+  it("can minimize and reopen a reminder, including when timing looks valid but sounds wrong", () => {
+    const onResync = vi.fn();
+    const { rerender } = render(<KeepCaptionRecovery status="timing" onResync={onResync} showManual />);
+    fireEvent.click(screen.getByRole("button", { name: "Minimize caption reminder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Caption sync needs attention" }));
+    expect(screen.getByRole("button", { name: "Re-sync captions" })).toBeVisible();
+    rerender(<KeepCaptionRecovery status="ready" onResync={onResync} showManual />);
+    fireEvent.click(screen.getByRole("button", { name: "Captions not matching?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Re-sync captions" }));
+    expect(onResync).toHaveBeenCalledOnce();
+  });
+});

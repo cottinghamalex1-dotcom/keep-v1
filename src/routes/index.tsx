@@ -12,6 +12,9 @@ import { getKeepEntryIntent } from "@/lib/keep-entry-intent";
 import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { publishKeep } from "@/lib/keep-publish";
+import { KeepCaptionRecovery } from "@/components/keep-caption-recovery";
+import { captionRecoveryStatus } from "@/lib/keep-caption-recovery";
+import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
 import { KeepCaptionEditor } from "@/components/keep-caption-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
 import { KeepVoiceEditor } from "@/components/keep-voice-editor";
@@ -1135,6 +1138,7 @@ function KeepApp() {
     const synced = await retryCaptionSync();
     if (synced) {
       seekEditor(0);
+      setPublishError(old => /caption/i.test(old) ? "" : old);
       toast.success("Captions re-synced to your saved voice. Preview them before publishing.");
     }
   };
@@ -1843,12 +1847,15 @@ function KeepApp() {
     if (publishingLock.current) return;
     const original = updated ?? project;
     if (captionSyncing) { setPublishError("Keep is still syncing your captions. Finish that step before sharing."); return; }
-    if (original.captionStyle !== "None" && original.captionTimingEstimated) {
-      setPublishError("These captions use estimated timestamps. Re-sync to your actual voice in the editor, or switch captions off before publishing.");
+    const status = captionRecoveryStatus(original, false, captionSyncError);
+    if (status && status !== "ready") {
+      setPublishError("Please re-sync your captions using the reminder above before sharing.");
       return;
     }
+    // Retain the publishing safeguard when a non-demo voice is present but
+    // its actual audio has not yet been recovered.
     if (original.captionStyle !== "None" && original.finalVoiceRecording && !original.finalVoiceRecording.demo && !original.captionCues.length) {
-      setPublishError("Your captions are missing. Return to the editor, open Captions, and retry syncing before sharing.");
+      setPublishError("Your saved voice must be restored before captions can be synced. Return to your saved Keep and retry.");
       return;
     }
     const recovered = recoverCaptionTiming(original.captionWords ?? [], original.captionCues, original.finalVoiceRecording?.durationSec ?? 0);
@@ -1857,7 +1864,7 @@ function KeepApp() {
     } : original;
     if (current.captionStyle !== "None" && current.captionTimingEstimated) {
       setProject(current);
-      setPublishError("Caption timing needs verification. Re-sync captions to your voice before publishing.");
+      setPublishError("Caption timing needs verification. Use Re-sync captions in the reminder above before sharing.");
       return;
     }
     if (current.restoreIncomplete) {
@@ -1965,7 +1972,24 @@ function KeepApp() {
       <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
     </div>
   </main>;
+  const onCaptionRecovery = () => {
+    setPreviewChooserOpen(false);
+    setReadArrangeOpen(false);
+    if (screen === "preview" || screen === "recipientPreview" || screen === "recipientReveal") {
+      leaveKeepFullscreen();
+      setCreatorPreviewMode(null);
+      setHistory([]);
+      setScreen("editor");
+      resetPageScroll();
+    }
+    void resyncCaptionsFromVoice();
+  };
+  const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
+  const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
+  const previewing = ["preview", "recipientPreview", "recipientReveal"].includes(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
+    {recoveryStatus && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
+      <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} onResync={onCaptionRecovery} showManual={screen === "editor" || previewing} /> }
     {publishing && <KeepFinishingDialog keep={renderKeep} savingStatus={publishStatus} onReady={() => { if (renderKeep) window.location.assign(keepCheckoutPath(renderKeep.id)); }} />}
     {mediaImport && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-6 backdrop-blur-[4px]" role="status" aria-live="polite" aria-label="Adding selected photos and videos to Keep">
       <div className="w-full max-w-xs rounded-[22px] border border-[#DED4C8] bg-[#F7F5F2] px-7 py-8 text-center text-[#181614] shadow-[0_25px_80px_rgba(0,0,0,.27)]">
@@ -2598,7 +2622,6 @@ function KeepApp() {
 
       {editorExpanded && <KeepStudioResize size={studioPreviewSize} onSize={updateStudioPreviewSize} />}
       <div className="keep-studio-workspace" key={editorPanel ?? "preview"}>
-      {!rec?.demo && rec?.audioUrl && project.captionStyle !== "None" && !project.captionCues.length && <div className="border-t border-border/60 bg-card/70 px-5 py-3 text-xs"><div className="flex items-center justify-between gap-3"><span>{captionSyncing ? "Syncing captions to your recording…" : captionSyncError ? "Captions did not sync. Your recording is safe." : "Captions are not ready yet."}</span>{!captionSyncing && <Button variant="quiet" size="sm" onClick={() => void retryCaptionSync()}><RotateCcw className="size-3" /> Retry captions</Button>}</div></div>}
       {(editorPanel === "Music" || editorPanel === "Captions" || editorPanel === "Style") && <div className={`border-t border-border/60 bg-card/55 backdrop-blur-md page-enter ${editorPanel === "Captions" || editorPanel === "Music" || editorPanel === "Style" ? "" : "px-5 py-3"}`}>
         {editorPanel === "Music" && <KeepMusicEditor
           tracks={tracks}
