@@ -48,9 +48,24 @@ type Job = { id: string; status: string; provider_render_id: string | null; revi
   expected_duration_seconds: number; render_path: string | null; error_message: string | null };
 const publicStatus = (job: Job) => ({ id: job.id, status: job.status, hasProviderRender: !!job.provider_render_id, error: job.error_message ?? undefined });
 /** Only the authenticated creator may receive this short-lived private test URL. */
-async function ownerStatus(job: Job) {
+async function ownerStatus(job: Job, keepId: string, auth: string) {
   if (job.status !== "ready" || !job.render_path) return publicStatus(job);
   const { data, error } = await admin.storage.from("keep-media").createSignedUrl(job.render_path, 1800);
+  if (!error && data?.signedUrl) {
+    // Dispatch only after the exact finished film is stored and accessible.
+    // The separate endpoint checks ownership, current revision and opt-in again.
+    // A slow or unavailable mail provider must never delay or fail the render.
+    const work = fetch(endpoint + "/functions/v1/keep-gift-events", {
+      method: "POST", signal: AbortSignal.timeout(20000),
+      headers: { Authorization: auth, apikey: Deno.env.get("SUPABASE_ANON_KEY")!, "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "notify-ready", keepId }),
+    }).then(async response => {
+      if(!response.ok)console.warn("Keep ready notification unavailable",response.status);
+      await response.body?.cancel();
+    }).catch(() => console.warn("Keep ready notification unavailable"));
+    const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil:(p:Promise<void>)=>void}}).EdgeRuntime;
+    if(runtime)runtime.waitUntil(work);else await work;
+  }
   return { ...publicStatus(job), ...(error || !data?.signedUrl ? {} : { videoUrl: data.signedUrl }) };
 }
 
@@ -113,7 +128,7 @@ Deno.serve(async (req: Request) => {
   if (request.action === "status") {
     if (!job) return reply({ status: "not_started" });
     if (job.status === "ready" || job.status === "failed" || !job.provider_render_id)
-      return reply(await ownerStatus(job));
+      return reply(await ownerStatus(job, keepId, auth));
     try {
       const result = await providerCall("/render/" + encodeURIComponent(job.provider_render_id));
       const shot = result?.response;
@@ -174,17 +189,17 @@ Deno.serve(async (req: Request) => {
           // Another poll may have finished (or the user retried) in the meantime.
           await admin.storage.from("keep-media").remove([path]);
           const {data:latest} = await findJob(revision);
-          return reply(latest ? await ownerStatus(latest as Job) : {status:"not_started"});
+          return reply(latest ? await ownerStatus(latest as Job, keepId, auth) : {status:"not_started"});
         }
       } catch (cause) {
         // Only delete this attempt's uncommitted output, never another render.
         // If the database acknowledgement was lost, preserve the referenced file.
         const {data:latest,error:lookupError}=await findJob(revision);
         if (!lookupError && latest?.render_path !== path) await admin.storage.from("keep-media").remove([path]);
-        if (latest?.status === "ready") return reply(await ownerStatus(latest as Job));
+        if (latest?.status === "ready") return reply(await ownerStatus(latest as Job, keepId, auth));
         throw cause;
       }
-      return reply(await ownerStatus({ ...job, status: "ready", render_path: path }));
+      return reply(await ownerStatus({ ...job, status: "ready", render_path: path }, keepId, auth));
     } catch (cause) {
       // Stop the endless verifying loop. Retain the Shotstack render ID so the
       // existing completed MP4 can be recovered without another paid render.
@@ -200,7 +215,7 @@ Deno.serve(async (req: Request) => {
       }).eq("id", job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id).select("id").maybeSingle();
       if (!failed) {
         const {data:latest} = await findJob(revision);
-        if (latest) return reply(await ownerStatus(latest as Job));
+        if (latest) return reply(await ownerStatus(latest as Job, keepId, auth));
       }
       return reply({ id: job.id, status: "failed", hasProviderRender: true, error: message });
     }
@@ -215,9 +230,9 @@ Deno.serve(async (req: Request) => {
     return reply({ id: job.id, status: "rendering", providerStatus: "recovering" });
   }
   if (request.action !== "start" && request.action !== "retry") return fail("Unknown action.", 404);
-  if (job && request.action === "start") return reply(await ownerStatus(job));
+  if (job && request.action === "start") return reply(await ownerStatus(job, keepId, auth));
   if (request.action === "retry" && (!job || job.status !== "failed"))
-    return reply(job ? await ownerStatus(job) : { status: "not_started" });
+    return reply(job ? await ownerStatus(job, keepId, auth) : { status: "not_started" });
   if (!Deno.env.get("SHOTSTACK_API_KEY"))
     return fail("Rendering is not enabled yet. Your existing Keep is still available.", 503);
   // Legacy whole-file caption recovery can space every phrase uniformly.
