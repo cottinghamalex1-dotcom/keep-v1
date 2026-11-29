@@ -63,6 +63,8 @@ async function renderRequest(keepId: string, action: string, musicDurationSec?: 
   }
 }
 
+export const checkKeepFilmStatus = (keepId: string) => renderRequest(keepId, "status");
+
 // The current render endpoint exposes provider stages, not a frame percentage
 // or an ETA. The bar counts completed stages, and the separate time range is
 // only a rough estimate for a normal Keep started during this visit.

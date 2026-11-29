@@ -57,8 +57,7 @@ describe("My Keeps illustrated cards",()=>{
     expect(screen.getByRole("button",{name:"Copied!"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"More"}));
     expect(screen.getByRole("button",{name:"More"})).toHaveAttribute("aria-expanded","true");
-    const film=screen.getByRole("link",{name:"Film & card options"});
-    expect(film).toHaveAttribute("href","/checkout?keep=keep-1");
+    const film=screen.getByRole("button",{name:"Details"});
     const gift=screen.getByText("Gift activity").closest("summary")!;
     const remove=screen.getByRole("button",{name:"Delete this Keep"});
     for(const option of [film,gift,remove]){
@@ -96,7 +95,7 @@ describe("My Keeps illustrated cards",()=>{
     const remove=screen.getByRole("button",{name:"Delete this Keep"});
     expect(remove).toHaveClass("keep-draft-actions__delete");
     expect(remove.querySelector(".keep-draft-actions__delete-icon svg")).toBeInTheDocument();
-    expect(screen.queryByRole("link",{name:"Film & card options"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Details"})).toBeNull();
     fireEvent.click(remove);
     expect(onDelete).toHaveBeenCalledOnce();
     fireEvent.click(more);
