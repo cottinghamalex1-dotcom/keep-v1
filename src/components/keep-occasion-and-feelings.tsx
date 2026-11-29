@@ -1,6 +1,11 @@
-import { ArrowRight, Check, Keyboard, Mic, Square } from "lucide-react";
+import {
+  ArrowRight, Baby, Cake, Check, CircleEllipsis, Compass, Flower2,
+  Gem, GraduationCap, HandHeart, Heart, Keyboard, Mic, Milestone, Square,
+  UsersRound, type LucideIcon,
+} from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { KeepChoiceTile } from "@/components/keep-recipient-choice";
 import "./keep-heart-and-feelings.css";
 
 const occasionDetails = [
@@ -19,6 +24,23 @@ const occasionDetails = [
   ["Just Because", "What inspired you to make this Keep?", "I don't tell them often enough how much they mean to me…"],
   ["Other", "What is this Keep for?", "Our family reunion at the lake…"],
 ] as const;
+
+const occasionIcons: Record<(typeof occasionDetails)[number][0], LucideIcon> = {
+  Birthday: Cake,
+  Anniversary: Heart,
+  Wedding: Gem,
+  "New Baby": Baby,
+  "Mother's Day": Flower2,
+  "Father's Day": HandHeart,
+  Graduation: GraduationCap,
+  "Thank You": HandHeart,
+  "Trip / Adventure": Compass,
+  Milestone,
+  "Celebration of Life": Flower2,
+  "Family Memories": UsersRound,
+  "Just Because": Heart,
+  Other: CircleEllipsis,
+};
 
 export const keepOccasions = occasionDetails.map(([occasion]) => occasion);
 export const keepRecipientFeelings = [
@@ -58,14 +80,10 @@ export function KeepOccasionChoices({ occasion, occasionDetail, onChange, contin
         const selectedDetails = index % 2 === 1 ? row.find(([label]) => label === chosen) : undefined;
         return (
           <div key={option} className="contents">
-            <Button type="button" aria-pressed={chosen === option} variant="quiet"
-              className={`keep-choice-bubble ${chosen === option ? "keep-choice-bubble--selected" : ""}`}
+            <KeepChoiceTile label={option} icon={occasionIcons[option]} selected={chosen === option}
               onClick={() => {
                 if (chosen !== option) onChange({ occasion: option, occasionDetail: "" });
-              }}>
-              <span className="min-w-0 flex-1 text-left">{option}</span>
-              {chosen === option && <span className="keep-choice-check"><Check className="!size-3.5" strokeWidth={2.7} /></span>}
-            </Button>
+              }} />
             {selectedDetails && (
               <div id="occasion-details" className="page-enter col-span-2 rounded-[18px] border border-[#D7C9B9] bg-[#F2EDE6] p-5 shadow-sm">
                 <label htmlFor="occasion-detail" className="block text-sm font-medium text-[#241F19]">{selectedDetails[1]}</label>
