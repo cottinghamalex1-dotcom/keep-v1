@@ -31,8 +31,17 @@ export function KeepRecipientChoice({ relationship, selected, onClick }: {
   selected: boolean;
   onClick: () => void;
 }) {
-  const Icon = relationshipIcons[relationship] ?? UserRound;
+  return <KeepChoiceTile label={relationship} icon={relationshipIcons[relationship] ?? UserRound}
+    selected={selected} onClick={onClick} />;
+}
 
+/** Shared premium tile for the creator's single-choice selections. */
+export function KeepChoiceTile({ label, icon: Icon, selected, onClick }: {
+  label: string;
+  icon: LucideIcon;
+  selected: boolean;
+  onClick: () => void;
+}) {
   return (
     <button type="button" className="keep-recipient-choice" aria-pressed={selected} onClick={onClick}>
       <span className="keep-recipient-choice__top" aria-hidden="true">
@@ -41,7 +50,7 @@ export function KeepRecipientChoice({ relationship, selected, onClick }: {
           {selected ? <Check strokeWidth={2.2} /> : <ArrowRight strokeWidth={1.5} />}
         </span>
       </span>
-      <span className="keep-recipient-choice__label">{relationship}</span>
+      <span className="keep-recipient-choice__label">{label}</span>
     </button>
   );
 }
