@@ -10,7 +10,7 @@ import { createKeepVoiceMix, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { captionAtTime, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { filmTotal, sceneDuration, sceneElapsed as filmSceneElapsed, sceneIndexAt } from "@/lib/keep-film-timing";
-import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
+import { keepOpeningLeadSeconds, KEEP_OPENING_PHOTO_FADE_SECONDS } from "@/lib/keep-opening-timing";
 import couple from "@/assets/memory-couple.jpg";
 import home from "@/assets/memory-home.jpg";
 import wedding from "@/assets/memory-wedding.jpg";
@@ -154,10 +154,21 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     return () => window.clearTimeout(timer);
   }, [audioUrl, silentClosing, playing, onFinish]);
 
-  // Editor-only viewing retains its original lead-in; recipient viewing uses
-  // a quiet dark dedication that lasts long enough to read.
+  // A first photograph starts its single camera move when it becomes visible:
+  // the dedication dissolve (recipient) or the musical lead-in (preview).
+  // Keep the same duration and clock on BOTH sides of voice start. Switching
+  // from a free-running CSS zoom to narration time at zero snapped the image
+  // back to its initial crop just as the voice came in.
+  const photoLeadSeconds = audioUrl && scene === 0 && items[0]?.kind === "image"
+    ? (cinematicOpening ? KEEP_OPENING_PHOTO_FADE_SECONDS : introSeconds)
+    : 0;
   const targetSceneSeconds = (sceneDuration(items, Math.max(0, scene), audioUrl ? masterDuration : undefined) || 7)
-    + (audioUrl && scene === 0 && !cinematicOpening ? introSeconds : 0);
+    + photoLeadSeconds;
+  const visualSceneElapsed = audioUrl
+    ? voiceStarted
+      ? photoLeadSeconds + filmSceneElapsed(items, scene, audioTime, masterDuration || audioDuration)
+      : Math.max(0, Math.min(photoLeadSeconds, elapsedSeconds - (introSeconds - photoLeadSeconds)))
+    : undefined;
   // Silent/photo-only Keeps retain one clock across pause and resume, rather
   // than restarting the timer for the current image after every interruption.
   useEffect(() => {
@@ -361,7 +372,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const nextItem = scene >= 0 ? items[scene + 1] : undefined;
   const finalWords = closingLine?.trim() || "You are so loved.";
   const openingDedication = openingMessage?.trim() || "";
-  const openingTransitioning = cinematicOpening && (voiceStarted || elapsedSeconds >= introSeconds - 1.5);
+  const openingTransitioning = cinematicOpening && (voiceStarted || elapsedSeconds >= introSeconds - KEEP_OPENING_PHOTO_FADE_SECONDS);
   const openingTextVisible = cinematicOpening && openingMusicStarted && !openingTransitioning;
   const activeCue = captionAtTime(playbackCues, audioTime, masterDuration || audioDuration);
   // A real recording must never display demo captions as a fallback.
@@ -376,10 +387,8 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onPlaying={() => {setVoiceBuffering(false);if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>setBlocked(true));}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => setVoiceEnded(true)} onTimeUpdate={(e) => { const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
-    {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !voiceEnded && !voiceBuffering && (voiceStarted || !item?.isSelfie || !mediaReady)} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
-      sceneElapsed={audioUrl && voiceStarted && scene >= 0
-        ? filmSceneElapsed(items, scene, audioTime, masterDuration || audioDuration)
-        : undefined}
+    {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
+      sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
     {cinematicOpening && !end && <div
       aria-hidden={openingTransitioning}

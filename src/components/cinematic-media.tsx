@@ -24,6 +24,8 @@ type Props = {
   /** Narration-clock seconds within the current scene; avoids animations
    * finishing early or restarting when a user seeks or when media buffers. */
   sceneElapsed?: number;
+  /** Interpolate small clock samples in Watch mode without affecting editor seeks. */
+  smoothMotion?: boolean;
   className?: string;
   imageClassName?: string;
   /** Fires once the visible opening media has actually decoded. */
@@ -44,7 +46,7 @@ const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
  * as the active layer (no remount/black flashes on Safari).
  */
 export function CinematicMedia({
-  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration = 7, sceneElapsed, className = "", imageClassName = "", onFirstFrameReady,
+  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration = 7, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady,
 }: Props) {
   const key = String(sceneKey ?? item.url);
   const [failedScenes,setFailedScenes]=useState<Set<string>>(()=>new Set());
@@ -230,6 +232,8 @@ export function CinematicMedia({
       animation: fraction === null ? `keep-cinematic-move ${Math.max(1, scene.duration)}s linear both` : "none",
       animationPlayState: playing && (!isPending || state.revealed) ? "running" as const : "paused" as const,
       ...(fraction !== null ? { transform: `translateX(${translate}%) scale(${scale})` } : {}),
+      ...(smoothMotion && timed && playing && moment.kind === "image" && scene.key === key
+        ? { transition: "transform 100ms linear" } : {}),
       ["--keep-from" as string]: `translateX(${shift[0]}%) scale(${from})`,
       ["--keep-to" as string]: `translateX(${shift[1]}%) scale(${to})`,
     };

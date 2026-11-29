@@ -1,1 +1,1 @@
-export { keepOpeningLeadSeconds } from "../../supabase/functions/keep-render/composition";
+export { keepOpeningLeadSeconds, KEEP_OPENING_PHOTO_FADE_SECONDS } from "../../supabase/functions/keep-render/composition";

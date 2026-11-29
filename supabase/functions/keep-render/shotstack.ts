@@ -1,5 +1,5 @@
 import {
-  FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS,
+  FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS, KEEP_OPENING_PHOTO_FADE_SECONDS,
   captionDisplayIntervals, captionLayout, cameraGeometry, coverCrop,
   keepOpeningLeadSeconds, sceneBoundary, transitionSeconds, visualFilters,
   musicGainPoints, musicBalanceLevel, musicUnderLevel, filmCardLayout, KEEP_VOICE_ATTACK_SECONDS,
@@ -75,14 +75,14 @@ function cards(project:RenderProject,intro:number,voiceEnd:number,filmEnd:number
     (project.cardEngraving?.[1]??"").replace(/^FROM\s+/i,"").trim();
   const closing=project.closingLine?.trim()||"You are so loved.";
   const openingBackground=rectangle(FILM_BACKGROUND,0,intro);
-  openingBackground.opacity=[tween(1,1,0,intro-1.5),tween(1,0,intro-1.5,1.5)];
+  openingBackground.opacity=[tween(1,1,0,intro-KEEP_OPENING_PHOTO_FADE_SECONDS),tween(1,0,intro-KEEP_OPENING_PHOTO_FADE_SECONDS,KEEP_OPENING_PHOTO_FADE_SECONDS)];
   const opening:Clip[]=[];
   const opener=(clip:Clip)=>{
     const visible=clip.length;
     clip.opacity=[tween(0,1,0,Math.min(1.2,visible)),tween(1,1,Math.min(1.2,visible),Math.max(0.001,visible-1.2))];
     opening.push(clip);
   };
-  const openLength=intro-1.5;
+  const openLength=intro-KEEP_OPENING_PHOTO_FADE_SECONDS;
   const makeCardClip=(e:ReturnType<typeof filmCardLayout>[number],start:number,length:number)=>{
     const offsetY=0.5-(e.top+e.height/2)/FILM_HEIGHT;
     if(e.type==="line")return rectangle(e.color,start,length,e.width,e.height,offsetY);
@@ -122,7 +122,7 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     const fadeIn=previous?Math.min(transitionSeconds(previous.transition),(activeEnd-activeStart)/2):0;
     const nextLength=next?sceneBoundary(project.memories,index+1,project.voiceDuration)-sceneBoundary(project.memories,index,project.voiceDuration):0;
     const fadeOut=next?Math.min(transitionSeconds(moment.transition),nextLength/2):0;
-    const start=index===0?intro-1.5:activeStart;
+    const start=index===0?intro-KEEP_OPENING_PHOTO_FADE_SECONDS:activeStart;
     const end=next?activeEnd+fadeOut:filmEnd;
     const length=end-start;
     const dimensions=sources.mediaDimensions[moment.storagePath];
@@ -131,10 +131,15 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     // exactly the same transform origin/extent as in CSS.
     const cam=cameraGeometry(moment,index,FILM_WIDTH,FILM_HEIGHT);
     const activeOffset=activeStart-start,activeLength=activeEnd-activeStart;
+    // One continuous first-photo camera tween from the visible reveal to
+    // the end of the scene. No extra keyframe at voice onset (the audio
+    // handoff must not restart, reverse or reframe the camera).
+    const motionStart=index===0 && moment.kind==="image"?0:activeOffset;
+    const motionEnd=activeOffset+activeLength;
     const motion=(from:number,to:number,at=0,span=length):number|Tween[]=>{
-      const phase=(x:number)=>clamp((x-activeOffset)/activeLength,0,1);
+      const phase=(x:number)=>clamp((x-motionStart)/(motionEnd-motionStart),0,1);
       const value=(x:number)=>from+(to-from)*phase(x);
-      const cuts=[at,at+span,activeOffset,activeOffset+activeLength].filter(x=>x>=at && x<=at+span).sort((a,b)=>a-b);
+      const cuts=[at,at+span,motionStart,motionEnd].filter(x=>x>=at && x<=at+span).sort((a,b)=>a-b);
       const pieces=[...new Set(cuts)].slice(1).map((v,i,positions)=>{const a=i===0?at:positions[i-1]!;return tween(value(a),value(v),a-at,v-a);}).filter(t=>t.length>0);
       return pieces.length?pieces:value(at);
     };
@@ -201,7 +206,7 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
   }).filter(c=>c.length>=0.033);
   const card=cards(project,intro,voiceEnd,filmEnd);
   const logo=image(origin+"/brand/keep-film-wordmark.png",0,voiceEnd,312,133,"top",{x:0,y:-0.035});
-  const shade=image(origin+"/brand/keep-film-shade.png",intro-1.5,filmEnd-(intro-1.5),FILM_WIDTH,FILM_HEIGHT);
+  const shade=image(origin+"/brand/keep-film-shade.png",intro-KEEP_OPENING_PHOTO_FADE_SECONDS,filmEnd-(intro-KEEP_OPENING_PHOTO_FADE_SECONDS),FILM_WIDTH,FILM_HEIGHT);
   // Every independent text block has its own track; never overlap two
   // captions on one track or fade text between words.
   const tracks:Array<{clips:Clip[]}>= [
