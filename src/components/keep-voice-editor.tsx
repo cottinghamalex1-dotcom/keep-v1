@@ -1,5 +1,5 @@
 import { ArrowRight, Check, ChevronDown, Headphones, MessageCircle, Mic2, Pause, Play, Volume2, X } from "lucide-react";
-import { KEEP_VOICE_CHOICES } from "@/lib/keep-voice-profiles";
+import { KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { AudioMix, VoiceTone } from "@/lib/keep-project";
 
 type Props = {
@@ -46,14 +46,17 @@ export function KeepVoiceEditor({ hasVoice, duration, playing, tone, voiceVolume
       <span className="flex items-center gap-2"><Mic2 className="size-4"/> Check remote voice recordings</span><ArrowRight className="size-4"/>
     </button>}
 
-    <div className="mt-3 grid grid-cols-3 gap-2" aria-label="Voice sound options">
-      {KEEP_VOICE_CHOICES.map(item => <button key={item.key} type="button" disabled={!hasVoice}
+    {isRetiredVoiceTone(tone) && <p className="mt-3 text-[11px] text-[#BDB3AA]">Your previous voice sound is preserved until you choose a new one.</p>}
+    <div className="mt-3 space-y-3" aria-label="Voice sound options">
+      {KEEP_VOICE_GROUPS.map(group => <div key={group.title} role="group" aria-label={group.title}>
+        <h3 className="mb-1.5 text-[10px] font-semibold uppercase tracking-[.13em] text-[#BFB4A9]">{group.title}</h3>
+        <div className="grid grid-cols-3 gap-2">{group.choices.map(item => <button key={item.key} type="button" disabled={!hasVoice}
         onClick={() => onTone(item.key)} aria-pressed={tone === item.key}
         className={`keep-studio-choice relative min-h-[70px] min-w-0 px-2.5 py-2.5 text-left disabled:opacity-40 ${tone === item.key ? "keep-studio-choice--selected" : ""}`}>
         <span className="flex items-center justify-between gap-1 text-[12px] font-semibold text-[#F8F3EC]">{item.title}
           {tone === item.key && <Check className="size-3.5 shrink-0 text-[#E7D3B9]" />}</span>
         <span className="mt-1 block text-[10px] leading-[1.3] text-[#BFB4A9]">{item.description}</span>
-      </button>)}
+      </button>)}</div></div>)}
     </div>
 
     <details className="keep-studio-more mt-3">

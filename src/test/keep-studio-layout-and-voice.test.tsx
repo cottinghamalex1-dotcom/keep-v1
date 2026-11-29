@@ -5,7 +5,7 @@ import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
-import { KEEP_VOICE_CHOICES, KEEP_VOICE_PROFILES } from "@/lib/keep-voice-profiles";
+import { KEEP_VOICE_CHOICES, KEEP_VOICE_PROFILES, KEEP_VOICE_GROUPS, getVoiceProfile, recipientVoiceMix, publicationVoiceMix } from "@/lib/keep-voice-profiles";
 import { defaultAudioMix } from "@/lib/keep-project";
 
 afterEach(() => {cleanup();vi.restoreAllMocks();});
@@ -24,21 +24,34 @@ describe("resizable studio editing layout", () => {
 });
 
 describe("automatic voice polish", () => {
-  it("enhances all six voice profiles and provides distinct tone and compression settings", () => {
-    const {natural,clear,warm,studio,soft,vintage} = KEEP_VOICE_PROFILES;
-    expect(Object.keys(KEEP_VOICE_PROFILES)).toHaveLength(6);
-    expect(studio.compressorRatio).toBeGreaterThan(clear.compressorRatio);
-    expect(soft.highShelfDb).toBeLessThan(warm.highShelfDb);
-    expect(vintage.lowpassHz).toBeLessThan(soft.lowpassHz);
-    expect(vintage.highpassHz).toBeGreaterThan(clear.highpassHz);
-    expect(natural.compressorRatio).toBeGreaterThan(2);
-    expect(clear.compressorRatio).toBeGreaterThan(natural.compressorRatio);
-    expect(warm.compressorRatio).toBeGreaterThan(natural.compressorRatio);
-    expect(clear.highpassHz).toBeGreaterThan(natural.highpassHz);
-    expect(warm.highpassHz).toBeLessThan(natural.highpassHz);
-    expect(clear.presenceDb).toBeGreaterThan(natural.presenceDb + 2);
-    expect(warm.lowShelfDb).toBeGreaterThan(natural.lowShelfDb + 3);
-    expect(clear.highShelfDb).toBeGreaterThan(warm.highShelfDb + 5);
+  it("offers three natural and three creative effects, without selecting retired sounds", () => {
+    const {natural,warm,soft,vintage,radio,dreamscape} = KEEP_VOICE_PROFILES;
+    expect(KEEP_VOICE_GROUPS.map(group => group.choices.map(c => c.key))).toEqual([
+      ["natural","warm","soft"], ["vintage","radio","dreamscape"],
+    ]);
+    expect(KEEP_VOICE_CHOICES).toHaveLength(6);
+    expect(natural).toEqual({highpassHz:70,lowShelfDb:0,lowMidDb:-1,presenceHz:2850,presenceDb:1,highShelfDb:0,deEssDb:-1.5,lowpassHz:15000,compressorThreshold:-24,compressorRatio:2.3,compressorAttack:0.016,compressorRelease:0.24,makeUp:1.04});
+    expect(vintage).toEqual({highpassHz:280,lowShelfDb:-5,lowMidDb:2,presenceHz:1450,presenceDb:4.5,highShelfDb:-5,deEssDb:-3,lowpassHz:4400,compressorThreshold:-30,compressorRatio:4.2,compressorAttack:0.006,compressorRelease:0.20,makeUp:1.23});
+    expect(warm.lowShelfDb).toBeGreaterThan(getVoiceProfile("warm",1).lowShelfDb);
+    expect(warm.presenceDb).toBeLessThan(getVoiceProfile("warm",1).presenceDb);
+    expect(soft.highShelfDb).toBeLessThan(getVoiceProfile("soft",1).highShelfDb);
+    expect(soft.deEssDb).toBeLessThan(getVoiceProfile("soft",1).deEssDb);
+    expect(radio.lowpassHz).toBeLessThan(vintage.lowpassHz);
+    expect(radio.highpassHz).toBeGreaterThan(vintage.highpassHz);
+    expect(dreamscape.roomMix).toBeGreaterThan(0);
+    for (const tone of ["natural","warm","soft","vintage","radio","clear","studio"] as const) {
+      expect(getVoiceProfile(tone).roomMix).toBeUndefined();
+    }
+  });
+  it("preserves existing published Warm and Soft and marks new publications as enhanced", () => {
+    for (const tone of ["warm", "soft"] as const) {
+      const old = {...defaultAudioMix,voiceTone:tone};
+      expect(recipientVoiceMix(old)?.voiceTreatmentVersion).toBe(1);
+      expect(publicationVoiceMix(old)?.voiceTreatmentVersion).toBe(2);
+      expect(recipientVoiceMix(publicationVoiceMix(old))?.voiceTreatmentVersion).toBe(2);
+      expect(getVoiceProfile(tone,1)).not.toEqual(getVoiceProfile(tone,2));
+    }
+    expect(publicationVoiceMix(defaultAudioMix)).toEqual(defaultAudioMix);
   });
   it("makes voice profiles the essentials, and advanced volume options optional", () => {
     const onTone = vi.fn();

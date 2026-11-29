@@ -29,8 +29,9 @@ export type MediaItem = {
 };
 
 /** Per-track audio settings. Optional on KeepProject so older saved drafts load unchanged. */
-export type VoiceTone = "natural" | "clear" | "warm" | "studio" | "soft" | "vintage";
-export type AudioMix = { voiceMuted: boolean; musicMuted: boolean; fadeIn: number; fadeOut: number; ducking: boolean; voiceTone?: VoiceTone };
+// Retired IDs remain readable so older drafts and published Keeps retain their sound.
+export type VoiceTone = "natural" | "warm" | "soft" | "vintage" | "radio" | "dreamscape" | "clear" | "studio";
+export type AudioMix = { voiceMuted: boolean; musicMuted: boolean; fadeIn: number; fadeOut: number; ducking: boolean; voiceTone?: VoiceTone; voiceTreatmentVersion?: 1 | 2 };
 export const defaultAudioMix: AudioMix = { voiceMuted: false, musicMuted: false, fadeIn: 2.5, fadeOut: 3, ducking: true, voiceTone: "natural" };
 
 /** One interview answer. A future transcription/AI service consumes the audio blob

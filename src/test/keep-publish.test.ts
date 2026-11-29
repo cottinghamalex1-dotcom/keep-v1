@@ -59,7 +59,7 @@ describe('Publishing a Keep',()=>{
    expect(publicationSettings(project()).captionSize).toBeUndefined();
  });
  it('preserves the chosen voice treatment through server validation and recipient serialization',()=>{
-   for(const {key:voiceTone} of KEEP_VOICE_CHOICES){
+   for(const voiceTone of [...KEEP_VOICE_CHOICES.map(c=>c.key), "clear", "studio"] as const){
      const edited={...project(),audioMix:{voiceMuted:false,musicMuted:false,fadeIn:2.5,fadeOut:3,ducking:true,voiceTone}};
      const payload={...publicationSettings(edited),voicePath:`${owner}/publications/${id}/version/voice`,
        memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]};
@@ -67,6 +67,7 @@ describe('Publishing a Keep',()=>{
      expect(published.audioMix?.voiceTone).toBe(voiceTone);
      const delivered=manifestSchema.parse(JSON.parse(JSON.stringify(published)));
      expect(delivered.audioMix?.voiceTone).toBe(voiceTone);
+     expect(delivered.audioMix?.voiceTreatmentVersion).toBe(["warm","soft"].includes(voiceTone)?2:undefined);
    }
  });
  it('persists all four optional engraving fields and their exact order without changing legacy positions', async()=>{

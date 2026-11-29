@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
-import { KEEP_VOICE_CHOICES } from "@/lib/keep-voice-profiles";
+import { KEEP_VOICE_CHOICES, KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
 import { visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
@@ -114,7 +114,10 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
 
     <section className="keep-finish-section" aria-labelledby="finish-voice">
       <div className="mb-3"><h2 id="finish-voice" className="font-display text-[29px]">Your voice</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">{hasVoice ? "Tap play to compare each effect using your own voice. Choose the sound you love." : "Record your voice to hear and compare these effects."}</p></div>
-      <div className="grid grid-cols-1 gap-2.5 min-[375px]:grid-cols-2">{KEEP_VOICE_CHOICES.map((c) => {
+      {isRetiredVoiceTone(voiceTone) && <p className="mb-3 text-xs leading-5 text-muted-foreground">Your previous voice sound is preserved until you choose a new one.</p>}
+      <div className="grid grid-cols-1 gap-4 min-[375px]:grid-cols-2">{KEEP_VOICE_GROUPS.map(group => <div key={group.title} className="min-w-0 space-y-2.5" role="group" aria-label={group.title}>
+        <h3 className="text-[11px] font-semibold uppercase tracking-[.13em] text-[#766E66]">{group.title}</h3>
+        {group.choices.map((c) => {
         const chosen = voiceTone === c.key;
         const sampling = voiceSampling === c.key;
         return <div key={c.key} className={`keep-choice-bubble keep-finish-voice min-w-0 !p-0 ${chosen ? "keep-choice-bubble--selected" : ""}`}>
@@ -131,7 +134,8 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
             {sampling ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
           </button>
         </div>;
-      })}</div>
+        })}
+      </div>)}</div>
       {voiceSampling && <p role="status" className="mt-3 text-xs text-[#6A5849]">Playing your voice with the {KEEP_VOICE_CHOICES.find(c => c.key === voiceSampling)?.title} effect…</p>}
     </section>
 
