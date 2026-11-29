@@ -1,3 +1,4 @@
+import { KEEP_TARGET_LENGTH } from "@/lib/keep-length";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRight, Heart, MessageCircle, PenLine, Sparkles } from "lucide-react";
@@ -42,7 +43,7 @@ export function KeepInterviewIntro({ onReady }: Props) {
           Your best words are <span className="italic text-[#907359]">your own.</span>
         </h2>
         <p id="keep-interview-intro-description" className="mt-3 text-[12px] leading-[1.75] text-[#76675B]">
-          Keep will guide you through about 8–10 questions. A few things to remember as you tell your story:
+          Keep will guide you through about 8–10 questions, then shape your answers into a meaningful {KEEP_TARGET_LENGTH} finished Keep. A few things to remember as you tell your story:
         </p>
         <ul className="mt-5 space-y-4">
           {tips.map(({ Icon, text }, index) => <li key={index} className="flex items-start gap-3">
