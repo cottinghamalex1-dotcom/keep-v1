@@ -1,3 +1,5 @@
+import { KeepCoverPhotoDialog } from "./keep-cover-photo-dialog";
+import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { KeepOwnerCollaboration } from "./keep-owner-collaboration";
 import { useId, useState } from "react";
 import {
@@ -26,6 +28,7 @@ type Props = {
   activityFailed?: boolean;
   onCopy: () => void;
   onDelete: () => void;
+  onCoverChange?: ((choice: KeepCoverChoice) => void) | undefined;
 };
 
 const actionClass =
@@ -112,6 +115,7 @@ export function KeepLibraryActions({
   activityFailed,
   onCopy,
   onDelete,
+  onCoverChange,
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
@@ -163,6 +167,7 @@ export function KeepLibraryActions({
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
+          {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
           {(activity || activityFailed) && (
             <details className="keep-library-more-details">
