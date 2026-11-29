@@ -4,6 +4,11 @@ import type { MediaItem } from "@/lib/keep-project";
 
 type Transition = NonNullable<MediaItem["transition"]>;
 type Props = {
+  advanced?: boolean;
+  timing?: number | undefined;
+  timingBounds?: {min:number;max:number} | undefined;
+  onTiming?: (seconds: number) => void;
+  onPosition?: (position: number) => void;
   moments: MediaItem[];
   selectedIndex: number;
   onClose: () => void;
@@ -16,7 +21,7 @@ type Props = {
   onPreviewTransition: () => void;
   onRemove: () => void;
 };
-export function KeepPhotosEditor({ moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
+export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onPosition, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
   onMove, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
@@ -52,11 +57,21 @@ export function KeepPhotosEditor({ moments, selectedIndex, onClose, onSelect, on
           onClick={()=>onTransition(option.key)}
           className={`keep-studio-choice min-h-9 min-w-0 flex-1 px-1 text-[10px] disabled:opacity-30 ${(selected?.transition??"dissolve")===option.key?"keep-studio-choice--selected":""}`}>{option.label}</button>)}
     </div>
-    <details className="keep-studio-more mt-2">
+    <details open={advanced || undefined} className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] text-[#D7C2A6]">
         More photo tools <ChevronRight className="size-4" />
       </summary>
       <div className="space-y-3 border-t border-[#51463E] pt-3">
+        {advanced && selected && !selected.isSelfie && selected.source!=="text" && onPosition && <label className="block text-[12px]">Photo position <span className="float-right text-[#D7C2A6]">{Math.round(selected.focusX??50)}%</span>
+          <input aria-label="Photo position" className="w-full mt-2" type="range" min={0} max={100} value={selected.focusX??50} onChange={e=>onPosition(Number(e.target.value))}/>
+        </label>}
+        {timing!==undefined && timingBounds && onTiming && <div className="block text-[12px]">Time on screen <span className="float-right text-[#D7C2A6]">{timing.toFixed(1)} seconds</span>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button type="button" aria-label="Shorten photo time" disabled={timing<=timingBounds.min+.001} onClick={()=>onTiming(timing-0.5)} className="keep-studio-secondary-action justify-center disabled:opacity-40">− 0.5 sec</button>
+            <button type="button" aria-label="Lengthen photo time" disabled={timing>=timingBounds.max-.001} onClick={()=>onTiming(timing+0.5)} className="keep-studio-secondary-action justify-center disabled:opacity-40">+ 0.5 sec</button>
+          </div>
+          <p className="mt-2 text-[11px] leading-4 text-[#BDB1A5]">Other photos adjust to keep the film in sync with your voice.</p>
+        </div>}
         <p className="text-[11px] leading-5 text-[#BDB1A5]">Drag the photo in the preview above to adjust framing. Gentle motion is applied automatically.</p>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" disabled={selectedIndex===0} onClick={()=>onMove(selectedIndex,selectedIndex-1)} className="keep-studio-secondary-action justify-center disabled:opacity-40"><ChevronLeft className="size-4"/> Earlier</button>

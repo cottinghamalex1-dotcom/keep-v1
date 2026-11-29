@@ -39,7 +39,8 @@ import { KeepSelfieEditor } from "@/components/keep-selfie-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { hasSavedVoice, nextAfterMessage, nextAfterMedia, nextAfterVoice, resumeKeepRecordingFlow, usesRemoteRecording } from "@/lib/keep-recording-flow";
 import { composeSelfieStory, withoutSelfieScenes } from "@/lib/keep-selfie-story";
-import { KeepFinishingChoices } from "@/components/keep-finishing-choices";
+import { KeepCreativeChoices, KeepCreativeLevelSelector, KeepCreativeReady } from "@/components/keep-creative-level";
+import { creativeContext, creativeLevel, curatedCreativeSettings, photoTimingBounds, resizePhotoTiming, visibleCreativeTools, type CreativeLevel } from "@/lib/keep-creative-level";
 import { KeepAskAIModal, KeepWordChanges } from "@/components/keep-ask-ai-modal";
 import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
@@ -90,7 +91,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "home" | "you" | "detail" | "recipient" | "occasion" | "voices" | "intent" | "collaboration" | "path" | "interview" | "summary" | "messageGenerating" | "write" | "message" | "recordPrep" | "record" | "groupRecord" | "remoteInvite" | "recorded" | "memories" | "framing" | "storyStyle" | "generating" | "editor" | "preview" | "recipientReveal" | "recipientPreview" | "giveReady" | "card" | "success";
-type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Selfie";
+type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Selfie" | "Words";
 const creationScreens: Screen[] = ["recipient", "occasion", "voices", "intent", "collaboration", "path", "interview", "summary", "messageGenerating", "write", "message", "recordPrep", "record", "groupRecord", "remoteInvite", "recorded", "memories", "framing", "storyStyle", "generating", "editor", "preview", "recipientPreview", "card", "success"];
 const resumeScreen = (s: string): Screen => resumeKeepCreationStage(s) as Screen;
 
@@ -202,6 +203,9 @@ function KeepApp() {
   const [resumeError, setResumeError] = useState("");
   const [editorPanel, setEditorPanel] = useState<Mode | null>(null);
   const [editorExpanded, setEditorExpanded] = useState(false);
+  const currentCreativeLevel = creativeLevel(project);
+  const creativeMode = creativeContext(project);
+  const fineTuning = currentCreativeLevel === "detail";
   const [studioPreviewSize, setStudioPreviewSize] = useState(DEFAULT_PREVIEW_SIZE);
   useEffect(() => {
     try {
@@ -1235,7 +1239,7 @@ function KeepApp() {
   const narrationLengthText = guidanceSeconds ? (guidanceSeconds < 60 ? `${Math.round(guidanceSeconds)} seconds` : `${Math.floor(guidanceSeconds / 60)} min${Math.round(guidanceSeconds % 60) ? ` ${Math.round(guidanceSeconds % 60)} sec` : ""}`) : "";
 
   const suggestedStyle = recommendedStyle(personalMedia.length, rec?.durationSec ?? 150);
-  const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : suggestedStyle;
+  const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : project.creativeLevel !== undefined && personalMedia.length ? "memories" : suggestedStyle;
   const createStory = () => {
     const duration = rec?.durationSec ?? 150;
     const selfieTakes=project.selfieVideos??[];
@@ -1243,15 +1247,30 @@ function KeepApp() {
       : chosenStyle === "memories" && personalMedia.length
         ? spreadMemories(personalMedia, duration)
         : arrangeWords(personalMedia, project.messageParagraphs, duration);
-    const media=composeSelfieStory(base,selfieTakes,duration,project);
-    patch({ memories: media, selfieBaseMedia:base, creationStyle: chosenStyle });
+    // A returning creator can change their involvement without rebuilding or
+    // losing manual photo timing, placement, captions, or soundtrack choices.
+    if (!project.creativePrepared || !project.memories.length) {
+      const media=composeSelfieStory(base,selfieTakes,duration,project);
+      patch({ ...curatedCreativeSettings(project), memories: media, selfieBaseMedia:base, creationStyle: chosenStyle, creativePrepared: true });
+    }
     setFrame(0);
     setEditorTime(0);
     setEditorPlaying(false);
-    setEditorPanel(null);
-    setEditorExpanded(false);
+    setEditorPanel(currentCreativeLevel === "beautiful" ? null : currentCreativeLevel === "detail" ? "Memories" : "Music");
+    setEditorExpanded(currentCreativeLevel !== "beautiful");
     setGeneration(0);
     go("generating");
+  };
+  const changeCreativeLevel = (level: CreativeLevel) => {
+    if (project.restoreIncomplete) return;
+    patch({creativeLevel:level, creativePrepared:true});
+    setEditorPlaying(false);
+    editorAudioRef.current?.pause();
+    stopMusicSample();
+    setMusicSampling("");
+    setCompareOriginalStyle(false);
+    setEditorExpanded(level !== "beautiful");
+    setEditorPanel(level === "beautiful" ? null : level === "detail" ? "Memories" : "Music");
   };
   const frames = project.memories;
   const shown = frames.length ? frames : sampleMemories();
@@ -2355,7 +2374,7 @@ function KeepApp() {
           <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#44382B] text-white"><Check className="size-3.5" /></span>
           <p className="text-[12px] leading-5 text-[#554639]"><strong className="font-semibold">Keep AI updated your message.</strong> The revised wording is highlighted below. Tap any highlighted paragraph to edit it yourself.</p>
         </div>}
-        {isTogether && <KeepTranscriptOrder key={project.publicationId} project={project} onApply={change => {
+        {project.messageParagraphs.length>1 && <KeepTranscriptOrder allowSolo key={project.publicationId} project={project} onApply={change => {
           patch(change);
           setActiveParagraph(0);
           setAppliedAiOriginal(null);
@@ -2633,26 +2652,12 @@ function KeepApp() {
       onClose={() => { setSelfieBackupOpen(false); if (screen === "framing") back(); }}
       onVoice={() => continueToRecording("photos")}
       onSelfie={() => continueToRecording("selfie")} />}
-    {screen === "storyStyle" && <>{top()}<KeepFinishingChoices
-      captionStyle={project.captionStyle}
-      musicMood={project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood}
-      visualStyle={project.visualStyle}
-      voiceTone={mix.voiceTone ?? "natural"}
-      tracks={tracks}
-      looks={styles}
-      previewMedia={personalMedia.find((moment) => !!moment.url)}
-      musicSampling={musicSampling}
-      voiceSampling={voiceSampling}
-      hasVoice={!!rec?.audioUrl && !rec.demo}
-      onCaption={(captionStyle) => patch({ captionStyle })}
-      onMusic={(musicMood) => patch({ musicMood })}
-      onSample={(track) => { void toggleMusicSample(track); }}
-      onStyle={(visualStyle) => patch({ visualStyle })}
-      onVoice={(voiceTone) => patchMix({ voiceTone })}
-      onVoiceSample={(tone) => { void toggleVoiceSample(tone); }}
-      onCreate={() => { stopVoiceSample(); createStory(); }}
+    {screen === "storyStyle" && <>{top()}<KeepCreativeChoices
+      level={currentCreativeLevel} context={creativeMode} disabled={busy || !!project.restoreIncomplete}
+      onChange={(level) => patch({ creativeLevel: level, ...(project.creativeLevel === undefined ? { creativePreservePreferences: true } : {}) })}
+      onCreate={() => { stopVoiceSample(); stopMusicSample(); createStory(); }}
     /></>}
-    {screen === "generating" && <div className="flex keep-h-screen flex-col items-center justify-center px-8 text-center"><div className="relative mb-14 flex size-30 items-center justify-center"><div className="pulse-ring absolute inset-0 rounded-full border border-accent" /><Sparkles className="size-8 text-accent" /></div><h1 key={generation} className="display min-h-32 text-5xl page-enter">{["Gathering your moments…", "Bringing your voice and music together…", "Building your Keep…", "Your film is almost ready…"][generation]}</h1><p className="mt-8 max-w-xs text-xs leading-6 text-muted-foreground">Your selections are coming together into one personal film.</p></div>}
+    {screen === "generating" && <div className="flex keep-h-screen flex-col items-center justify-center px-8 text-center"><div className="relative mb-14 flex size-30 items-center justify-center"><div className="pulse-ring absolute inset-0 rounded-full border border-accent" /><Sparkles className="size-8 text-accent" /></div><h1 key={generation} className="display min-h-32 text-5xl page-enter">{["Gathering your moments…", "Bringing your voice and music together…", "Building your Keep…", "Your film is almost ready…"][generation]}</h1><p className="mt-8 max-w-xs text-xs leading-6 text-muted-foreground">Your words and moments are coming together into one personal film.</p></div>}
     {screen === "editor" && selected && <div className={`keep-studio ${editorExpanded ? "keep-studio--expanded" : "keep-studio--immersive"}`} style={{ "--keep-studio-stage-size": `${studioPreviewSize}%` } as CSSProperties}>
       {project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#AD8F66] bg-[#30281F] px-3 py-3 text-white">
         <p className="text-xs leading-5">Your Keep is open. {project.restoreMissingCount ?? "Some"} files still need restoring. Your saved cloud copy is safe. Cloud saving is paused; tap Retry before making edits.</p>
@@ -2697,10 +2702,10 @@ function KeepApp() {
               {editorPlaying ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-8" fill="currentColor" />}
             </button>}
             <button type="button" aria-label={editorExpanded ? "Hide editing tools" : "Open editing tools"} aria-expanded={editorExpanded}
-              onClick={() => { setEditorPlaying(false); setEditorExpanded((value) => !value); setEditorPanel(editorExpanded ? null : "Memories"); }}
+              onClick={() => { if (editorExpanded) { setEditorPlaying(false); setEditorExpanded(false); setEditorPanel(null); } else changeCreativeLevel(currentCreativeLevel === "beautiful" ? "personal" : currentCreativeLevel); }}
               className="keep-studio-edit-toggle absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-xl bg-black/45 px-5 py-2 text-white backdrop-blur-sm">
               <ChevronRight className={`size-5 transition-transform ${editorExpanded ? "rotate-90" : "-rotate-90"}`} strokeWidth={3} />
-              <span className="text-[11px] font-semibold">{editorExpanded ? "Close editor" : "Edit"}</span>
+              <span className="text-[11px] font-semibold">{editorExpanded ? "Close tools" : "Personalize"}</span>
             </button>
           </div>
         </div>
@@ -2708,6 +2713,7 @@ function KeepApp() {
 
 
 
+      {!editorExpanded && currentCreativeLevel === "beautiful" && <KeepCreativeReady context={creativeMode} onPersonalize={()=>changeCreativeLevel("personal")} onDetail={()=>changeCreativeLevel("detail")} />}
       {!editorExpanded && <section className="keep-studio-preview-controls" aria-label="Preview playback">
         <button type="button" aria-label={editorPlaying ? "Pause preview" : "Play preview"}
           onClick={() => {
@@ -2726,8 +2732,10 @@ function KeepApp() {
 
       {editorExpanded && <KeepStudioResize size={studioPreviewSize} onSize={updateStudioPreviewSize} />}
       <div className="keep-studio-workspace" key={editorPanel ?? "preview"}>
+      <KeepCreativeLevelSelector level={currentCreativeLevel} onChange={changeCreativeLevel} />
       {(editorPanel === "Music" || editorPanel === "Captions" || editorPanel === "Style") && <div className={`border-t border-border/60 bg-card/55 backdrop-blur-md page-enter ${editorPanel === "Captions" || editorPanel === "Music" || editorPanel === "Style" ? "" : "px-5 py-3"}`}>
         {editorPanel === "Music" && <KeepMusicEditor
+          advanced={fineTuning}
           tracks={tracks}
           selected={project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood}
           sampling={musicSampling}
@@ -2746,6 +2754,7 @@ function KeepApp() {
           }}
         />}
         {editorPanel === "Captions" && <KeepCaptionEditor
+          advanced={fineTuning}
           cues={project.captionCues}
           time={editorTime}
           style={project.captionStyle}
@@ -2795,6 +2804,20 @@ function KeepApp() {
       </div>}
 
       {editorPanel === "Memories" && <KeepPhotosEditor
+        advanced={fineTuning}
+        timing={fineTuning && frames.length ? sceneDuration(shown, frame % shown.length, editorDuration) : undefined}
+        timingBounds={fineTuning && frames.length ? photoTimingBounds(shown,frame % shown.length,editorDuration) : undefined}
+        onTiming={(seconds) => {
+          const index=frame % shown.length;
+          const moments=resizePhotoTiming(shown,index,seconds,editorDuration);
+          if(moments===shown)return;
+          setEditorPlaying(false);
+          const durations=new Map(moments.map(m=>[m.id,m.displayDurationSec]));
+          setProject(previous=>({...previous,memories:moments,selfieBaseMedia:(previous.selfieBaseMedia??[]).map(m=>durations.has(m.id)?{...m,displayDurationSec:durations.get(m.id)}:m)}));
+          seekEditor(sceneSeekTime(moments,index,editorDuration));
+          setFrame(index);
+        }}
+        onPosition={(focusX) => updateSelectedMoment({focusX})}
         moments={shown}
         selectedIndex={frame % shown.length}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
@@ -2829,6 +2852,7 @@ function KeepApp() {
       />}
 
       {editorPanel === "Voice" && <KeepVoiceEditor
+        advanced={fineTuning}
         hasVoice={!!rec?.audioUrl && !rec.demo}
         duration={rec?.durationSec}
         playing={editorPlaying}
@@ -2849,13 +2873,18 @@ function KeepApp() {
         }:undefined}
       />}
 
+      {editorPanel === "Words" && fineTuning && <section className="keep-studio-compact p-4" aria-label="Words and speaking order">
+        <h2 className="font-display text-[25px]">Give your words the right flow.</h2>
+        <p className="mt-2 text-sm leading-6 text-[#D7C2A6]">Paragraph ordering takes place before recording and approval, keeping every voice in sync with its words.</p>
+        <button type="button" className="keep-studio-secondary-action mt-4 w-full justify-center" onClick={editWordsFromEditor}><BookOpen className="size-4"/> Review your message</button>
+      </section>}
       </div>
-      <nav className="keep-studio-tools" aria-label="Editing tools">
-        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
+      <nav className={`keep-studio-tools ${fineTuning?"keep-creative-detail-tools":""}`} style={{gridTemplateColumns:fineTuning?"repeat(7,minmax(45px,1fr))":"repeat(4,minmax(0,1fr))"}} aria-label="Editing tools">
+        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).filter(({panel})=>visibleCreativeTools(currentCreativeLevel).includes(panel)).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
           stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false);
           // The caption and photo fields must not jump to another scene
           // mid-edit when the narration advances in the background.
-          if (panel === "Captions" || panel === "Memories" || panel === "Selfie") {
+          if (panel === "Captions" || panel === "Memories" || panel === "Selfie" || panel === "Words") {
             setEditorPlaying(false);
             editorAudioRef.current?.pause();
           }

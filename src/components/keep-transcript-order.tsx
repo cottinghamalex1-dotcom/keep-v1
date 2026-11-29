@@ -8,12 +8,13 @@ import { applyTranscriptOrder, arrangeTranscript, moveTranscriptPart, transcript
 
 type Props = {
   project: KeepProject;
+  allowSolo?: boolean;
   onApply: (change: Pick<KeepProject, "messageParagraphs" | "paragraphSpeakers">) => void;
 };
 
 /** Only mounted in the authenticated creator's message editor, never in the
  * guest contribution route. The preview doesn't change a draft until applied. */
-export function KeepTranscriptOrder({ project, onApply }: Props) {
+export function KeepTranscriptOrder({ project, onApply, allowSolo = false }: Props) {
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -73,7 +74,8 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
   };
   const speakerName = (id: string) => project.contributors?.find(person => person.id === id)?.name || "Contributor";
   const controlClass = "flex size-11 shrink-0 items-center justify-center rounded-xl border border-[#D8CCBF] bg-[#FFFDF9] text-[#44382B] transition-colors hover:bg-[#EEE5D9] disabled:opacity-30";
-  if (project.voiceMode !== "together" || (project.contributors?.length ?? 0) < 2 || parts.length < 2) return null;
+  const collaborative = project.voiceMode === "together" && (project.contributors?.length ?? 0) > 1;
+  if ((!collaborative && !allowSolo) || parts.length < 2) return null;
   return <section className="mb-6 rounded-2xl border border-[#D8CCBF] bg-[#FFFDF9] p-4">
     <div className="flex items-center gap-3">
       <div className="grid size-11 shrink-0 place-items-center rounded-full border border-[#D7C9B9] bg-[#EEE5D9] text-[#594735]">
@@ -81,7 +83,7 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
       </div>
       <div className="min-w-0 flex-1">
         <h2 className="font-display text-xl leading-tight">Arrange the transcript.</h2>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">{locked ? "The order is locked to protect words already shared for review or recorded." : "Decide how the voices flow before approving the message. Only you, the creator, can change the order."}</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">{locked ? "The order is locked to protect words already shared for review or recorded." : collaborative ? "Decide how the voices flow before approving the message. Only you, the creator, can change the order." : "Arrange the paragraphs in the order you want to read them, before recording."}</p>
       </div>
     </div>
     {!locked && <button type="button" disabled={busy} onClick={() => void begin()} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#28231F] px-3 text-sm font-medium text-[#FAF8F5] disabled:opacity-55">
@@ -93,9 +95,9 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
         <div className="pr-6">
           <p className="eyebrow">CREATOR ONLY · SPEAKING ORDER</p>
           <DialogTitle className="mt-2 font-display text-[30px] font-normal leading-tight">Make the story flow.</DialogTitle>
-          <DialogDescription className="mt-2 text-sm leading-6">Move any paragraph up or down, or choose a starting arrangement. The words stay with their original speaker.</DialogDescription>
+          <DialogDescription className="mt-2 text-sm leading-6">{collaborative ? "Move any paragraph up or down, or choose a starting arrangement. The words stay with their original speaker." : "Move your paragraphs up or down to shape the flow of your message."}</DialogDescription>
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        {collaborative && <div className="grid grid-cols-2 gap-2.5">
           {([
             { mode: "grouped", label: "Group by contributor", firstLine: "Group by", secondLine: "contributor", sequence: [0, 0, 1, 1] },
             { mode: "alternating", label: "Alternate contributors", firstLine: "Alternate", secondLine: "contributors", sequence: [0, 1, 0, 1] },
@@ -124,7 +126,7 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
               </span>
             </button>
           ))}
-        </div>
+        </div>}
         <ol aria-label="Speaking order" className="space-y-2">
           {order.map((index, position) => {
             const part = parts[index];
@@ -132,7 +134,7 @@ export function KeepTranscriptOrder({ project, onApply }: Props) {
             return <li key={index} className="flex items-center gap-3 rounded-xl border border-[#E6DCD0] bg-[#FAF7F2] p-3">
               <div className="grid size-7 shrink-0 place-items-center rounded-full bg-[#EDE4D8] text-xs font-medium text-[#594735]">{position + 1}</div>
               <div className="min-w-0 flex-1">
-                <p className="break-words text-sm font-semibold">{speakerName(part.speaker)}</p>
+                <p className="break-words text-sm font-semibold">{collaborative ? speakerName(part.speaker) : "Paragraph " + (position + 1)}</p>
                 <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-5 text-[#6A5849]">{part.text.trim() || "Empty paragraph"}</p>
               </div>
               <div className="flex shrink-0 flex-col gap-1 sm:flex-row">
