@@ -1,7 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildShotstackEdit, filmDuration, type ShotstackSources, type RenderProject } from "./shotstack.ts";
 import { inspectStill, probeDimensions, type MediaDimensions } from "./media-metadata.ts";
-import { renderRevisionHash, PREVIOUS_RENDER_COMPOSITION_VERSION, OLDER_RENDER_COMPOSITION_VERSION } from "./revision.ts";
+import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revision.ts";
+import { captionLayout } from "./composition.ts";
+import { verifyCaptionFont } from "./caption-font-preflight.ts";
 import { soundtrackPath, soundtrackDuration, soundtrackDurationMatches } from "./soundtrack.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
@@ -90,12 +92,12 @@ Deno.serve(async (req: Request) => {
   const findJob = (hash: string) => admin.from("keep_render_jobs").select("*")
     .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", hash).maybeSingle();
   let {data: found} = await findJob(revision);
-  // Do not strand a paid render submitted just before an audio engine upgrade.
+  // Do not strand a paid render submitted just before a composition engine upgrade.
   // Only the exact same authorized published snapshot may finish an older job.
   // Completed old versions remain available via keep-publish, and a new start
-  // after completion uses the current locked soundtrack revision.
+  // after completion uses the current composition revision.
   if (!found && ["status","start","recover"].includes(String(request.action))) {
-    for (const version of [PREVIOUS_RENDER_COMPOSITION_VERSION, OLDER_RENDER_COMPOSITION_VERSION]) {
+    for (const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
       const oldRevision = await renderRevisionHash(project, version);
       const {data: old} = await findJob(oldRevision);
       if (old && (["queued","rendering"].includes(old.status) || (request.action === "recover" && old.status === "failed" && old.provider_render_id))) {
@@ -210,6 +212,10 @@ Deno.serve(async (req: Request) => {
   if(!Array.isArray(renderProject.memories) || !renderProject.memories.length ||
      !Number.isFinite(renderProject.voiceDuration) || renderProject.voiceDuration<=0 || renderProject.voiceDuration>7200)
     return fail("The Keep timeline is incomplete.");
+  // Check before creating/resetting a job or submitting anything to Shotstack.
+  if (renderProject.captionStyle !== "None" && cues.length &&
+      !await verifyCaptionFont(captionLayout(renderProject.captionStyle).fontFace))
+    return fail("Keep could not verify the selected caption font. Your edits are saved. Try rendering again shortly; no video was submitted.", 503);
   const expected=filmDuration(renderProject);
   // Only reset a failed job after the nonbillable project validation. The
   // compare-and-set prevents two concurrent retries creating duplicate renders.

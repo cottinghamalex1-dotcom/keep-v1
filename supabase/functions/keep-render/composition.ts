@@ -201,9 +201,13 @@ export function captionLayout(style: string, position: CaptionPosition = "bottom
   const choice = CAPTION_CHOICES.find(item => item.name === style);
   const scale = normalizeCaptionSize(captionSize) / 100;
   const size = Math.round((choice?.baseSize ?? 72) * scale);
+  const weight = choice?.weight ?? 400;
+  // Every caption face has a unique embedded name and fixed weight/optical size.
+  // Both the responsive browser caption and Shotstack load this exact TTF.
+  const fontFace = "KeepCaption" + (choice?.font === "display" ? "Serif" : "Sans") + weight + (choice?.italic ? "Italic" : "");
   return {
     font: FILM_FONTS[choice?.font ?? "sans"],
-    fontSize: size, weight: choice?.weight ?? 400,
+    fontFace, fontSize: size, weight,
     italic: choice?.italic ?? false, lineHeight: 1.25,
     letterSpacing: (choice?.letterSpacing ?? 0) * scale,
     textTransform: choice?.textTransform ?? "none",

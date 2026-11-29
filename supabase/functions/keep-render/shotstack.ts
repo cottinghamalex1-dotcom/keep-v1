@@ -43,6 +43,7 @@ const tween=(from:number,to:number,start:number,length:number):Tween=>({
 });
 const fontFiles={sans:"DM-Sans",display:"Playfair-Display",italic:"Playfair-Display-Italic"};
 const fonts=Object.values(fontFiles).map(name=>({src:origin+"/fonts/"+name+".ttf"}));
+export const captionFontUrl = (face:string) => origin+"/fonts/captions/"+face+".ttf";
 const image=(src:string,start:number,length:number,width:number,height:number,position="center",offset?:Clip["offset"]):Clip=>({
   asset:{type:"image",src},start:round(start),length:round(length),width,height,fit:"cover",position,...(offset?{offset}:{}),
 });
@@ -193,8 +194,9 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
   const captions=project.captionStyle==="None"?[]:captionDisplayIntervals(project.captionCues??[],project.voiceDuration).map(c=>{
     const position=layout.align==="middle"?"center":layout.align;
     const offsetY=layout.align==="top"?-layout.top:layout.align==="bottom"?1-layout.top:0;
-    return richText(c.text,intro+c.start,c.end-c.start,{font:layout.font==="DM Sans"?fontFiles.sans:layout.italic?fontFiles.italic:fontFiles.display,
-      size:layout.fontSize,weight:layout.weight,italic:layout.italic,color:layout.color,lineHeight:layout.lineHeight,letterSpacing:layout.letterSpacing || undefined,textTransform:layout.textTransform,
+    return richText(c.text,intro+c.start,c.end-c.start,{font:layout.fontFace,
+      // The fixed face already contains its italic glyphs; no synthetic italic.
+      size:layout.fontSize,weight:layout.weight,color:layout.color,lineHeight:layout.lineHeight,letterSpacing:layout.letterSpacing || undefined,textTransform:layout.textTransform,
       width:Math.round(FILM_WIDTH*layout.width),height:Math.round(FILM_HEIGHT*0.72),position,align:layout.align,offsetY,shadow:true});
   }).filter(c=>c.length>=0.033);
   const card=cards(project,intro,voiceEnd,filmEnd);
@@ -235,7 +237,7 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     });
     tracks.push({clips});
   }
-  return {timeline:{background:FILM_BACKGROUND,fonts,tracks:tracks.filter(t=>t.clips.length)},output:{
+  return {timeline:{background:FILM_BACKGROUND,fonts:captions.length?[...fonts,{src:captionFontUrl(layout.fontFace)}]:fonts,tracks:tracks.filter(t=>t.clips.length)},output:{
     format:"mp4",size:{width:1080,height:1920},fps:30,quality:"high",destinations:[{provider:"shotstack",exclude:true}],
   }};
 }

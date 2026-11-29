@@ -40,7 +40,7 @@ export function KeepCaptionEditor({
     return <button key={name} type="button" onClick={() => onChangeStyle(name)}
       aria-pressed={style === name} aria-label={name === "None" ? "Hide captions" : name} title={note}
       className={`keep-studio-choice min-h-11 min-w-0 px-1.5 text-[11px] leading-snug ${style === name ? "keep-studio-choice--selected" : ""}`}
-      style={{ fontFamily: layout.font === "Playfair Display" ? "var(--font-display)" : "var(--font-sans)", fontWeight: layout.weight, fontStyle: layout.italic ? "italic" : "normal", letterSpacing: layout.letterSpacing / 6 + "px", textTransform: layout.textTransform }}>
+      style={{ fontFamily: layout.fontFace, fontSynthesis: "none", fontWeight: layout.weight, fontStyle: layout.italic ? "italic" : "normal", letterSpacing: layout.letterSpacing / 6 + "px", textTransform: layout.textTransform }}>
       {name === "None" ? "Hide" : name}
     </button>;
   };
