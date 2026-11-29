@@ -561,8 +561,8 @@ export function KeepDetailsDialog({ keep }: { keep: KeepLibraryItem }) {
           </div>
           <div className="keep-details-footer">
             <Dialog.Close asChild>
-              <button type="button" className="keep-premium-action min-h-12 w-full">
-                Back to your Keeps
+              <button type="button" className="keep-home-create-cta keep-library-view-button">
+                <span className="keep-library-view-button__content">Back to your Keeps</span>
               </button>
             </Dialog.Close>
           </div>
