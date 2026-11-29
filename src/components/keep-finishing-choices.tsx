@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
 import { KEEP_VOICE_CHOICES, KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
-import { visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
+import { captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
 type Track = { name: string; note: string; group: string };
 type Look = { name: string; note: string };
@@ -45,9 +45,10 @@ const captionTitleStyles: Record<string, string> = {
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 function CaptionChoice({ name, note, chosen, onSelect }: { name: string; note: string; chosen: boolean; onSelect: () => void }) {
+  const layout = captionLayout(name);
   return <button type="button" aria-pressed={chosen} aria-label={`Caption style: ${name}. ${note}`} onClick={onSelect}
     className={`keep-choice-bubble keep-finish-choice relative min-h-[90px] flex-col !items-start !justify-center gap-1.5 ${chosen ? "keep-choice-bubble--selected" : ""}`}>
-    <span className={`block w-full pr-6 text-left leading-tight ${captionTitleStyles[name] ?? "font-sans text-xl"}`}>{name}</span>
+    <span className={`block w-full pr-6 text-left leading-tight ${captionTitleStyles[name] ?? "font-sans text-xl"}`} style={{fontFamily:layout.fontFace,fontWeight:layout.weight,fontStyle:layout.italic?"italic":"normal",fontSynthesis:"none",textTransform:layout.textTransform}}>{name}</span>
     {chosen && <span className="keep-choice-check absolute right-3 top-3 !size-5"><Check className="!size-3" strokeWidth={2.7} /></span>}
     <span className="block text-left text-[11px] leading-4 text-muted-foreground">{note}</span>
   </button>;

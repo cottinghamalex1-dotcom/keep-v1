@@ -3,9 +3,10 @@ import {
   CAPTION_CHOICES, captionAtTime, captionDisplayIntervals, captionLayout, cameraMotion, cameraGeometry,
   coverCrop, sceneBoundary, filmCardLayout, keepOpeningLeadSeconds, transitionSeconds,
 } from "../../supabase/functions/keep-render/composition";
-import { buildShotstackEdit, filmDuration, type RenderProject, type ShotstackSources } from "../../supabase/functions/keep-render/shotstack";
+import { buildShotstackEdit, captionFontUrl, filmDuration, type RenderProject, type ShotstackSources } from "../../supabase/functions/keep-render/shotstack";
 import { imageDimensions, probeDimensions } from "../../supabase/functions/keep-render/media-metadata";
-import { renderRevisionHash } from "../../supabase/functions/keep-render/revision";
+import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "../../supabase/functions/keep-render/revision";
+import { renderRevisionHash as collaborationHash } from "../../supabase/functions/keep-remote-voices/revision";
 import { renderRevisionHash as recipientHash } from "../../supabase/functions/keep-publish/revision";
 
 const p=():RenderProject=>({
@@ -44,7 +45,7 @@ describe("editor to MP4 composition parity",()=>{
     expect(clip.position).toBe(position==="middle"?"center":position);
     expect(clip.offset?.y).toBeCloseTo(position==="top"?-layout.top:position==="bottom"?1-layout.top:0,3);
     expect(clip.width).toBe(Math.round(1080*layout.width));
-    expect(clip.asset.font).toMatchObject({family:"Playfair-Display-Italic",color:"#FFFFFF",size:90,style:"italic"});
+    expect(clip.asset.font).toMatchObject({family:"KeepCaptionSerif400Italic",color:"#FFFFFF",size:90,weight:"400"});
     expect(clip.length).toBeGreaterThan(0);
   });
   it.each([50, 75, 100, 125, 150])("preserves caption font and position at %i%% size in the MP4", captionSize => {
@@ -53,16 +54,19 @@ describe("editor to MP4 composition parity",()=>{
     const base=captionLayout(project.captionStyle,project.captionPosition,project.captionLines);
     expect(layout).toEqual({...base,fontSize:Math.round(base.fontSize*captionSize/100)});
     const clip=buildShotstackEdit(project,s()).timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.text===project.captionCues[0]!.text)!;
-    expect(clip.asset.font).toMatchObject({family:"Playfair-Display-Italic",size:layout.fontSize,style:"italic"});
+    expect(clip.asset.font).toMatchObject({family:"KeepCaptionSerif400Italic",size:layout.fontSize,weight:"400"});
     expect(clip.position).toBe("bottom");
     expect(clip.width).toBe(Math.round(1080*base.width));
   });
   it.each(CAPTION_CHOICES.filter(c=>c.name!=="None").map(c=>c.name))("uses the shared %s caption design in the MP4",captionStyle=>{
     const project={...p(),captionStyle,captionSize:125};
     const layout=captionLayout(captionStyle,project.captionPosition,project.captionLines,project.captionSize);
-    const clip=buildShotstackEdit(project,s()).timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.text===project.captionCues[0]!.text)!;
+    const edit=buildShotstackEdit(project,s());
+    const clip=edit.timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.text===project.captionCues[0]!.text)!;
+    expect(edit.timeline.fonts).toContainEqual({src:captionFontUrl(layout.fontFace)});
+    expect(clip.asset.font).not.toHaveProperty("style");
     expect(clip.asset.font).toMatchObject({
-      family:layout.font==="DM Sans"?"DM-Sans":layout.italic?"Playfair-Display-Italic":"Playfair-Display",
+      family:layout.fontFace,
       size:layout.fontSize,weight:String(layout.weight),color:layout.color,
     });
     const textStyle=clip.asset.style as {letterSpacing?:number;textTransform?:string};
@@ -109,7 +113,7 @@ describe("editor to MP4 composition parity",()=>{
         expect(c.offset?.y).toBeCloseTo(0.5-(e.top+e.height/2)/1920,3);
       }
     }
-    expect(edit.timeline.fonts).toHaveLength(3);
+    expect(edit.timeline.fonts).toHaveLength(4);
     expect(edit.output).toMatchObject({format:"mp4",size:{width:1080,height:1920},fps:30,quality:"high"});
     expect(Math.max(...clips.map(c=>c.start+c.length))).toBeCloseTo(filmDuration(project),3);
   });
@@ -118,6 +122,11 @@ describe("editor to MP4 composition parity",()=>{
     const old=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(project)))),n=>n.toString(16).padStart(2,"0")).join("");
     const current=await renderRevisionHash(project);
     expect(current).not.toBe(old);expect(current).toBe(await recipientHash(project));
+    expect(current).toBe(await collaborationHash(project));
+    for (const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
+      expect(current).not.toBe(await renderRevisionHash(project,version));
+      expect(await recipientHash(project,version)).toBe(await collaborationHash(project,version));
+    }
     expect(current).not.toBe(await renderRevisionHash({...project,captionPosition:"top"}));
     expect(current).not.toBe(await renderRevisionHash({...project,captionSize:125}));
   });

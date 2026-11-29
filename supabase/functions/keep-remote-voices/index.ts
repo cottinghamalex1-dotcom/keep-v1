@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 import { collaborationProgress, publishedMember, type CollaborationDraft, type FilmStatus } from "./collaboration.ts";
-import { renderRevisionHash } from "./revision.ts";
+import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revision.ts";
 import { reusableInviteToken, reusableInviteId, verifyReusableInviteToken } from "./invite-links.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
@@ -121,9 +121,20 @@ async function ownedKeep(keepId: string, ownerId: string) {
 async function publishedFilmStatus(keepId:string,ownerId:string,project:unknown):Promise<FilmStatus> {
   if(!project)return "not-started";
   const revision=await renderRevisionHash(project);
-  const {data,error:issue}=await admin.from("keep_render_jobs").select("status,render_path")
-    .eq("keep_id",keepId).eq("owner_id",ownerId).eq("revision_hash",revision).maybeSingle();
+  const findFilm=(hash:string)=>admin.from("keep_render_jobs").select("status,render_path")
+    .eq("keep_id",keepId).eq("owner_id",ownerId).eq("revision_hash",hash).maybeSingle();
+  const {data,error:issue}=await findFilm(revision);
   if(issue)throw issue;
+  // Match recipient playback: prefer the current revision, but preserve an
+  // already completed same-snapshot film while a corrected MP4 is prepared.
+  if(data?.status!=="ready") {
+    for(const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
+      const {data:previous,error}=await findFilm(await renderRevisionHash(project,version));
+      if(error)throw error;
+      if(previous?.status==="ready"&&previous.render_path)return "ready";
+      if(!data&&previous&&["queued","rendering"].includes(previous.status))return "rendering";
+    }
+  }
   if(data?.status==="ready"&&data.render_path)return "ready";
   if(data?.status==="failed")return "failed";
   return data?"rendering":"not-started";

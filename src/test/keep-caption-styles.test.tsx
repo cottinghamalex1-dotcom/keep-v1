@@ -61,6 +61,11 @@ describe("expandable caption designs",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Show fewer caption options"}));
     expect(within(list()).getByRole("button",{name:"Classic Caps"})).toHaveAttribute("aria-pressed","true");
   });
+  it.each(styles.map(c=>c.name))("uses the exact %s font face in the editor preview",style=>{
+    render(<KeepFilmCaption text="These are my words." style={style} captionSize={125} position="top" lines={3} />);
+    const caption=screen.getByText("These are my words."),layout=captionLayout(style,"top",3,125);
+    expect(caption).toHaveStyle({fontFamily:layout.fontFace,fontWeight:String(layout.weight),fontStyle:layout.italic?"italic":"normal",color:layout.color});
+  });
   it("applies typography, color and case without modifying the actual words",()=>{
     const {rerender}=render(<KeepFilmCaption text="These are my words." style="Classic Caps" />);
     expect(screen.getByText("These are my words.")).toHaveStyle({textTransform:"uppercase"});
