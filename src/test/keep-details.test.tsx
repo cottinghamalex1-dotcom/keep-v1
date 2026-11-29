@@ -130,7 +130,13 @@ describe("Private Keep details", () => {
         .filter(([url]) => url.includes("/functions/v1/keep-render"))
         .map(([, init]) => JSON.parse(String(init?.body)).action),
     ).toEqual(["status"]);
-    fireEvent.click(within(dialog).getByRole("button", { name: "Back to your Keeps" }));
+    const back = within(dialog).getByRole("button", { name: "Back to your Keeps" });
+    expect(back).toHaveClass("keep-home-create-cta", "keep-library-view-button");
+    expect(back).not.toHaveClass("keep-premium-action");
+    expect(back.querySelector(".keep-library-view-button__content")).toHaveTextContent(
+      "Back to your Keeps",
+    );
+    fireEvent.click(back);
     expect(screen.queryByRole("dialog")).toBeNull();
     await waitFor(() => expect(screen.getByRole("button", { name: "Details" })).toHaveFocus());
   });
