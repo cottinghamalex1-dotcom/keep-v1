@@ -3,8 +3,8 @@ import type { KeepProject } from "./keep-project";
 
 export type CaptionRecoveryStatus = "syncing" | "failed" | "missing" | "timing" | "ready";
 
-/** Only offer repair for a real saved voice and enabled captions. Valid-looking
- * timestamps can still sound wrong, so "ready" permits a manual re-sync. */
+/** Only offer automatic recovery for a real saved voice and enabled captions.
+ * "ready" keeps the floating reminder hidden; manual repair lives in the Captions editor. */
 export function captionRecoveryStatus(
   project: Pick<KeepProject, "finalVoiceRecording" | "captionStyle" | "captionCues" | "captionWords" | "captionTimingEstimated">,
   syncing: boolean,

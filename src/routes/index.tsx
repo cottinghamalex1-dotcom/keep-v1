@@ -2052,10 +2052,9 @@ function KeepApp() {
   };
   const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
   const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
-  const previewing = ["preview", "recipientPreview", "recipientReveal"].includes(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
-    {recoveryStatus && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
-      <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} showManual={screen === "editor" || previewing} /> }
+    {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
+      <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} /> }
     {publishing && <KeepFinishingDialog keep={renderKeep} savingStatus={publishStatus} onReady={() => { if (renderKeep) window.location.assign(keepCheckoutPath(renderKeep.id)); }} />}
     {mediaImport && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-6 backdrop-blur-[4px]" role="status" aria-live="polite" aria-label="Adding selected photos and videos to Keep">
       <div className="w-full max-w-xs rounded-[22px] border border-[#DED4C8] bg-[#F7F5F2] px-7 py-8 text-center text-[#181614] shadow-[0_25px_80px_rgba(0,0,0,.27)]">

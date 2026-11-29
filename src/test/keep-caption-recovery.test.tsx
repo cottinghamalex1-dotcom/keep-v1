@@ -55,15 +55,25 @@ describe("automatic creator caption recovery", () => {
     expect(screen.queryByRole("button", {name:"Troubleshoot captions"})).toBeNull();
   });
 
-  it("can minimize and reopen a reminder, including when timing looks valid but sounds wrong", () => {
+  it("never renders a floating reminder when captions are ready, including on initial mount", () => {
+    const { container, rerender } = render(<KeepCaptionRecovery status="ready" onResync={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<KeepCaptionRecovery status="missing" onResync={vi.fn()} />);
+    expect(screen.getByRole("alert")).toBeVisible();
+    rerender(<KeepCaptionRecovery status="ready" onResync={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("can minimize and reopen a real issue, then hides the reminder after successful recovery", () => {
     const onResync = vi.fn();
-    const { rerender } = render(<KeepCaptionRecovery status="timing" onResync={onResync} showManual />);
+    const { container, rerender } = render(<KeepCaptionRecovery status="timing" onResync={onResync} />);
     fireEvent.click(screen.getByRole("button", { name: "Minimize caption reminder" }));
     fireEvent.click(screen.getByRole("button", { name: "Caption sync needs attention" }));
-    expect(screen.getByRole("button", { name: "Re-sync captions" })).toBeVisible();
-    rerender(<KeepCaptionRecovery status="ready" onResync={onResync} showManual />);
-    fireEvent.click(screen.getByRole("button", { name: "Captions not matching?" }));
     fireEvent.click(screen.getByRole("button", { name: "Re-sync captions" }));
     expect(onResync).toHaveBeenCalledOnce();
+    rerender(<KeepCaptionRecovery status="ready" onResync={onResync} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<KeepCaptionRecovery status="failed" onResync={onResync} />);
+    expect(screen.getByRole("alert")).toBeVisible();
   });
 });
