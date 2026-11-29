@@ -11,6 +11,7 @@ type Props = {
   isPersisted: boolean;
   hasRecording: boolean;
   returnToEditor: boolean;
+  continueLabel?: string | undefined;
   onContinue: () => void;
   onRetry: () => void;
   onRecordAgain: () => void;
@@ -23,7 +24,7 @@ type Props = {
  */
 export function KeepVoiceTransition({
   isSaving, isSyncing, hasCaptions, syncError, isDemo, isPersisted, hasRecording, returnToEditor,
-  onContinue, onRetry, onRecordAgain,
+  continueLabel, onContinue, onRetry, onRecordAgain,
 }: Props) {
   // A slow caption transcription must never trap the creator on this screen.
   // The voice is already stored; captions may finish while creation continues.
@@ -86,7 +87,7 @@ export function KeepVoiceTransition({
         {!processing && <>
           {!missingRecording && <button type="button" onClick={onContinue}
             className="mt-7 flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D1A17] px-5 text-[13px] font-medium text-[#FCF8F2] shadow-[0_12px_25px_rgba(29,26,23,.16)] transition-transform hover:bg-[#342B24] active:scale-[.99]">
-            {returnToEditor ? "Back to my Keep" : "Continue my Keep"} <ArrowRight aria-hidden="true" className="size-4"/>
+            {returnToEditor ? "Back to my Keep" : continueLabel ?? "Continue my Keep"} <ArrowRight aria-hidden="true" className="size-4"/>
           </button>}
           <button type="button" onClick={onRecordAgain}
             className="mt-2 inline-flex min-h-11 items-center justify-center gap-2 px-4 text-[11px] text-[#806A55] underline-offset-4 hover:underline">
