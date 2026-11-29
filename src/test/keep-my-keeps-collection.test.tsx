@@ -55,9 +55,12 @@ describe("Your Keeps editorial collection", () => {
     expect(open).toHaveAttribute("target", "_blank");
     fireEvent.click(within(options).getByRole("button", { name: "Copy link" }));
     expect(within(options).queryByRole("button", { name: /Delete this Keep/i })).not.toBeInTheDocument();
-    expect(within(options).queryByRole("link", { name: /Film & card options/i })).not.toBeInTheDocument();
+    expect(within(options).queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
     fireEvent.click(within(options).getByRole("button", { name: "More" }));
-    expect(within(options).getByRole("link", { name: /Film & card options/i })).toHaveAttribute("href", "/checkout?keep=mom");
+    fireEvent.click(within(options).getByRole("button", { name: "Details" }));
+    const details = screen.getByRole("dialog", { name: "Details" });
+    expect(within(details).getByRole("link", { name: /Film & card options/i })).toHaveAttribute("href", "/checkout?keep=mom");
+    fireEvent.click(within(details).getByRole("button", { name: "Back to your Keeps" }));
     fireEvent.click(within(options).getByRole("button", { name: /Delete this Keep/i }));
     expect(cb.onCopy).toHaveBeenCalledWith(published);
     expect(cb.onDelete).toHaveBeenCalledWith(published);

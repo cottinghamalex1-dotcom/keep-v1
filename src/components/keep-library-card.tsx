@@ -1,14 +1,14 @@
 import { CalendarDays, ChevronDown, Gift } from "lucide-react";
 import { FirstExperienceBadge } from "@/components/keep-gift-activity";
 import { KeepLibraryActions } from "@/components/keep-library-actions";
-import type { CardEngravingLayout } from "@/lib/keep-card-engraving";
+import type { KeepDetailsProject } from "@/lib/keep-details";
 import type { GiftActivity } from "@/lib/keep-gift-activity";
 
 export type KeepLibraryItem = {
   id: string; recipient_name: string | null; occasion?: string | null;
   status: string; recipient_token: string; published_at: string | null;
   created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null;
-  published_project?: { voiceMode?: string; contributors?: {id:string;name:string}[]; openingMessage?: string; messageParagraphs?: string[]; cardEngraving?: string[]; cardEngravingLayout?: CardEngravingLayout; engraveOpeningMessage?: boolean } | null;
+  published_project?: KeepDetailsProject | null;
 };
 type Props = {
   keep: KeepLibraryItem;

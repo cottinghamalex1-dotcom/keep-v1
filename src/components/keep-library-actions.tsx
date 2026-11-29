@@ -3,16 +3,14 @@ import { useId, useState } from "react";
 import {
   Check,
   ChevronDown,
-  ChevronRight,
   Ellipsis,
-  Gift,
   Heart,
   Link2,
   PenLine,
   Play,
   Trash2,
 } from "lucide-react";
-import { keepCheckoutPath } from "@/lib/keep-checkout";
+import { KeepDetailsDialog } from "@/components/keep-details-dialog";
 import { viewingLink } from "@/lib/keep-publish";
 import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
 import { KeepGiftSummary, KeepGiftTimeline } from "@/components/keep-gift-activity";
@@ -165,13 +163,7 @@ export function KeepLibraryActions({
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
-          <a href={keepCheckoutPath(keep.id)} className="keep-library-more-option">
-            <span className="keep-library-more-icon" aria-hidden="true">
-              <Gift className="size-4" strokeWidth={1.7} />
-            </span>
-            <span className="keep-library-more-label">Film &amp; card options</span>
-            <ChevronRight className="keep-library-more-arrow" aria-hidden="true" />
-          </a>
+          <KeepDetailsDialog keep={keep} />
           {(activity || activityFailed) && (
             <details className="keep-library-more-details">
               <summary className="keep-library-more-option">
