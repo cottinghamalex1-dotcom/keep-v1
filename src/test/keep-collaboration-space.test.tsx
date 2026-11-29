@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepRemoteContributor } from "@/routes/contribute";
+import { KeepCollaborationSpace, nextContribution } from "@/components/keep-collaboration-space";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { fetchOwnerCollaboration, resolveRemoteInvitation, saveRemoteStory, reviewRemoteParts, viewFinishedCollaboration, type RemoteInviteDetails, type CollaborationProgress } from "@/lib/keep-remote";
 vi.mock("@/lib/keep-remote",()=>({
@@ -85,5 +86,34 @@ describe("shared collaboration space",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Collaboration space"}));
     expect(await screen.findByRole("article",{name:"Alex (you)"})).toBeInTheDocument();
     expect(fetchOwnerCollaboration).toHaveBeenCalledWith("keep-id");
+  });
+});
+
+describe("collaboration final handoff",()=>{
+  const completePeople=people.map(p=>({...p,memories:"submitted" as const,approval:"approved" as const,recording:"complete" as const,recordingsSaved:1,recordingsTotal:1}));
+  const completed=details({creativeStory:null,parts:[{index:0,text:"My words",completed:true}],reviewRequired:true,approvedAt:"2026-11-28",recordingUnlocked:true,collaboration:{published:false,people:completePeople}});
+  it("shows the creator a finish action and keeps extra media optional",()=>{
+    const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator}))}});
+    const finish=vi.fn(),media=vi.fn(),next=vi.fn();
+    render(<KeepCollaborationSpace invite={owner} onFinish={finish} onMedia={media} onWatch={vi.fn()} onContinue={next} onRefresh={vi.fn()} refreshing={false} error=""/>);
+    fireEvent.click(screen.getByRole("button",{name:"Finish our Keep"}));
+    expect(finish).toHaveBeenCalledOnce();
+    expect(next).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Add more photos or videos"}));
+    expect(media).toHaveBeenCalledOnce();
+  });
+  it("lets a contributor check for the finished film without exposing the owner editor",async()=>{
+    vi.mocked(resolveRemoteInvitation).mockResolvedValue(completed);
+    render(<KeepRemoteContributor/>);
+    expect(await screen.findByRole("button",{name:"Check for finished Keep"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Finish our Keep"})).not.toBeInTheDocument();
+    expect(screen.getByText(/No more steps are required from you/)).toBeInTheDocument();
+    vi.mocked(resolveRemoteInvitation).mockResolvedValue({...completed,collaboration:{published:true,people:completePeople}});
+    fireEvent.click(screen.getByRole("button",{name:"Check for finished Keep"}));
+    expect(await screen.findByRole("button",{name:"Watch our finished Keep"})).toBeInTheDocument();
+  });
+  it("returns the creator to their Keep while a guest is still recording",()=>{
+    const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator,recording:p.isCreator?"complete":"pending"}))}});
+    expect(nextContribution(owner)).toMatchObject({label:"Return to my Keep",action:"owner"});
   });
 });

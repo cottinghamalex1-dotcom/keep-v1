@@ -1,3 +1,4 @@
+import { COLLABORATION_SIGN_IN_TOKEN } from "@/lib/keep-entry-intent";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
@@ -122,6 +123,11 @@ function KeepDashboard() {
     if (!session || accountLoadedFor !== session.access_token) return;
     const destination = new URLSearchParams(window.location.search).get("next");
     if (destination === "admin" || destination === "support") window.location.replace("/" + destination);
+    if (destination === "collaboration") {
+      const token = sessionStorage.getItem(COLLABORATION_SIGN_IN_TOKEN);
+      sessionStorage.removeItem(COLLABORATION_SIGN_IN_TOKEN);
+      if (token) window.location.replace("/contribute?invite=" + encodeURIComponent(token));
+    }
   }, [session?.access_token, accountLoadedFor]);
   useEffect(() => {
     if (!session) return;

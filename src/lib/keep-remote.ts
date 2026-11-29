@@ -94,6 +94,9 @@ export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"vid
   });
 }
 
+export const resumeOwnerCollaboration = (token:string) =>
+  callRemoteOwner<{keepId:string}>({action:"owner-resume",token});
+
 export const fetchOwnerCollaboration = (keepId:string) =>
   callRemoteOwner<{collaboration:CollaborationProgress|null}>({action:"owner-collaboration",keepId});
 export const viewFinishedCollaboration = (token:string) =>

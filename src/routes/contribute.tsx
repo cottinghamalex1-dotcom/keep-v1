@@ -7,10 +7,12 @@ import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { KeepContributorConfirmation } from "@/components/keep-contributor-confirmation";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
-import { viewFinishedCollaboration, resolveRemoteInvitation, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
+import { viewFinishedCollaboration, resolveRemoteInvitation, resumeOwnerCollaboration, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
 
-import { KeepCollaborationSpace } from "@/components/keep-collaboration-space";
+import { KeepCollaborationSpace, isCollaborationCreator } from "@/components/keep-collaboration-space";
 import { KeepPublishedExperience } from "@/components/keep-published-experience";
+import { activeKeepSession } from "@/lib/keep-cloud";
+import { keepCollaborationFinishPath, COLLABORATION_SIGN_IN_TOKEN } from "@/lib/keep-entry-intent";
 import type { PublishedProject } from "@/lib/keep-publish";
 
 export const Route=createFileRoute("/contribute")({
@@ -30,6 +32,8 @@ export function KeepRemoteContributor() {
   const [spaceRefreshing,setSpaceRefreshing]=useState(false);
   const spaceRequest=useRef(0);
   const [spaceError,setSpaceError]=useState("");
+  const [ownerOpening,setOwnerOpening]=useState(false);
+  const [ownerError,setOwnerError]=useState("");
   const [finishedProject,setFinishedProject]=useState<PublishedProject|null>(null);
   const [error,setError]=useState("");
   const [sending,setSending]=useState(false);
@@ -80,7 +84,7 @@ export function KeepRemoteContributor() {
   },[spaceOpen,hasSpace,finishedProject,refreshSpace]);
   const returnToSpace=()=>{
     setSpaceOpen(true);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);
-    setReviewed(false);setCompletionOpen(false);setError("");setFinishedProject(null);
+    setReviewed(false);setCompletionOpen(false);setError("");setOwnerError("");setFinishedProject(null);
     void refreshSpace();
     window.scrollTo(0,0);
   };
@@ -89,6 +93,21 @@ export function KeepRemoteContributor() {
     try{const {project}=await viewFinishedCollaboration(token);setFinishedProject(project);window.scrollTo(0,0);}
     catch(issue){setSpaceError(issue instanceof Error?issue.message:"Couldn't open the finished Keep. Try again.");}
     finally{setSpaceRefreshing(false);}
+  };
+  const openOwnerKeep=async()=>{
+    if(!invite||!isCollaborationCreator(invite)||ownerOpening)return;
+    setOwnerOpening(true);setOwnerError("");
+    try{
+      const session=await activeKeepSession();
+      if(!session){
+        sessionStorage.setItem(COLLABORATION_SIGN_IN_TOKEN,token);
+        window.location.assign("/app?next=collaboration");
+        return;
+      }
+      const {keepId}=await resumeOwnerCollaboration(token);
+      window.location.assign(keepCollaborationFinishPath(keepId));
+    }catch(issue){setOwnerError(issue instanceof Error?issue.message:"Couldn't open your Keep. Try again.");}
+    finally{setOwnerOpening(false);}
   };
   const waitingForApprovals=!!invite?.reviewRequired&&!!invite.approvedAt&&!invite.recordingUnlocked&&invite.parts.some(p=>!p.completed);
   useEffect(()=>{
@@ -188,7 +207,7 @@ export function KeepRemoteContributor() {
   </>;
   if(invite.collaboration&&spaceOpen)return <KeepCollaborationSpace invite={invite}
     onRefresh={()=>void refreshSpace()} refreshing={spaceRefreshing} error={spaceError}
-    onWatch={()=>void openFinished()}
+    onWatch={()=>void openFinished()} onFinish={()=>void openOwnerKeep()} finishing={ownerOpening} finishError={ownerError}
     onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
     onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
   if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;
@@ -233,13 +252,13 @@ export function KeepRemoteContributor() {
     <p className="mt-7 text-[10px] font-semibold uppercase tracking-[.2em] text-[#8F775E]">CONTRIBUTION COMPLETE</p>
     <h1 className="mt-4 font-display text-[clamp(40px,11vw,58px)] leading-[1.05]">Your part is kept.</h1>
     <p className="mt-5 max-w-xs text-sm leading-7 text-[#6E6257]">
-      Thank you, {invite.contributorName}. Your recordings and any photos or videos you shared are safely with {invite.creatorName}, who will finish the Keep for {invite.recipientName}.
+      {isCollaborationCreator(invite)? "Your recordings and shared moments are safely saved. Return to the collaboration to finish your Keep when everyone is ready.":<>Thank you, {invite.contributorName}. Your recordings and any photos or videos you shared are safely with {invite.creatorName}, who will finish the Keep for {invite.recipientName}.</>}
     </p>
-    <p className="mt-5 max-w-xs rounded-xl border border-[#E3D9CB] bg-[#F0E9DF] px-5 py-4 text-sm leading-6 text-[#4B3E32]"><strong className="block">You’re all done.</strong> You can safely close this page. There’s nothing else you need to do.</p>
+    <p className="mt-5 max-w-xs rounded-xl border border-[#E3D9CB] bg-[#F0E9DF] px-5 py-4 text-sm leading-6 text-[#4B3E32]">{isCollaborationCreator(invite)?<><strong className="block">Your voice is saved.</strong> Return to the collaboration for your next step.</>:<><strong className="block">You’re all done.</strong> You can safely close this page. There’s nothing else you need to do.</>}</p>
     {hasSpace&&<button type="button" className="mt-7 keep-message-actions__primary w-full max-w-xs" onClick={returnToSpace}><span>Back to collaboration</span><ArrowRight size={18}/></button>}
     <button type="button" onClick={()=>setMediaMode(true)} className="mt-9 flex min-h-12 items-center gap-2 rounded-xl border border-[#BFAE9D] bg-[#FFFCF8] px-5 text-sm font-medium"><ImagePlus className="size-4"/> Add more photos or videos</button>
     <p className="mt-12 font-display text-2xl italic text-[#806B56]">Some things are worth keeping.</p>
-    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
+    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" isCreator={isCollaborationCreator(invite)} contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
   </main>;
 
   if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">

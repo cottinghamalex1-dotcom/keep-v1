@@ -9,10 +9,10 @@ export { getSpeakerParts } from "./keep-remote-script-approval";
 type Props = {
   project: KeepProject; onContinue: () => void; onCombine: () => Promise<void>;
   onImportMedia: (media:RemoteMediaItem[]) => Promise<number>;
-  onBack: () => void; combining: boolean;
+  onBack: () => void; combining: boolean; initialStep?: 0|1|2;
 };
-export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,combining }:Props) {
-  const [step,setStep]=useState(0);
+export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,combining,initialStep=0 }:Props) {
+  const [step,setStep]=useState<number>(initialStep);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
   const [emailEnabled,setEmailEnabled]=useState<boolean|null>(null);
   const [links,setLinks]=useState<Record<string,string>>({});
@@ -152,6 +152,11 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     <header>
       <h1 className="font-display text-[clamp(34px,9vw,43px)] leading-[1.1] tracking-[-.035em] [text-wrap:balance]">Every voice belongs.</h1>
       <p className="mt-2 text-[13px] leading-5 text-muted-foreground">One Keep, all your voices.</p>
+      {allReady&&step===0&&<div className="mt-4 rounded-[18px] border border-[#D8CCBF] bg-[#FFFDF9] p-4">
+        <p className="flex items-center gap-2 text-sm font-medium text-[#527052]"><CircleCheck size={18}/> Everyone’s voice is ready.</p>
+        <p className="mt-2 text-xs leading-5 text-[#776554]">Review your shared moments, then bring your film together.</p>
+        <div className="mt-3">{nextButton("Finish our Keep",1)}</div>
+      </div>}
     </header>
     <nav aria-label="Group recording steps" className="sticky top-[calc(4.25rem+env(safe-area-inset-top))] z-20 -mx-1 mb-3 mt-4 bg-background px-1 pb-3 pt-2 md:top-[80px]">
       <div className="grid grid-cols-3 gap-1 rounded-full border border-[#DDD5CB] bg-[#EEE9E1] p-1">
@@ -233,7 +238,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
         <h2 className="keep-section-title">Shared moments.</h2>
         {refreshButton}
       </div>
-      <p className="text-[13px] leading-6 text-muted-foreground">Everyone can share photos and videos through their recording link. Review and add what they send.</p>
+      <p className="text-[13px] leading-6 text-muted-foreground">Everyone can share photos and videos through their recording link. Review and add the shared moments you want in the finished Keep.</p>
       <div className="rounded-[20px] border border-[#D8CCBF] bg-[#FFFDF9] p-4 sm:p-5">
       <div className="flex items-center gap-3">
         <div className="grid size-11 shrink-0 place-items-center rounded-full border border-[#D7C4AE] bg-[#F4EBE0]"><Images className="size-5 text-[#886D51]"/></div>

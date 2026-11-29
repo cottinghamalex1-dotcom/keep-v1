@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KeepRemoteScriptApproval, matchesReview } from "@/components/keep-remote-script-approval";
+import { KeepRemoteScriptApproval, matchesReview, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
 import { KeepRemoteScriptReview } from "@/components/keep-remote-creative-guest";
 import { newProject } from "@/lib/keep-project";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
@@ -49,4 +49,12 @@ describe("shared transcript approval",()=>{
     await waitFor(()=>expect(next).toHaveBeenCalledWith(expect.objectContaining({approvedAt:expect.any(String)})));
     expect(reviewRemoteParts).toHaveBeenCalledWith("guest",[{index:1,text:"Mom's words"}],[{index:1,text:"Mom's words"}]);
   });
+});
+
+it("restores the exact approved script when all saved voices are ready, not from stale or incomplete invites",()=>{
+  const me={...row("alex","My words",0,true),completed:1};
+  const guest={...row("mom","Mom's words",1,true),completed:1,parts:[{index:1,text:"Mom's approved edit"}]};
+  expect(finishedCollaborationParagraphs(project,[me,guest])).toEqual(["My words","Mom's approved edit"]);
+  expect(finishedCollaborationParagraphs(project,[me,{...guest,completed:0}])).toBeNull();
+  expect(finishedCollaborationParagraphs({...project,messageParagraphs:["My words","A newer message"]},[me,guest])).toBeNull();
 });

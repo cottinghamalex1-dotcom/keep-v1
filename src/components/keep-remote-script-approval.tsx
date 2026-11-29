@@ -15,6 +15,20 @@ export function matchesReview(project:KeepProject, status:RemoteInviteStatus|und
   const parts=getSpeakerParts(project,id);
   return !!status?.reviewRequired&&parts.length>0&&(sameParts(status.creativeBaseParts,parts)||sameParts(status.parts,parts));
 }
+/** Return the exact approved script only when every current speaker's voice is saved. */
+export function finishedCollaborationParagraphs(project:KeepProject,statuses:RemoteInviteStatus[]):string[]|null {
+  const people=project.contributors??[];
+  if(!project.collaborativeCreative||people.length<2||!people.every(person=>{
+    const status=statuses.find(s=>s.contributorId===person.id);
+    const parts=getSpeakerParts(project,person.id);
+    return matchesReview(project,status,person.id)&&!!status?.approvedAt&&
+      status.total===parts.length&&status.completed===status.total&&!!status.parts;
+  }))return null;
+  const paragraphs=[...project.messageParagraphs];
+  for(const person of people)for(const part of statuses.find(s=>s.contributorId===person.id)!.parts!)paragraphs[part.index]=part.text;
+  return paragraphs;
+}
+
 export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:KeepProject;onBack:()=>void;onContinue:(paragraphs:string[])=>void}){
   const people=project.contributors??[];
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
