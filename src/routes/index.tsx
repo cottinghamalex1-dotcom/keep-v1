@@ -10,7 +10,7 @@ import { KeepFilmCaption } from "@/components/keep-film-caption";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 import { KeepOpeningScreen } from "@/components/keep-opening-screen";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
-import { getKeepEntryIntent } from "@/lib/keep-entry-intent";
+import { getKeepEntryIntent, keepResumePath, keepSignInPath } from "@/lib/keep-entry-intent";
 import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { publishKeep } from "@/lib/keep-publish";
@@ -47,7 +47,7 @@ import { useInterviewViewport } from "@/hooks/use-interview-viewport";
 import { arrangeWords, spreadMemories, recommendedStyle } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
-import { activeKeepSession, loadEditableKeep, loadCloudDraft, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
+import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
@@ -74,7 +74,7 @@ import { joinKeepVoiceParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
-import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
+import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, hasDivergedLocalDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
 
 export const Route = createFileRoute("/")({
   head: () => ({ meta: [
@@ -174,6 +174,8 @@ function KeepApp() {
   const [openingPhase, setOpeningPhase] = useState<"session" | "draft" | "media" | "finishing">("session");
   const [openingProgress, setOpeningProgress] = useState<KeepRestoreProgress | null>(null);
   const [cloudSyncAllowed, setCloudSyncAllowed] = useState(true);
+  const [accountBackupState, setAccountBackupState] = useState<"saving" | "saved" | "retry">("saving");
+  const [backupAttempt, setBackupAttempt] = useState(0);
   const [restoreRetrying, setRestoreRetrying] = useState(false);
   const [viewingDemo, setViewingDemo] = useState(false);
   const [activeParagraph, setActiveParagraph] = useState(0);
@@ -338,9 +340,11 @@ function KeepApp() {
         owner = session?.user.id;
         if (createRequested) {
           // A new creation never needs to download or modify an existing Keep.
-          if (!session) throw new Error("Please sign in to create your Keep.");
-          setProject({ ...newProject(), draftOwnerId: owner, publicationId: crypto.randomUUID(), active: true, stage: "recipient" });
-          window.history.replaceState(null, "", "/");
+          if (!session) { window.location.replace(keepSignInPath(window.location.search)); return; }
+          const created = { ...newProject(), draftOwnerId: session.user.id, publicationId: crypto.randomUUID(), active: true, stage: "recipient" };
+          saveDraft(created);
+          setProject(created);
+          window.history.replaceState(null, "", keepResumePath(created.publicationId));
           setHistory(["home"]); setScreen("recipient"); setHydrated(true);
           return;
         }
@@ -351,14 +355,16 @@ function KeepApp() {
             setOpeningPhase("media");
             setOpeningProgress(progress);
           };
-          const cloud = editId ? await loadEditableKeep(editId, session, onRestore) : await loadCloudDraft(session, onRestore);
-          const remote = requestedLocalId && local?.draftOwnerId === session.user.id && local.publicationId === requestedLocalId && cloud?.publicationId !== requestedLocalId ? null : cloud;
+          const remote = editId ? await loadEditableKeep(editId, session, onRestore) : await loadResumeDraft(session, requestedLocalId, onRestore);
           if (remote) {
             // A slow or failed upload must never make an older cloud draft erase
             // a playable voice already stored on this phone.
             const matchingLocal = local?.active && local.publicationId === remote.publicationId
               && (!editId || local.publicationId === editId)
               ? { ...local, draftOwnerId: session.user.id, ...await hydrateDraftMedia(local) } : null;
+            if (hasDivergedLocalDraft(local,remote) && !window.confirm("This Keep was updated on another device, and this device also has unsynced changes. Open the latest account version and replace this device’s unsynced draft? Cancel keeps this device’s backup untouched.")) {
+              throw new Error("Your local draft was not replaced. Reopen this Keep to choose whether to continue with the latest account version.");
+            }
             if (matchingLocal && preferLocalKeepDraft(matchingLocal, remote)) {
               next = matchingLocal;
               if (matchingLocal.finalVoiceRecording?.audioUrl && !remote.finalVoiceRecording?.audioUrl) {
@@ -376,7 +382,8 @@ function KeepApp() {
             if (next.restoreIncomplete) setCloudSyncAllowed(false);
           } else next = newProject();
         } else if (resumeRequested) {
-          throw new Error("Please sign in to your Keep account to continue editing.");
+          window.location.replace(keepSignInPath(window.location.search));
+          return;
         }
       } catch (error) {
         if (resumeRequested) { if (!cancelled) setResumeError(error instanceof Error ? error.message : "Your Keep could not be restored. Please try again."); return; }
@@ -410,6 +417,7 @@ function KeepApp() {
         next = { ...next, draftOwnerId: owner, publicationId: next.publicationId || crypto.randomUUID() };
         if (cancelled) return;
         setProject(next);
+        if (next.active && next.publicationId && !editId) window.history.replaceState(null,"",keepResumePath(next.publicationId));
       }
       if (resumeRequested) {
         if (!next?.active) { setResumeError("There isn't a saved draft to continue yet."); return; }
@@ -426,20 +434,36 @@ function KeepApp() {
   }, []);
   useEffect(() => {
     if (!hydrated || project.restoreIncomplete) return;
-    saveDraft(project);
+    const localSaved = saveDraft(project);
     if (!cloudSyncAllowed) return;
+    let cancelled = false;
+    setAccountBackupState("saving");
     const timer = window.setTimeout(async () => {
       try {
         const session = await activeKeepSession();
-        if (!session || project.draftOwnerId !== session.user.id) return;
+        if (!session || project.draftOwnerId !== session.user.id) throw new Error("Sign in again to back up your Keep.");
         if (project.active) await saveCloudDraft(project,session);
         else await removeCloudDraft(session);
+        if (!cancelled) setAccountBackupState("saved");
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Cloud sync failed. This device still has your draft.");
+        if (cancelled) return;
+        setAccountBackupState("retry");
+        if (error instanceof KeepDraftConflictError) {
+          setCloudSyncAllowed(false);
+          toast.error(error.message, {duration:15000});
+        } else toast.error(error instanceof Error ? error.message : localSaved ? "Cloud sync failed. This device still has your draft." : "Cloud sync failed. Keep this page open and retry.");
       }
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, [project, hydrated, cloudSyncAllowed]);
+    }, 650);
+    return () => { cancelled=true; window.clearTimeout(timer); };
+  }, [project, hydrated, cloudSyncAllowed, backupAttempt]);
+  useEffect(() => {
+    if (!hydrated || !project.active || accountBackupState === "saved") return;
+    const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const retry = () => { if (cloudSyncAllowed && !project.restoreIncomplete) setBackupAttempt(attempt=>attempt+1); };
+    window.addEventListener("beforeunload",protect);
+    window.addEventListener("online",retry);
+    return () => { window.removeEventListener("beforeunload",protect); window.removeEventListener("online",retry); };
+  }, [hydrated,project.active,project.restoreIncomplete,accountBackupState,cloudSyncAllowed]);
   useEffect(() => { if (project.active && !viewingDemo && creationScreens.includes(screen)) setProject((o) => (o.stage === resumeScreen(screen) ? o : { ...o, stage: resumeScreen(screen) })); }, [screen]);
   useEffect(() => { if (screen !== "interview" && screen !== "record" && screen !== "groupRecord") recorder.cancel(); }, [screen]);
   useEffect(() => {
@@ -494,7 +518,9 @@ function KeepApp() {
   const startProject = (p: KeepProject, at: Screen) => {
     setReturnToEditorAfterRecording(false);
     if (project.active && !saveDraft(project) && !window.confirm("Your current draft could not be backed up on this device. Start a new Keep anyway?")) return;
-    setProject({ ...p, draftOwnerId: project.draftOwnerId, publicationId: crypto.randomUUID(), active: true, stage: at });
+    const created = { ...p, draftOwnerId: project.draftOwnerId, publicationId: crypto.randomUUID(), active: true, stage: at };
+    setProject(created);
+    window.history.replaceState(null,"",keepResumePath(created.publicationId));
     setViewingDemo(false); setFrame(0); setMode("Memories");
     setHistory(["home"]); setScreen(at); window.scrollTo(0, 0);
   };
@@ -1945,6 +1971,9 @@ function KeepApp() {
     setProject((previous) => ({ ...previous, publicationId }));
     saveDraft(next);
     try {
+      const session = await activeKeepSession();
+      if (!session) throw new Error("Sign in to your Keep account before saving.");
+      await saveCloudDraft(next,session);
       const result = await publishKeep(next, publicationId, setPublishStatus);
       const complete = { ...next, stage: "finalizing", publicationId: result.keepId, publicationToken: result.token };
       setProject(complete);
@@ -1962,6 +1991,7 @@ function KeepApp() {
       setPublishStatus("Preparing your finished film…");
       setRenderKeep(await loadCheckoutKeep(result.keepId));
     } catch (error) {
+      if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
       const message = error instanceof Error ? error.message : "Couldn't save your Keep. Please try again.";
       setPublishError(message);
       toast.error(message);
@@ -2022,7 +2052,7 @@ function KeepApp() {
   if (!hydrated) return restoringPersonalKeep
     ? <KeepOpeningScreen phase={openingPhase} progress={openingProgress} onBack={() => window.location.assign("/app")} />
     : <KeepLoadingScreen />;
-  if (project.restoreIncomplete && screen !== "editor") return <main className="app-shell flex min-h-dvh flex-col px-8 py-10">
+  if (project.restoreIncomplete) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10">
     <a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a>
     <div className="my-auto max-w-sm">
       <h1 className="font-display text-[38px] leading-tight">Let's restore your Keep.</h1>
@@ -2045,6 +2075,10 @@ function KeepApp() {
   const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
   const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
+    {project.active && cloudSyncAllowed && !publishing && !viewingDemo && <div className="flex min-h-8 items-center justify-center gap-1.5 border-b border-border/40 bg-background px-4 py-1.5 text-center text-[10px] leading-4 text-muted-foreground" role="status" aria-live="polite">
+      {accountBackupState === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : accountBackupState === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>Account backup pending.</span><button type="button" className="font-semibold underline" onClick={()=>setBackupAttempt(attempt=>attempt+1)}>Retry</button></>}
+    </div>}
+    {!cloudSyncAllowed && !project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">This Keep has newer changes on another device. Cloud backup is paused to protect the latest version. Your local edits have not been uploaded. <button type="button" className="font-semibold underline" onClick={()=>window.location.reload()}>Review latest version</button></div>}
     {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
       <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} /> }
     {publishing && <KeepFinishingDialog keep={renderKeep} savingStatus={publishStatus} onReady={() => { if (renderKeep) window.location.assign(keepCheckoutPath(renderKeep.id)); }} />}

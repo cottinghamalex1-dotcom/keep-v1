@@ -59,7 +59,7 @@ export type CaptionWord = { word: string; start: number; end: number; phrase?: t
 export type KeepProject = {
   publicationId?: string;
   /** Owner of this device snapshot; never copy it into another account. */
-  draftOwnerId?: string;
+  draftOwnerId?: string | undefined;
   publicationToken?: string;
   active: boolean;
   /** Transient: some cloud media have not restored; never autosave this partial copy. */
@@ -85,6 +85,10 @@ export type KeepProject = {
   questionIndex: number;
   /** Last confirmed local/cloud snapshot time, used to avoid restoring a stale cloud draft. */
   draftSavedAt?: number;
+  /** Revision of the cloud snapshot from which these edits descend. */
+  draftRevision?: string | undefined;
+  /** Local checkpoint time for the last confirmed cloud save. */
+  draftCloudSavedAt?: number | undefined;
   /** A once-per-creation reminder before the first guided question. */
   interviewWelcomeSeen?: boolean;
   interviewAnswers: InterviewAnswer[];
@@ -182,6 +186,25 @@ function deviceOwner(): string | undefined {
   try { return JSON.parse(localStorage.getItem("keep-app-session") ?? "null")?.user?.id; } catch { return undefined; }
 }
 const draftKey = (owner?: string, id?: string) => owner ? DRAFT_KEY + "." + owner + (id ? "." + id : "") : DRAFT_KEY;
+// Acknowledged revisions are account/Keep scoped, never shared between accounts.
+const knownDraftRevisions = new Map<string, string>();
+const cloudSavedTimes = new Map<string, number>();
+export function rememberDraftRevision(owner: string, id: string, revision: string) {
+  knownDraftRevisions.set(draftKey(owner,id), revision);
+}
+export function acknowledgeDraftRevision(owner: string, id: string, revision: string, savedAt: number) {
+  rememberDraftRevision(owner,id,revision);
+  cloudSavedTimes.set(draftKey(owner,id),savedAt);
+  if (deviceOwner() !== owner) return;
+  for (const key of [draftKey(owner,id), draftKey(owner)]) {
+    try {
+      const current = JSON.parse(localStorage.getItem(key) ?? "null") as KeepProject | null;
+      if (current?.publicationId === id && current.draftOwnerId === owner)
+        localStorage.setItem(key, JSON.stringify({...current,draftRevision:revision,draftCloudSavedAt:savedAt}));
+    } catch { /* local backup may be unavailable */ }
+  }
+}
+
 export function saveDraft(p: KeepProject): boolean {
   try {
     const owner = p.draftOwnerId ?? deviceOwner();
@@ -195,6 +218,8 @@ export function saveDraft(p: KeepProject): boolean {
       ...p,
       draftOwnerId: owner,
       draftSavedAt: Date.now(),
+      draftRevision: owner && p.publicationId ? knownDraftRevisions.get(draftKey(owner,p.publicationId)) ?? p.draftRevision : p.draftRevision,
+      draftCloudSavedAt: owner && p.publicationId ? cloudSavedTimes.get(draftKey(owner,p.publicationId)) ?? p.draftCloudSavedAt : p.draftCloudSavedAt,
       memories: p.memories.filter((m) => m.source === "sample" || m.source === "text" || m.persisted).map((m) => ({ ...m, url: m.source === "text" ? m.url : "" })),
       selfieVideos: (p.selfieVideos ?? []).filter(m=>m.persisted).map(m=>({...m,url:""})),
       selfieBaseMedia: (p.selfieBaseMedia??[]).filter(m=>m.source!=="upload"||m.persisted)
@@ -244,6 +269,14 @@ export function loadDraft(publicationId?: string): KeepProject | null {
 }
 
 
+/** A stale device may contain unsynced edits. Require an explicit choice before
+ * replacing its local backup with a more recent cloud revision. */
+export function hasDivergedLocalDraft(local: KeepProject | null, remote: KeepProject): boolean {
+  return !!local?.active && local.publicationId === remote.publicationId &&
+    !!remote.draftRevision && !!local.draftRevision && local.draftRevision !== remote.draftRevision &&
+    (local.draftSavedAt ?? 0) > (local.draftCloudSavedAt ?? 0);
+}
+
 /** Never silently replace a newer, playable phone recording with an older cloud snapshot. */
 export function preferLocalKeepDraft(local: KeepProject | null, remote: KeepProject | null): boolean {
   if (!local?.active || local.restoreIncomplete) return false;
@@ -251,6 +284,9 @@ export function preferLocalKeepDraft(local: KeepProject | null, remote: KeepProj
   // A saved draft on this device can belong to another account or another Keep.
   if (!local.publicationId || local.publicationId !== remote.publicationId ||
     (local.draftOwnerId && remote.draftOwnerId && local.draftOwnerId !== remote.draftOwnerId)) return false;
+  // An older device's cached voice or clock must not overwrite a newer
+  // version explicitly saved by a different device.
+  if (remote.draftRevision && local.draftRevision !== remote.draftRevision) return false;
   const localHasVoice = !!local.finalVoiceRecording?.audioId && !!local.finalVoiceRecording?.audioUrl;
   const remoteHasVoice = !!remote.finalVoiceRecording?.audioId && !!remote.finalVoiceRecording?.audioUrl;
   if (localHasVoice && !remoteHasVoice) return true;

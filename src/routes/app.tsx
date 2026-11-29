@@ -1,4 +1,4 @@
-import { COLLABORATION_SIGN_IN_TOKEN } from "@/lib/keep-entry-intent";
+import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
@@ -121,6 +121,8 @@ function KeepDashboard() {
   useEffect(() => { setSession(readSession()); setReady(true); }, []);
   useEffect(() => {
     if (!session || accountLoadedFor !== session.access_token) return;
+    const returnPath = keepSignInReturn(window.location.search);
+    if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
     if (destination === "admin" || destination === "support") window.location.replace("/" + destination);
     if (destination === "collaboration") {
@@ -211,7 +213,7 @@ function KeepDashboard() {
                   <ChevronDown className={`size-5 shrink-0 text-[#685747] transition-transform ${expandedDraft?"rotate-180":""}`}/>
                 </button>
                 {expandedDraft && <div className="border-t border-border/75 px-5 py-5">
-                  <KeepDraftActions editHref={cloudDraft.publicationId ? "/?resume=1&local=" + encodeURIComponent(cloudDraft.publicationId) : "/?resume=1"}
+                  <KeepDraftActions editHref={cloudDraft.publicationId ? keepResumePath(cloudDraft.publicationId) : "/?resume=1"}
                     deleting={deletingDraft} onDelete={()=>void removeStandaloneDraft()} discloseDelete={false} />
                 </div>}
               </article>}
