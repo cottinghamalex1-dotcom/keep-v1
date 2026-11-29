@@ -1,4 +1,4 @@
-import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope, musicBalanceLevel, musicUnderLevel } from "../../supabase/functions/keep-render/composition";
+import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope, musicBalanceLevel, musicUnderLevel, musicGainPoints, KEEP_VOICE_ATTACK_SECONDS } from "../../supabase/functions/keep-render/composition";
 export { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope };
 import type { AudioMix, VoiceTone } from "./keep-project";
 import { musicCrossfadeCurves, musicLoopPlan, shouldPrepareMusicLoop } from "./keep-music-loop";
@@ -36,16 +36,12 @@ const balanceLevels: Record<string, { intro: number; under: number; outro: numbe
 /** The same audio envelope is used in Watch and Listen, including the supplied MP3. */
 /** Music opens alone, ducks under the voice, then lifts and fades after the last word. */
 function applyMusicEnvelope(gain: AudioParam, start: number, intro: number, duration: number, introLevel: number, underLevel: number, outroLevel: number, options: MixOptions) {
-  const e = musicEnvelope(intro, duration, options.fadeIn, options.fadeOut);
+  const points = musicGainPoints(intro, duration, introLevel, underLevel, outroLevel, options.fadeIn, options.fadeOut);
   gain.cancelScheduledValues(start);
   gain.setValueAtTime(0, start);
-  gain.linearRampToValueAtTime(introLevel, start + e.introPeak);
-  gain.setValueAtTime(introLevel, start + e.duckStart);
-  gain.linearRampToValueAtTime(underLevel, start + e.duckEnd);
-  gain.setValueAtTime(underLevel, start + e.voiceEnd);
-  gain.linearRampToValueAtTime(outroLevel, start + e.outroRise);
-  gain.setValueAtTime(outroLevel, start + e.outroFadeStart);
-  gain.linearRampToValueAtTime(0, start + e.outroEnd);
+  for (const [time, value] of points.slice(1)) {
+    gain.linearRampToValueAtTime(value, start + time);
+  }
 }
 
 const midiHz = (note: number) => 440 * Math.pow(2, (note - 69) / 12);
@@ -289,7 +285,10 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
 
   return {
     play: async () => {
-      if (stopped || fallback) return;
+      // Narration's "playing" callback also resumes the mix. Do not call
+      // play() on an already-running MP3 (or touch the silent decoder) at
+      // that exact handoff; Safari can briefly glitch its audio output.
+      if (stopped || fallback || (started && !paused)) return;
       paused = false;
       try {
         // Start both streams during the same audio-unlock interaction. The
@@ -355,6 +354,24 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   const voiceGain = ctx.createGain();
   voiceGain.gain.value = 0.6;
+  // Keep the decoder's first sample (and any discontinuity after a stall)
+  // behind a silent gain until narration is actually ready to play.
+  const voiceOnset = ctx.createGain();
+  voiceOnset.gain.value = audio.paused ? 0 : 1;
+  const openVoice = () => {
+    const at = ctx.currentTime;
+    voiceOnset.gain.cancelScheduledValues(at);
+    voiceOnset.gain.setValueAtTime(0, at);
+    voiceOnset.gain.linearRampToValueAtTime(1, at + KEEP_VOICE_ATTACK_SECONDS);
+  };
+  const closeVoice = () => {
+    const at = ctx.currentTime;
+    voiceOnset.gain.cancelScheduledValues(at);
+    voiceOnset.gain.setValueAtTime(0, at);
+  };
+  audio.addEventListener("playing", openVoice);
+  audio.addEventListener("pause", closeVoice);
+  audio.addEventListener("waiting", closeVoice);
   const voiceMute = ctx.createGain();
   const musicMute = ctx.createGain();
   voiceMute.gain.value = initialOptions.voiceMuted ? 0 : 1;
@@ -369,13 +386,14 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   // A low-level adaptive expander attenuates background noise between phrases.
   // AudioWorklet is optional; the EQ/compression/limiter stay active on older iOS.
   let disposed = false;
+  let playbackStarted = false;
   let reducer: AudioWorkletNode | null = null;
   if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
     void ctx.audioWorklet.addModule("/audio/keep-noise-reducer.js").then(() => {
-      // Never rewire a live voice track mid-sentence. The optional cleanup
-      // should attach before speech, otherwise EQ/compression stay active
+      // Never rewire the audio graph after the opening music starts. The optional
+      // cleanup must attach before playback, otherwise EQ/compression stay active
       // through the current playback without risking a pop or dropout.
-      if (disposed || !audio.paused || audio.currentTime > 0.015) return;
+      if (disposed || playbackStarted || !audio.paused || audio.currentTime > 0.015) return;
       try {
         const node = new AudioWorkletNode(ctx, "keep-noise-reducer");
         node.connect(highpass);
@@ -389,7 +407,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       }
     }).catch(() => undefined);
   }
-  voiceGain.connect(voiceMute);
+  voiceGain.connect(voiceOnset);
+  voiceOnset.connect(voiceMute);
   voiceMute.connect(master);
   // A gentle peak limiter protects the combined voice and music from overs.
   const peakLimiter = ctx.createDynamicsCompressor();
@@ -410,7 +429,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   return {
     context: ctx,
-    play: async () => { if (ctx.state !== "running") await ctx.resume(); await music.play?.(); },
+    play: async () => { playbackStarted = true; if (ctx.state !== "running") await ctx.resume(); await music.play?.(); },
     pause: async () => { music.pause?.(); if (ctx.state === "running") await ctx.suspend(); },
     setLevels: (voice: number, backing: number) => {
       const v = Math.max(0, Math.min(100, Number.isFinite(voice) ? voice : 60)) / 100;
@@ -448,6 +467,9 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     },
     stop: async () => {
       disposed = true;
+      audio.removeEventListener("playing", openVoice);
+      audio.removeEventListener("pause", closeVoice);
+      audio.removeEventListener("waiting", closeVoice);
       music.stop();
       try { reducer?.disconnect(); } catch { /* ignore */ }
       try { source.disconnect(); } catch { /* ignore */ }

@@ -2,7 +2,7 @@ import {
   FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS,
   captionDisplayIntervals, captionLayout, cameraGeometry, coverCrop,
   keepOpeningLeadSeconds, sceneBoundary, transitionSeconds, visualFilters,
-  musicEnvelope, musicBalanceLevel, musicUnderLevel, filmCardLayout, musicLoopPlan,
+  musicGainPoints, musicBalanceLevel, musicUnderLevel, filmCardLayout, musicLoopPlan, KEEP_VOICE_ATTACK_SECONDS,
   type FilmMoment, type FilmCaptionCue, type CaptionPosition,
 } from "./composition.ts";
 import type { MediaDimensions } from "./media-metadata.ts";
@@ -206,16 +206,20 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     {clips:[logo]}, ...card.opening.map(clip=>({clips:[clip]})),{clips:[card.openingBackground]},
     {clips:captions},{clips:[shade]},{clips:images[1]!},{clips:images[0]!},
   ];
-  if(!project.audioMix?.voiceMuted)tracks.push({clips:[{asset:{type:"audio",src:source(sources.voiceUrl,"voice"),volume:clamp((project.voiceVolume??60)/100,0,1)},
-    start:round(intro),length:round(project.voiceDuration)}]});
+  if(!project.audioMix?.voiceMuted){
+    const voiceLevel=clamp((project.voiceVolume??60)/100,0,1);
+    const attack=Math.min(KEEP_VOICE_ATTACK_SECONDS,project.voiceDuration);
+    const volume=[tween(0,voiceLevel,0,attack)];
+    if(project.voiceDuration>attack)volume.push(tween(voiceLevel,voiceLevel,attack,project.voiceDuration-attack));
+    tracks.push({clips:[{asset:{type:"audio",src:source(sources.voiceUrl,"voice"),volume},start:round(intro),length:round(project.voiceDuration)}]});
+  }
   if(!project.audioMix?.musicMuted){
     const duration=sources.musicDurationSec;
     if(!duration || duration<5)throw new Error("Measured soundtrack duration is required.");
     const file=source(sources.musicUrl,"music");
-    const e=musicEnvelope(intro,project.voiceDuration,project.audioMix?.fadeIn,project.audioMix?.fadeOut);
     const level=clamp(musicBalanceLevel(project.voiceMusicBalance??"Balanced")*(project.musicVolume??60)/100*2.5,0,1);
     const under=musicUnderLevel(level,project.audioMix?.ducking!==false);
-    const points=[[0,0],[e.introPeak,level],[e.duckStart,level],[e.duckEnd,under],[e.voiceEnd,under],[e.outroRise,level],[e.outroFadeStart,level],[e.outroEnd,0]];
+    const points=musicGainPoints(intro,project.voiceDuration,level,under,level,project.audioMix?.fadeIn,project.audioMix?.fadeOut);
     const value=(at:number)=>{
       for(let i=1;i<points.length;i++){const a=points[i-1]!,b=points[i]!;if(at<=b[0]!)return a[1]!+(b[1]!-a[1]!)*clamp((at-a[0]!)/Math.max(0.001,b[0]!-a[0]!),0,1);}
       return 0;
