@@ -16,8 +16,17 @@ describe("resizable studio editing layout", () => {
     render(<KeepStudioResize size={DEFAULT_PREVIEW_SIZE} onSize={change} />);
     const range = screen.getByRole("slider",{name:"Preview height"});
     expect(range).toHaveValue("46");
+    expect(range).toHaveAttribute("aria-valuetext", "46% preview height");
+    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.getByText("Effects")).toBeInTheDocument();
+    expect(screen.getByText("Preview")).toBeInTheDocument();
     fireEvent.change(range,{target:{value:"59"}});
     expect(change).toHaveBeenCalledWith(59);
+    fireEvent.change(range,{target:{value:"26"}});
+    expect(change).toHaveBeenLastCalledWith(26);
+    fireEvent.change(range,{target:{value:"67"}});
+    expect(change).toHaveBeenLastCalledWith(67);
     expect(constrainPreviewSize(-20)).toBe(26);
     expect(constrainPreviewSize(100)).toBe(67);
   });
