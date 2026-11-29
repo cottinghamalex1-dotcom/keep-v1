@@ -56,7 +56,7 @@ export function KeepCollaborativeVoices({
                   <span className="keep-collaborative-voices__label">{i === 0 ? "You · creator" : "Contributor " + (i + 1)}</span>
                   <input
                     aria-label={`Voice ${i + 1} name`}
-                    placeholder="Enter their name"
+                    placeholder={i === 0 ? "Enter your name" : "Enter their name"}
                     maxLength={60}
                     autoComplete="off"
                     value={person.name}

@@ -18,6 +18,8 @@ describe("collaborative voice setup", () => {
     const view = render(<KeepCollaborativeVoices {...props} />);
     expect(screen.getByRole("textbox", { name: "Voice 1 name" })).toHaveValue("Alex");
     expect(screen.getByRole("textbox", { name: "Voice 2 name" })).toHaveValue("Hannah");
+    expect(screen.getByRole("textbox", { name: "Voice 1 name" })).toHaveAttribute("placeholder", "Enter your name");
+    expect(screen.getByRole("textbox", { name: "Voice 2 name" })).toHaveAttribute("placeholder", "Enter their name");
     const together = screen.getByRole("button", { name: /Together here/ });
     const remote = screen.getByRole("button", { name: /From anywhere/ });
     expect(together).toHaveAttribute("aria-pressed", "true");
