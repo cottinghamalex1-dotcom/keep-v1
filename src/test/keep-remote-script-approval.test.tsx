@@ -23,8 +23,11 @@ describe("shared transcript approval",()=>{
     const next=vi.fn();
     render(<KeepRemoteScriptApproval project={project} onContinue={next} onBack={()=>{}}/>);
     await screen.findByText("0 of 2 approved");
+    expect(screen.getByRole("list",{name:"Final speaking order"})).toHaveTextContent("1.Alex2.Mom");
+    expect(screen.getByRole("button",{name:"Edit order"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/Approve my words & share for review/}));
     await screen.findByText("1 of 2 approved");
+    expect(screen.queryByRole("button",{name:"Edit order"})).not.toBeInTheDocument();
     expect(shareScriptForReview).toHaveBeenCalledWith("keep","Nanny",project.occasion);
     expect(screen.getByRole("button",{name:/Waiting for everyone to approve/})).toBeDisabled();
     expect(screen.getByRole("button",{name:"Share review"})).toBeInTheDocument();
@@ -45,6 +48,7 @@ describe("shared transcript approval",()=>{
     vi.mocked(reviewRemoteParts).mockResolvedValue({saved:true});
     const next=vi.fn();
     render(<KeepRemoteScriptReview token="guest" invite={invite} onContinue={next}/>);
+    expect(screen.queryByRole("button",{name:/Change paragraph order|Move paragraph|Group by contributor|Alternate contributors/})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Approve my words"}));
     await waitFor(()=>expect(next).toHaveBeenCalledWith(expect.objectContaining({approvedAt:expect.any(String)})));
     expect(reviewRemoteParts).toHaveBeenCalledWith("guest",[{index:1,text:"Mom's words"}],[{index:1,text:"Mom's words"}]);

@@ -1,6 +1,7 @@
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
+import { KeepTranscriptOrder } from "@/components/keep-transcript-order";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
 import { KeepCollaborativeVoices } from "@/components/keep-collaborative-voices";
 import { KeepOccasionChoices, KeepHeartAndFeelings, chosenKeepOccasion } from "@/components/keep-occasion-and-feelings";
@@ -2280,6 +2281,14 @@ function KeepApp() {
           <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-[#44382B] text-white"><Check className="size-3.5" /></span>
           <p className="text-[12px] leading-5 text-[#554639]"><strong className="font-semibold">Keep AI updated your message.</strong> The revised wording is highlighted below. Tap any highlighted paragraph to edit it yourself.</p>
         </div>}
+        {isTogether && <KeepTranscriptOrder key={project.publicationId} project={project} onApply={change => {
+          patch(change);
+          setActiveParagraph(0);
+          setAppliedAiOriginal(null);
+          setEditingAiParagraph(null);
+          setAskSuggestion(null);
+          setRemoteReviewFinished(false);
+        }}/>}
         <div className="keep-message-paragraphs">
           {project.messageParagraphs.map((p, i) => {
             const highlighted = !!appliedAiOriginal?.changedIndexes.includes(i) && editingAiParagraph !== i && appliedAiOriginal.before[i] !== p;
