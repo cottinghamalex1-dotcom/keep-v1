@@ -64,3 +64,18 @@ export function giftDate(value?:string|null) {
   const date=new Date(value);
   return Number.isFinite(date.getTime())?new Intl.DateTimeFormat("en-US",{month:"short",day:"numeric",year:"numeric",hour:"numeric",minute:"2-digit"}).format(date):"";
 }
+
+export type KeepNotificationSettings = {
+  readyEmails: string[];
+  readyState: EmailState;
+  firstOpen: boolean;
+  firstOpenState: EmailState;
+  firstExperiencedAt: string | null;
+  emailConfigured: boolean;
+};
+export async function loadKeepNotificationSettings(keepId:string):Promise<KeepNotificationSettings> {
+  return authRequest({action:"notification-settings",keepId});
+}
+export async function saveKeepNotificationSettings(keepId:string, readyEmails:string[], firstOpen:boolean):Promise<KeepNotificationSettings> {
+  return authRequest({action:"save-notification-settings",keepId,readyEmails,firstOpen});
+}
