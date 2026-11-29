@@ -16,6 +16,22 @@ function OccasionHarness({ initial = newProject() }: { initial?: KeepProject }) 
 }
 
 describe("occasion detail and recipient feelings", () => {
+  it("uses the same premium selection tiles as the recipient step", () => {
+    render(<OccasionHarness />);
+    for (const option of keepOccasions) {
+      const tile = screen.getByRole("button", { name: option });
+      expect(tile).toHaveClass("keep-recipient-choice");
+      expect(tile).toHaveAttribute("aria-pressed", "false");
+    }
+    const birthday = screen.getByRole("button", { name: "Birthday" });
+    const anniversary = screen.getByRole("button", { name: "Anniversary" });
+    fireEvent.click(birthday);
+    expect(birthday).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(anniversary);
+    expect(birthday).toHaveAttribute("aria-pressed", "false");
+    expect(anniversary).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("expands a birthday clarification under its row and keeps it optional", () => {
     render(<OccasionHarness />);
     expect(screen.queryByRole("textbox")).toBeNull();
