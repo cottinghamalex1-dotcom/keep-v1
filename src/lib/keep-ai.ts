@@ -43,13 +43,19 @@ export async function transcribeAudio(blob: Blob, mimeType?: string) {
 export type TimedWord = { word: string; start: number; end: number; phrase?: true };
 type TimedSegment = { text: string; start: number; end: number };
 type TimedResponse = { transcript?: string; words?: TimedWord[]; segments?: TimedSegment[]; noSpeech?: boolean };
-type AlignedChunk = { transcript: string; words: TimedWord[] };
+type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true };
+/** Keep only verified audio-clock sections of the same saved recording.
+ * A failed request never replaces the user's existing caption track. */
+export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
+export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint };
 
-type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean };
+type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
   chunks: TimedChunk[];
   duration: number;
   split: (part: TimedChunk) => [TimedChunk, TimedChunk] | null;
+  recoveryPieces: (part: TimedChunk, alternate: boolean) => TimedChunk[];
+  pad: (part: TimedChunk, alternate: boolean) => TimedChunk;
 };
 const CAPTION_RATE = 16000;
 const seconds = (frames: number) => frames / CAPTION_RATE;
@@ -87,24 +93,57 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
     return Math.round(best);
   };
 
-  const makeChunk = (from: number, to: number): TimedChunk => {
+  // For a short recognition clip, find its active audio edges from sustained
+  // 20 ms RMS windows. This supplies a measured phrase window as a last
+  // resort, not guessed word times distributed over the entire Keep.
+  const speechRange = (from: number, to: number) => {
+    const window = CAPTION_RATE / 50;
+    const levels: number[] = [];
+    for (let start = from; start < to; start += window) {
+      const end = Math.min(to, start + window);
+      let sum = 0;
+      for (let j = start; j < end; j++) sum += pcm[j]! ** 2;
+      levels.push(Math.sqrt(sum / (end - start)));
+    }
+    const threshold = Math.max(0.001, Math.max(0, ...levels) * 0.055);
+    const active = levels.map((v, i) => v >= threshold &&
+      (levels[i-1] ?? 0) >= threshold && (levels[i+1] ?? 0) >= threshold);
+    const first = active.indexOf(true), last = active.lastIndexOf(true);
+    if (first < 0 || last - first < 2) return undefined;
+    return {
+      start: Math.max(0, seconds((first - 1) * window) - 0.06),
+      end: Math.min(seconds(to - from), seconds((last + 2) * window) + 0.06),
+    };
+  };
+
+  const makeChunk = (from: number, to: number, paddingSeconds = 0): TimedChunk => {
     const frames = to - from;
-    const bytes = new ArrayBuffer(44 + frames * 2);
+    // Whisper may collapse the last spoken words against a short/truncated
+    // clip boundary. Give recognition a clean lead/tail without changing the
+    // original recording. Every returned timestamp is mapped back below.
+    const lead = Math.round(paddingSeconds * CAPTION_RATE);
+    const tail = lead ? Math.max(CAPTION_RATE, CAPTION_RATE * 7 - frames - lead) : 0;
+    const requestFrames = frames + lead + tail;
+    const bytes = new ArrayBuffer(44 + requestFrames * 2);
     const view = new DataView(bytes);
     const label = (index: number, value: string) => { for (let j = 0; j < value.length; j++) view.setUint8(index + j, value.charCodeAt(j)); };
     label(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true); label(8, "WAVE");
     label(12, "fmt "); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
     view.setUint16(22, 1, true); view.setUint32(24, CAPTION_RATE, true);
     view.setUint32(28, CAPTION_RATE * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
-    label(36, "data"); view.setUint32(40, frames * 2, true);
+    label(36, "data"); view.setUint32(40, requestFrames * 2, true);
     let peak = 0;
+    for (let i = from; i < to; i++) peak = Math.max(peak, Math.abs(pcm[i]!));
+    // On recovery only, gently normalize quiet clips for recognition. Never
+    // modify the actual voice used for playback or amplify digital silence.
+    const gain = lead && peak >= 0.0001 ? Math.min(4, Math.max(1, 0.35 / peak)) : 1;
     for (let i = 0; i < frames; i++) {
-      const value = Math.max(-1, Math.min(1, pcm[from + i]!));
-      peak = Math.max(peak, Math.abs(value));
-      view.setInt16(44 + i * 2, Math.round(value < 0 ? value * 32768 : value * 32767), true);
+      const value = Math.max(-1, Math.min(1, pcm[from + i]! * gain));
+      view.setInt16(44 + (lead + i) * 2, Math.round(value < 0 ? value * 32768 : value * 32767), true);
     }
     // Only skip effectively digital silence; quiet narration is still transcribed.
-    return { file: new Blob([bytes], { type: "audio/wav" }), offset: seconds(from), duration: seconds(frames), silent: peak < 0.0001 };
+    const range = frames <= CAPTION_RATE * 5.5 ? speechRange(from, to) : undefined;
+    return { file: new Blob([bytes], { type: "audio/wav" }), offset: seconds(from), duration: seconds(frames), silent: peak < 0.0001, ...(lead ? { paddingLead: seconds(lead) } : {}), ...(range ? { speechRange: range } : {}) };
   };
 
   const chunks: TimedChunk[] = [];
@@ -127,14 +166,35 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
       if (cut - start < CAPTION_RATE * 2 || end - cut < CAPTION_RATE * 2) return null;
       return [makeChunk(start, cut), makeChunk(cut, end)];
     },
+    recoveryPieces(part, alternate) {
+      const pieces: TimedChunk[] = [];
+      let start = Math.round(part.offset * CAPTION_RATE);
+      const end = start + Math.round(part.duration * CAPTION_RATE);
+      // Independent short-clip strategy, including the final tail which the
+      // ordinary binary split deliberately avoids when under eight seconds.
+      while (end - start > CAPTION_RATE * (alternate ? 4.5 : 5.5)) {
+        const target = start + Math.round(CAPTION_RATE * (alternate ? 2.5 : 3.5));
+        const cut = quietCut(start, end, target, CAPTION_RATE * 0.5);
+        pieces.push(makeChunk(start, cut));
+        start = cut;
+      }
+      if (start < end) pieces.push(makeChunk(start, end));
+      return pieces;
+    },
+    pad(part, alternate) {
+      const start = Math.round(part.offset * CAPTION_RATE);
+      return makeChunk(start, start + Math.round(part.duration * CAPTION_RATE), alternate ? 1.5 : 1);
+    },
   };
 }
 
 async function voiceChunks(blob: Blob): Promise<DecodedVoice | null> {
-  if (typeof AudioContext === "undefined") return null;
+  const AudioContextClass = typeof AudioContext !== "undefined" ? AudioContext
+    : (globalThis as typeof globalThis & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioContextClass) return null;
   let context: AudioContext | undefined;
   try {
-    context = new AudioContext();
+    context = new AudioContextClass();
     const buffer = await context.decodeAudioData(await blob.arrayBuffer());
     if (!Number.isFinite(buffer.duration) || buffer.duration <= 0 || !buffer.numberOfChannels) return null;
     return splitVoiceBuffer(buffer);
@@ -183,6 +243,14 @@ function reliableWordTimes(words: TimedWord[], duration: number): TimedWord[] | 
           nextStart = end;
         }
       }
+      if (end - start <= 0.045 && i === words.length - 1 && start >= duration - 0.05) {
+        const previousEnd = normalized.at(-1)?.end ?? 0;
+        const repairedStart = Math.max(previousEnd, duration - 0.12);
+        if (duration - repairedStart > 0.045) {
+          normalized.push({ ...w, start: repairedStart, end: duration });
+          continue;
+        }
+      }
       if (end - start <= 0.045) return null;
     }
     normalized.push({ ...w, start, end });
@@ -211,19 +279,28 @@ function reliablePhraseTimes(segments: TimedSegment[], transcript: string, durat
     const span = end - start;
     const count = word.split(/\s+/u).length;
     if (!word || !timingText(word) || segment.start < -0.1 || segment.end > duration + 0.35 ||
-        span < 0.18 || span > Math.min(8, Math.max(7, count * 1.25 + 1.5)) || count > 18 ||
-        (phrases.length && start < phrases[phrases.length - 1]!.end - 0.005)) return null;
+        span < (count === 1 ? 0.06 : 0.18) || span > Math.min(8, Math.max(7, count * 1.25 + 1.5)) || count > 18 ||
+        (phrases.length && start < phrases[phrases.length - 1]!.end - 0.12)) return null;
+    const previous = phrases.at(-1);
+    if (previous && previous.end > start) {
+      if (start - previous.start < 0.06) return null;
+      previous.end = start;
+    }
     phrases.push({ word, start, end, phrase: true });
   }
   return transcriptMatches(transcript, phrases.map(p => p.word)) ? phrases : null;
 }
 
-export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt?: string, onProgress?: (completed: number, total: number) => void) {
+export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt?: string, onProgress?: (completed: number, total: number) => void, options: CaptionSyncOptions = {}) {
   const decoded = await voiceChunks(blob);
   const duration = decoded?.duration ?? 0;
   const parts = decoded?.chunks ?? [{ file: blob, offset: 0, duration: 0 }];
   const transcripts: string[] = [];
   const words: TimedWord[] = [];
+  let usedClipAlignment = false;
+  const checkpoint = options.checkpoint ?? new Map<string, AlignedChunk>();
+  const resumeFailedOnly = !!options.troubleshooting && checkpoint.size > 0;
+  const keyFor = (part: TimedChunk) => `${Math.round(part.offset * CAPTION_RATE)}:${Math.round(part.duration * CAPTION_RATE)}`;
   onProgress?.(0, parts.length);
 
   const transcribe = async (part: TimedChunk, usePrompt: boolean, label: string, segmentOnly = false) => {
@@ -237,13 +314,25 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     if (usePrompt && prompt?.trim()) fd.append("prompt", prompt.trim().slice(0, 1200));
     const result = await post<TimedResponse>(fd, false);
     const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
+    const lead = part.paddingLead ?? 0;
+    // Subtract the temporary lead-in. Only allow tiny encoder/provider
+    // boundary rounding; no caption may be wholly inside synthetic silence.
+    const sourceTime = (value: unknown) => {
+      if (typeof value !== "number" || !Number.isFinite(value)) return NaN;
+      const t = value - lead;
+      if (!lead) return t;
+      if (t < -0.35 || t > part.duration + 0.35) return NaN;
+      return Math.max(0, Math.min(part.duration, t));
+    };
     const localWords = (Array.isArray(result.words) ? result.words : []).map(w => ({
       word: String(w?.word ?? "").trim(),
-      start: typeof w?.start === "number" ? w.start : NaN,
-      end: typeof w?.end === "number" ? w.end : NaN,
+      start: sourceTime(w?.start),
+      end: sourceTime(w?.end),
     })).filter(w => w.word);
     const supportsSegments = Array.isArray(result.segments);
-    const segments = supportsSegments ? result.segments! : [];
+    const segments = supportsSegments ? result.segments!.map(seg => ({
+      text: seg?.text, start: sourceTime(seg?.start), end: sourceTime(seg?.end),
+    })) : [];
     const clipDuration = part.duration || Math.max(0, ...localWords.map(w => w.end).filter(Number.isFinite), ...segments.map(s => s?.end).filter(Number.isFinite));
     const absolute = (entries: TimedWord[]): AlignedChunk => ({
       transcript: transcript || entries.map(w => w.word).join(" "),
@@ -256,14 +345,31 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     // Do not mistake missing or malformed provider data for silence.
     const noSpeech = !usePrompt && result.noSpeech === true && !transcript &&
       Array.isArray(result.words) && result.words.length === 0 && supportsSegments && segments.length === 0;
-    if (noSpeech) return { primary: { transcript: "", words: [] } as AlignedChunk, fallback: null, supportsSegments };
-    const normalized = reliableWordTimes(localWords, clipDuration);
+    if (noSpeech) return { primary: { transcript: "", words: [] } as AlignedChunk, fallback: null, supportsSegments, transcript };
+    const measuredPadding = (start: number, end: number) => !!lead &&
+      end - start > 0.045 && (end <= lead || start >= lead + part.duration);
+    const whollyPadded = (start: number, end: number) => !!lead &&
+      (measuredPadding(start,end) || end < lead - 0.05 || start > lead + part.duration + 0.05);
+    const paddingWords = Array.isArray(result.words) && result.words.some(w => !w || whollyPadded(w.start, w.end));
+    const paddingSegments = supportsSegments && result.segments!.some(seg => !seg || whollyPadded(seg.start, seg.end));
+    // Collapsed, zero-length timestamps can't confirm or disprove spoken text.
+    // Do not use text with *measured* speech wholly in the added silence.
+    const measuredPaddingText = (Array.isArray(result.words) && result.words.some(w => w && measuredPadding(w.start,w.end))) ||
+      (supportsSegments && result.segments!.some(seg => seg && measuredPadding(seg.start,seg.end)));
+    const normalized = paddingWords ? null : reliableWordTimes(localWords, clipDuration);
     const primary = normalized && transcriptMatches(transcript, normalized.map(w => w.word)) ? absolute(normalized) : null;
-    const phrases = reliablePhraseTimes(segments, transcript, clipDuration);
-    return { primary, fallback: phrases ? absolute(phrases) : null, supportsSegments };
+    const phrases = paddingSegments ? null : reliablePhraseTimes(segments, transcript, clipDuration);
+    return { primary, fallback: phrases ? absolute(phrases) : null, supportsSegments, transcript: measuredPaddingText ? "" : transcript };
   };
 
   const align = async (part: TimedChunk, label: string, depth = 0, usePrompt = false): Promise<AlignedChunk | null> => {
+    const cached = checkpoint.get(keyFor(part));
+    if (cached) return cached;
+    const aligned = await alignOrdinary(part, label, depth, usePrompt);
+    if (aligned) checkpoint.set(keyFor(part), aligned);
+    return aligned;
+  };
+  const alignOrdinary = async (part: TimedChunk, label: string, depth = 0, usePrompt = false): Promise<AlignedChunk | null> => {
     if (part.silent) return { transcript: "", words: [] };
     let result = await transcribe(part, usePrompt, label);
     if (result.primary) return result.primary;
@@ -281,7 +387,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
       const left = await align(halves[0], label + "-a", depth + 1);
       if (left) {
         const right = await align(halves[1], label + "-b", depth + 1);
-        if (right) return { transcript: [left.transcript, right.transcript].filter(Boolean).join(" "), words: [...left.words, ...right.words] };
+        if (right) return { transcript: [left.transcript, right.transcript].filter(Boolean).join(" "), words: [...left.words, ...right.words], ...(left.clipAligned || right.clipAligned ? {clipAligned:true as const} : {}) };
       }
     }
     // Ask for phrase timing alone if joint word/phrase recognition failed.
@@ -293,23 +399,105 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     return null;
   };
 
+  // Different recovery path: independent, padded, shorter clips, never the
+  // same failed request ten times. Only measured timestamps may be accepted.
+  const rescue = async (part: TimedChunk, label: string): Promise<AlignedChunk | null> => {
+    const cached = checkpoint.get(keyFor(part));
+    if (cached) return cached;
+    if (!decoded) return null;
+    const alternate = !!options.troubleshooting;
+    const recognizePadded = async (piece: TimedChunk, name: string): Promise<AlignedChunk | null> => {
+      if (piece.silent) return { transcript: "", words: [] } as AlignedChunk;
+      const padded = decoded.pad(piece, alternate);
+      const recognizedTexts = new Set<string>();
+      // Alternate mode switches request order and clip boundaries, so a
+      // repeat of an identical deterministic provider failure is avoidable.
+      for (const segmentOnly of alternate ? [true, false] : [false, true]) {
+        try {
+          const response = await transcribe(padded, false, name, segmentOnly);
+          const result = response.primary ?? response.fallback;
+          if (result) return result;
+          if (response.transcript && timingText(response.transcript)) recognizedTexts.add(response.transcript);
+        } catch { /* Try the independent timing mode instead. */ }
+      }
+      // If timestamps themselves remain unusable, use the already-supported
+      // independent text recognizer for this exact short acoustic clip.
+      // Only accept a phrase when both recognizers agree on the spoken text
+      // and the recording has a sustained, measurable local audio window.
+      // This is phrase-level timing, never interpolated per-word timestamps.
+      const range = piece.speechRange;
+      if (range && recognizedTexts.size && range.end - range.start >= 0.18) {
+        try {
+          const fd = new FormData();
+          fd.append("action", "transcribe");
+          fd.append("file", new File([padded.file], `keep-voice-${name}-verify.wav`, {type:"audio/wav"}));
+          const verification = await post<TimedResponse>(fd, false);
+          // The text-only endpoint has no timestamp arrays: never accidentally
+          // accept another malformed timestamp response as independent proof.
+          const text = typeof verification.transcript === "string" && verification.words === undefined && verification.segments === undefined
+            ? verification.transcript.trim() : "";
+          const count = text.split(/\s+/u).filter(Boolean).length;
+          if (text && timingText(text) && count <= Math.min(18, Math.ceil((range.end-range.start)*6+2)) &&
+              [...recognizedTexts].some(candidate => transcriptMatches(candidate, [text]))) {
+            return { transcript:text, words:[{word:text, start:Number((piece.offset+range.start).toFixed(3)),
+              end:Number((piece.offset+range.end).toFixed(3)), phrase:true}], clipAligned:true };
+          }
+        } catch { /* Keep the original voice/captions and allow another repair. */ }
+      }
+      return null;
+    };
+    // First keep the entire section intact, in case a word was clipped at
+    // its edge. Only split further if the padded section still fails.
+    const whole = await recognizePadded(part, label + "-repair");
+    if (whole) {
+      checkpoint.set(keyFor(part), whole);
+      return whole;
+    }
+    const pieces = decoded.recoveryPieces(part, alternate);
+    if (pieces.length < 2) return null;
+    const aligned: AlignedChunk[] = [];
+    for (const [i, piece] of pieces.entries()) {
+      const key = keyFor(piece);
+      const result = checkpoint.get(key) ?? await recognizePadded(piece, `${label}-repair-${i + 1}`);
+      if (!result) return null;
+      checkpoint.set(key, result);
+      aligned.push(result);
+    }
+    const result: AlignedChunk = { transcript: aligned.map(r => r.transcript).filter(Boolean).join(" "), words: aligned.flatMap(r => r.words), ...(aligned.some(r=>r.clipAligned) ? {clipAligned:true} : {}) };
+    checkpoint.set(keyFor(part), result);
+    return result;
+  };
+
+  const failures: number[] = [];
+  let completed = 0;
   for (const [index, part] of parts.entries()) {
     const label = String(index + 1);
-    let result;
-    try {
-      result = await align(part, label, 0, parts.length === 1 && !!prompt?.trim());
-    } catch {
-      throw new Error(`Caption transcription could not finish section ${index + 1} of ${parts.length}. Your saved voice and captions are unchanged. Please retry.`);
+    let result: AlignedChunk | null | undefined = checkpoint.get(keyFor(part));
+    if (!result && options.troubleshooting) result = await rescue(part, label);
+    if (!result && !resumeFailedOnly) {
+      try { result = await align(part, label, 0, parts.length === 1 && !!prompt?.trim()); }
+      catch { /* A failed request can still recover through separately encoded audio. */ }
+      if (!result && !options.troubleshooting) result = await rescue(part, label);
+    }
+    if (!result && resumeFailedOnly && !decoded) {
+      try { result = await align(part, label, 0, false); } catch { /* Keep earlier sections. */ }
     }
     if (!result) {
-      throw new Error(`Caption timing could not be verified for section ${index + 1} of ${parts.length}, even after retrying shorter clips. Your original voice and captions are safe.`);
+      failures.push(index + 1);
+      continue;
     }
     transcripts.push(result.transcript);
     words.push(...result.words);
-    onProgress?.(index + 1, parts.length);
+    usedClipAlignment ||= !!result.clipAligned;
+    completed++;
+    onProgress?.(completed, parts.length);
+  }
+  if (failures.length) {
+    const sections = failures.length === 1 ? `section ${failures[0]} of ${parts.length}` : `sections ${failures.join(", ")} of ${parts.length}`;
+    throw new Error(`Caption timing could not be verified for ${sections}. ${completed} of ${parts.length} sections are safely aligned for this session. Use Troubleshoot captions to reprocess only the remaining audio. Your original voice and captions are unchanged.`);
   }
   if (!words.length) throw new Error("No spoken words were detected. Your original voice is saved; check that you can hear it before retrying caption sync.");
-  return { transcript: transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration };
+  return { transcript: transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration, usedClipAlignment };
 }
 
 /** Three personal, engraving-length lines based on the complete final script. */

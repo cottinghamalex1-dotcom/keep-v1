@@ -71,7 +71,7 @@ import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
-import { fetchDraft, fetchNextQuestion, fetchRevision, keepAiAvailable, transcribeAudio, transcribeTimedAudio } from "@/lib/keep-ai";
+import { fetchDraft, fetchNextQuestion, fetchRevision, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
 import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
 
 export const Route = createFileRoute("/")({
@@ -273,6 +273,8 @@ function KeepApp() {
   const [captionSyncProgress, setCaptionSyncProgress] = useState<{completed: number; total: number} | null>(null);
   const captionRetryInFlight = useRef(false);
   const captionSyncToken = useRef(0);
+  const captionCheckpoint = useRef<{ recording: string; sections: CaptionSyncCheckpoint } | null>(null);
+  const [captionTroubleshooting, setCaptionTroubleshooting] = useState(false);
   const [musicSampling, setMusicSampling] = useState("");
   const musicSampleTimer = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -850,8 +852,16 @@ function KeepApp() {
   };
 
 
-  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string) => {
+  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string, troubleshooting = false) => {
     const request = ++captionSyncToken.current;
+    // Checkpoints belong only to this exact saved take; never reuse timings
+    // across a new recording or another person's Keep.
+    const recording = sourceAudioId ?? rec?.audioUrl;
+    if (!recording || captionCheckpoint.current?.recording !== recording) {
+      captionCheckpoint.current = recording ? { recording, sections: new Map() } : null;
+    }
+    const checkpoint = captionCheckpoint.current?.sections;
+    setCaptionTroubleshooting(troubleshooting);
     setCaptionSyncing(true);
     setCaptionSyncError(false);
     setCaptionSyncErrorMessage("");
@@ -860,14 +870,16 @@ function KeepApp() {
       const prompt = project.messageParagraphs.join(" ").slice(0, 700);
       const timed = await transcribeTimedAudio(blob, mimeType, prompt, (completed, total) => {
         if (request === captionSyncToken.current) setCaptionSyncProgress({completed, total});
-      });
+      }, { troubleshooting, ...(checkpoint ? { checkpoint } : {}) });
       const cues = groupTimedWords(timed.words, project.captionWordsPerCue ?? 5);
       const trueDuration = timed.audioDurationSec > 0 ? timed.audioDurationSec : recordedDuration;
       if (!cues.length || captionTimingIsBroken(timed.words, cues, trueDuration)) {
-        throw new Error("These caption timestamps aren't reliable enough to show with your voice.");
+        checkpoint?.clear();
+        throw new Error("The combined caption timing needs another alignment pass. Use Troubleshoot captions to rebuild it from your saved voice.");
       }
       // Respect the decoded recording clock, never transcript-length estimates.
       if (request !== captionSyncToken.current) return false;
+      if (captionCheckpoint.current?.recording === recording) captionCheckpoint.current = null;
       setProject((o) => sourceAudioId && o.finalVoiceRecording?.audioId !== sourceAudioId ? o : ({
         ...o,
         finalVoiceRecording: o.finalVoiceRecording && trueDuration > 0
@@ -875,6 +887,7 @@ function KeepApp() {
         captionTranscript: timed.transcript, captionWords: timed.words,
         captionCues: cues, captionTimingEstimated: false,
       }));
+      if (timed.usedClipAlignment) toast.success("Captions recovered using short audio-aligned phrases. Preview your Keep to check the timing.");
       return true;
     } catch (error) {
       if (request !== captionSyncToken.current) return false;
@@ -886,6 +899,7 @@ function KeepApp() {
     } finally {
       if (request === captionSyncToken.current) {
         setCaptionSyncing(false);
+        setCaptionTroubleshooting(false);
         setCaptionSyncProgress(null);
       }
     }
@@ -1088,7 +1102,7 @@ function KeepApp() {
     }finally{groupFinishInFlight.current = false;setGroupBusy(false);}
   };
 
-  const retryCaptionSync = async (): Promise<boolean> => {
+  const retryCaptionSync = async (troubleshooting = false): Promise<boolean> => {
     if (!rec || rec.demo || (!rec.audioId && !rec.audioUrl)) {
       toast.error("This Keep has no saved voice recording to re-sync.");
       return false;
@@ -1097,7 +1111,9 @@ function KeepApp() {
       toast.info("Your captions are already being synchronized.");
       return false;
     }
+    troubleshooting = troubleshooting || captionSyncError;
     captionRetryInFlight.current = true;
+    setCaptionTroubleshooting(troubleshooting);
     setCaptionSyncing(true);
     setCaptionSyncError(false);
     setCaptionSyncErrorMessage("");
@@ -1119,7 +1135,7 @@ function KeepApp() {
           ? { ...old, finalVoiceRecording: { ...old.finalVoiceRecording, audioUrl: restoredUrl } }
           : old);
       }
-      return await syncFinalCaptions(blob, rec.mimeType || blob.type, rec.durationSec, rec.audioId);
+      return await syncFinalCaptions(blob, rec.mimeType || blob.type, rec.durationSec, rec.audioId, troubleshooting);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Your voice recording couldn't be recovered.";
       setCaptionSyncError(true);
@@ -1129,13 +1145,14 @@ function KeepApp() {
     } finally {
       captionRetryInFlight.current = false;
       setCaptionSyncing(false);
+      setCaptionTroubleshooting(false);
     }
   };
-  const resyncCaptionsFromVoice = async () => {
+  const resyncCaptionsFromVoice = async (troubleshooting = false) => {
     // The editor presents a reliable inline confirmation on iPhone.
     setEditorPlaying(false);
     editorAudioRef.current?.pause();
-    const synced = await retryCaptionSync();
+    const synced = await retryCaptionSync(troubleshooting);
     if (synced) {
       seekEditor(0);
       setPublishError(old => /caption/i.test(old) ? "" : old);
@@ -1972,7 +1989,7 @@ function KeepApp() {
       <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
     </div>
   </main>;
-  const onCaptionRecovery = () => {
+  const onCaptionRecovery = (troubleshoot = false) => {
     setPreviewChooserOpen(false);
     setReadArrangeOpen(false);
     if (screen === "preview" || screen === "recipientPreview" || screen === "recipientReveal") {
@@ -1982,14 +1999,14 @@ function KeepApp() {
       setScreen("editor");
       resetPageScroll();
     }
-    void resyncCaptionsFromVoice();
+    void resyncCaptionsFromVoice(troubleshoot);
   };
   const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
   const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
   const previewing = ["preview", "recipientPreview", "recipientReveal"].includes(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
     {recoveryStatus && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
-      <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} onResync={onCaptionRecovery} showManual={screen === "editor" || previewing} /> }
+      <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} showManual={screen === "editor" || previewing} /> }
     {publishing && <KeepFinishingDialog keep={renderKeep} savingStatus={publishStatus} onReady={() => { if (renderKeep) window.location.assign(keepCheckoutPath(renderKeep.id)); }} />}
     {mediaImport && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-6 backdrop-blur-[4px]" role="status" aria-live="polite" aria-label="Adding selected photos and videos to Keep">
       <div className="w-full max-w-xs rounded-[22px] border border-[#DED4C8] bg-[#F7F5F2] px-7 py-8 text-center text-[#181614] shadow-[0_25px_80px_rgba(0,0,0,.27)]">
@@ -2475,7 +2492,7 @@ function KeepApp() {
       hasRecording={!!rec?.audioUrl || !!rec?.demo}
       returnToEditor={returnToEditorAfterRecording}
       continueLabel={usesRemoteRecording(project) ? "Continue to finishing touches" : undefined}
-      onRetry={() => void retryCaptionSync()}
+      onRetry={() => void retryCaptionSync(captionSyncError)}
       onRecordAgain={() => {
         captionSyncToken.current++;
         setCaptionSyncing(false);
@@ -2675,6 +2692,8 @@ function KeepApp() {
           onRestore={() => patch({captionCues:groupTimedWords(project.captionWords ?? [],project.captionWordsPerCue ?? 5)})}
           onRetrySync={() => void retryCaptionSync()}
           onResync={() => void resyncCaptionsFromVoice()}
+          onTroubleshoot={() => void resyncCaptionsFromVoice(true)}
+          troubleshooting={captionTroubleshooting}
           onPreviewSync={() => { setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(0); openCreatorPreview("watch"); }}
         />}
         {editorPanel === "Style" && <KeepStyleEditor

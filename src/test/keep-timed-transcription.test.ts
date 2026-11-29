@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { transcribeTimedAudio } from "@/lib/keep-ai";
+import { transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
 import { captionTimingIsBroken, groupTimedWords } from "@/lib/keep-caption-timing";
 
-function fakeVoice(duration: number, silent = false) {
+function fakeVoice(duration: number, silent = false, speech?: {start:number;end:number}) {
   const sampleRate = 16000;
   const channel = new Float32Array(duration * sampleRate);
-  if (!silent) channel.fill(0.1);
+  if (!silent) channel.fill(0.1, speech ? Math.round(speech.start * sampleRate) : 0, speech ? Math.round(speech.end * sampleRate) : channel.length);
   const decode = vi.fn(async () => ({
     duration, sampleRate, numberOfChannels: 1, length: channel.length,
     getChannelData: () => channel,
@@ -50,6 +50,156 @@ describe("long Keep caption transcription", () => {
     expect(progress.mock.calls).toEqual([[0,3],[1,3],[2,3],[3,3]]);
     expect(close).toHaveBeenCalledOnce();
   });
+  it("automatically repairs the last of seven sections using independently padded audio and the original clock", async () => {
+    const {blob} = fakeVoice(120);
+    const filenames: string[] = [];
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const file = fd.get("file") as File;
+      filenames.push(file.name);
+      if (file.name === "keep-voice-7-repair.wav") {
+        // Recognition times include one second of temporary silence. The
+        // original seventh section starts at 108s and is twelve seconds.
+        expect(file.size).toBe(44 + 14 * 16000 * 2);
+        const transcript = "Thank you for everything.";
+        return new Response(JSON.stringify({transcript, words: bad(),
+          segments: [{text: transcript, start: 2, end: 4.1}]}));
+      }
+      if (file.name.startsWith("keep-voice-7")) return response(bad());
+      return response(valid(file.name));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = await transcribeTimedAudio(blob, "audio/wav");
+    expect(result.audioDurationSec).toBe(120);
+    expect(result.words.filter(w => w.word.startsWith("keep-voice")).map(w => w.start)).toEqual([0.4,18.4,36.4,54.4,72.4,90.4]);
+    expect(result.words.at(-1)).toEqual({word:"Thank you for everything.", start:109, end:111.1, phrase:true});
+    expect(result.transcript).not.toContain("wrong");
+    expect(captionTimingIsBroken(result.words, groupTimedWords(result.words), 120)).toBe(false);
+    expect(filenames.filter(n => n === "keep-voice-7-repair.wav")).toHaveLength(1);
+  });
+
+  it("preserves six verified sections and uses an alternate timing strategy on troublesome audio", async () => {
+    const {blob} = fakeVoice(120);
+    const checkpoint: CaptionSyncCheckpoint = new Map();
+    const initial = vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      return name.startsWith("keep-voice-7") ? response(bad()) : response(valid(name));
+    });
+    vi.stubGlobal("fetch", initial);
+    await expect(transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint})).rejects.toThrow("6 of 7 sections");
+    expect(checkpoint.size).toBe(6);
+    const calls: string[] = [];
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      calls.push(name);
+      expect(name).toBe("keep-voice-7-repair.wav");
+      expect(fd.get("timing")).toBe("segment");
+      const transcript = "We love you so much.";
+      return new Response(JSON.stringify({transcript,words:[],segments:[{text:transcript,start:2,end:4}]}));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const progress = vi.fn();
+    const result = await transcribeTimedAudio(blob,"audio/wav",undefined,progress,{checkpoint,troubleshooting:true});
+    expect(calls).toEqual(["keep-voice-7-repair.wav"]);
+    expect(result.words.at(-1)).toEqual({word:"We love you so much.",start:108.5,end:110.5,phrase:true});
+    expect(result.words.slice(0,12).map(w=>w.start)).toEqual([0.4,1.2,18.4,19.2,36.4,37.2,54.4,55.2,72.4,73.2,90.4,91.2]);
+    expect(progress).toHaveBeenLastCalledWith(7,7);
+  });
+
+  it("splits a difficult trailing section into independently measured short phrases", async () => {
+    const {blob} = fakeVoice(120);
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      if (!name.startsWith("keep-voice-7")) return response(valid(name));
+      if (/7-repair-\d+\.wav$/.test(name)) {
+        const text = "Our favorite memories.";
+        return new Response(JSON.stringify({transcript:text,words:[],segments:[{text,start:1.2,end:2}]}));
+      }
+      return response(bad());
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    const tail = result.words.filter(w=>w.phrase);
+    expect(tail.length).toBeGreaterThan(1);
+    expect(tail[0]!.start).toBeCloseTo(108.2,2);
+    expect(tail.at(-1)!.end).toBeLessThanOrEqual(120);
+    expect(tail.every((w,i)=>i===0||w.start>=tail[i-1]!.end)).toBe(true);
+  });
+
+  it("rejects hallucinated words that are entirely inside temporary added silence", async () => {
+    const {blob} = fakeVoice(6);
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      return name.includes("repair") ? response([{word:"hallucinated",start:0.1,end:0.3}]) : response(bad());
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("section 1 of 1");
+  });
+
+  it("recovers a short final section from locally measured speech edges when both recognizers agree on the words", async () => {
+    const {blob} = fakeVoice(113);
+    const text = "Thank you for everything Mom.";
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      if (!name.startsWith("keep-voice-7")) return response(valid(name));
+      if (fd.get("action") === "transcribe") return new Response(JSON.stringify({transcript:text}));
+      return new Response(JSON.stringify({transcript:text,words:text.split(" ").map(word=>({word,start:1,end:1})),segments:[]}));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(result.usedClipAlignment).toBe(true);
+    const tail = result.words.at(-1)!;
+    expect(tail.word).toBe(text);
+    expect(tail.phrase).toBe(true);
+    expect(tail.start).toBeGreaterThanOrEqual(108);
+    expect(tail.end).toBeLessThanOrEqual(113);
+    expect(captionTimingIsBroken(result.words,groupTimedWords(result.words),113)).toBe(false);
+  });
+
+  it("anchors a recovered phrase to measured active audio, not uniformly spaced text", async () => {
+    const {blob} = fakeVoice(3,false,{start:0.6,end:2.2});
+    const transcript = "You are loved.";
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      return fd.get("action") === "transcribe"
+        ? new Response(JSON.stringify({transcript}))
+        : new Response(JSON.stringify({transcript,words:transcript.split(" ").map(word=>({word,start:1,end:1})),segments:[]}));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(result.words).toEqual([{word:transcript,start:0.54,end:2.26,phrase:true}]);
+    expect(result.usedClipAlignment).toBe(true);
+  });
+
+  it("refuses a local phrase fallback when the independent recognizer disagrees", async () => {
+    const {blob} = fakeVoice(3,false,{start:0.6,end:2.2});
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      return fd.get("action") === "transcribe"
+        ? new Response(JSON.stringify({transcript:"Different words"}))
+        : new Response(JSON.stringify({transcript:"You are loved",words:bad(),segments:[]}));
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("section 1 of 1");
+  });
+
+  it("does not repeat a previous failure when the user requests troubleshooting on an apparently valid track", async () => {
+    const {blob} = fakeVoice(6);
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      expect((fd.get("file") as File).name).toBe("keep-voice-1-repair.wav");
+      expect(fd.get("timing")).toBe("segment");
+      return new Response(JSON.stringify({transcript:"Thanks Mom",words:[],segments:[{text:"Thanks Mom",start:2,end:3}]}));
+    });
+    vi.stubGlobal("fetch",fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{troubleshooting:true});
+    expect(result.words).toEqual([{word:"Thanks Mom",start:0.5,end:1.5,phrase:true}]);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("uses the nearby timestamp anchor to repair an isolated zero-duration word", async () => {
     const {blob} = fakeVoice(10);
     const first = [{word:"The",start:0.3,end:0.3},{word:"words",start:0.65,end:0.9},{word:"are",start:1.3,end:1.4},{word:"here",start:1.8,end:2.2}];

@@ -41,6 +41,20 @@ describe("automatic creator caption recovery", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Re-sync captions" })).toBeNull();
   });
+  it("offers a distinct troubleshooting action after a failed sync and shows repair progress", () => {
+    const onResync = vi.fn();
+    const onTroubleshoot = vi.fn();
+    const {rerender} = render(<KeepCaptionRecovery status="failed" onResync={onResync} onTroubleshoot={onTroubleshoot} errorMessage="Caption timing could not be verified for section 7 of 7." />);
+    expect(screen.getByRole("alert")).toHaveTextContent("section 7 of 7");
+    fireEvent.click(screen.getByRole("button", {name:"Troubleshoot captions"}));
+    expect(onTroubleshoot).toHaveBeenCalledOnce();
+    expect(onResync).not.toHaveBeenCalled();
+    rerender(<KeepCaptionRecovery status="syncing" troubleshooting progress={{completed:6,total:7}} onResync={onResync} onTroubleshoot={onTroubleshoot}/>);
+    expect(screen.getByRole("status")).toHaveTextContent("Troubleshooting captions…");
+    expect(screen.getByRole("status")).toHaveTextContent("Section 6 of 7 completed");
+    expect(screen.queryByRole("button", {name:"Troubleshoot captions"})).toBeNull();
+  });
+
   it("can minimize and reopen a reminder, including when timing looks valid but sounds wrong", () => {
     const onResync = vi.fn();
     const { rerender } = render(<KeepCaptionRecovery status="timing" onResync={onResync} showManual />);
