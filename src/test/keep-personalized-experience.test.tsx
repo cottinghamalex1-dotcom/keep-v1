@@ -80,3 +80,20 @@ it("opens a private, manually navigated photo gallery without creating a fourth 
   fireEvent.click(screen.getByRole("button", { name: "Close photo gallery" }));
   expect(screen.queryByRole("dialog", { name: "Look through your memories" })).toBeNull();
 });
+
+it("keeps the closing replay invitation accessible and returns to all three experiences", () => {
+  render(<KeepRecipientExperience
+    name="Mom" from="Alex" year="2026"
+    creatorPreview persistVisit={false} initialExperience="read"
+    messageParagraphs={["Thank you for everything."]}
+  />);
+  fireEvent.click(screen.getByRole("button", { name: "Finish reading" }));
+  expect(screen.getByText(/Some things are/)).toBeTruthy();
+  const replay = screen.getByRole("button", { name: "Experience it again" });
+  expect(replay).toHaveClass("keep-completion-replay");
+  expect(replay).toHaveAttribute("type", "button");
+  fireEvent.click(replay);
+  expect(screen.getByText("Watch, Listen & Read")).toBeTruthy();
+  expect(screen.getByText("Listen & Read")).toBeTruthy();
+  expect(screen.getByText("Read")).toBeTruthy();
+});

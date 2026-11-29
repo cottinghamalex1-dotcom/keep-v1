@@ -14,3 +14,82 @@
     animation: none;
   }
 }
+
+/* The final invitation should feel like part of the keepsake, not a generic CTA. */
+.keep-completion-replay {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr) 38px;
+  align-items: center;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 64px;
+  padding: 10px 14px;
+  border: 1px solid #51463B;
+  border-radius: 18px;
+  background: linear-gradient(155deg, #302B26 0%, #1C1916 49%, #151311 100%);
+  color: #FAF6EF;
+  box-shadow: inset 0 1px 0 rgba(255, 239, 216, .14), 0 7px 18px rgba(43, 32, 24, .16);
+  cursor: pointer;
+  font-family: var(--font-sans), sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow .22s ease, border-color .22s ease, transform .22s ease;
+}
+
+.keep-completion-replay__mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(215, 192, 160, .34);
+  border-radius: 50%;
+  background: rgba(255, 245, 230, .055);
+  color: #E0C9AC;
+}
+
+.keep-completion-replay__label {
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: .025em;
+  text-align: center;
+}
+
+.keep-completion-replay__arrow {
+  flex: none;
+  color: #E0C9AC;
+  transition: transform .22s ease;
+}
+
+@media (hover: hover) {
+  .keep-completion-replay:hover {
+    border-color: #A28B72;
+    box-shadow: inset 0 1px 0 rgba(255, 239, 216, .20), 0 10px 24px rgba(43, 32, 24, .21);
+    transform: translateY(-1px);
+  }
+  .keep-completion-replay:hover .keep-completion-replay__arrow {
+    transform: translateX(2px);
+  }
+}
+
+.keep-completion-replay:active {
+  transform: scale(.985);
+}
+
+.keep-completion-reveal .keep-completion-replay:focus-visible {
+  outline: 2px solid #876B4F;
+  outline-offset: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-completion-replay,
+  .keep-completion-replay__arrow {
+    transition: none;
+  }
+  .keep-completion-replay:hover,
+  .keep-completion-replay:active,
+  .keep-completion-replay:hover .keep-completion-replay__arrow {
+    transform: none;
+  }
+}
