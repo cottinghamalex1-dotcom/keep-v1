@@ -110,6 +110,11 @@ describe('Publishing a Keep',()=>{
    vi.mocked(getBlob).mockImplementation(async key=>key==='voice'?null:new Blob(['image']));
    await expect(publishKeep(project(),id,()=>{})).rejects.toThrow('recording is missing');expect(fetch).toHaveBeenCalledTimes(1);
  });
+ it('rejects empty media before any upload or publication',async()=>{
+   vi.mocked(getBlob).mockResolvedValue(new Blob([]));
+   await expect(publishKeep(project(),id,()=>{})).rejects.toThrow('empty');
+   expect(fetch).not.toHaveBeenCalled();
+ });
  it('requires creator login before uploading',async()=>{
    vi.mocked(activeKeepSession).mockResolvedValue(null);
    await expect(publishKeep(project(),id,()=>{})).rejects.toThrow('Sign in');expect(fetch).not.toHaveBeenCalled();

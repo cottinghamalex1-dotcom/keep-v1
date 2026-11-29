@@ -1,3 +1,4 @@
+import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
@@ -144,27 +145,19 @@ function KeepDashboard() {
         if (current.access_token !== session.access_token) { setSession(current); return; }
         const [cs, ks, ps, drafts] = await Promise.all([
           api("/rest/v1/keep_cards?select=id,card_code,recipient_label,status,creator_id,recipient_id,keep_id&order=created_at.desc", {}, current.access_token),
-          api("/rest/v1/keeps?select=id,recipient_name,status,recipient_token,published_at,created_at,occasion,published_project,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation&owner_id=eq." + encodeURIComponent(current.user.id) + "&order=updated_at.desc", {}, current.access_token),
+          api("/rest/v1/keeps?select=id,recipient_name,status,recipient_token,published_at,created_at,occasion,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation&owner_id=eq." + encodeURIComponent(current.user.id) + "&order=updated_at.desc", {}, current.access_token),
           api("/rest/v1/keep_profiles?select=display_name&user_id=eq." + encodeURIComponent(current.user.id), {}, current.access_token),
           api("/rest/v1/keep_drafts?select=project&owner_id=eq." + encodeURIComponent(current.user.id) + "&limit=1", {}, current.access_token)
         ]);
         if (!cancelled) { setCards(cs); setKeeps(ks); setDisplayName(ps?.[0]?.display_name || ""); const local = loadDraft();
           const cloud = drafts?.[0]?.project;
           setCloudDraft(local?.active && local.draftOwnerId === current.user.id && (!cloud || (local.draftSavedAt ?? 0) > (cloud.draftSavedAt ?? 0)) ? local : cloud || null); }
-        // Reuse My Keeps' privately signed cover images; never make the
-        // underlying media storage public or persist expiring URLs.
-        void Promise.all((ks as Keep[]).filter(k=>k.published_at).slice(0,16).map(async keep=>{
-          try {
-            const res=await fetch(endpoint+"/functions/v1/keep-publish",{method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},body:JSON.stringify({action:"resolve",token:keep.recipient_token})});
-            if(!res.ok)return null;
-            const data=await res.json();
-            const url=(data?.project?.memories as {kind?:string;url?:string}[]|undefined)?.find(m=>m.kind==="image"&&m.url)?.url;
-            return url ? {id:keep.id,url} : null;
-          } catch {return null;}
-        })).then(results=>{
-          if(cancelled)return;
-          setThumbnails(Object.fromEntries(results.filter((r):r is {id:string;url:string}=>!!r).map(r=>[r.id,r.url])));
-        });
+        if (!cancelled) {
+          setThumbnails({});
+          void loadKeepLibraryThumbnails(ks as Keep[], (id, url) => {
+            setThumbnails(prev => id in prev ? prev : {...prev, [id]:url});
+          }, () => cancelled);
+        }
       } catch (err) { if (!cancelled) toast.error(err instanceof Error ? err.message : "Couldn't load your account"); }
     };
     void load().finally(() => { if (!cancelled) setAccountLoadedFor(loadingSessionToken); });
@@ -221,7 +214,12 @@ function KeepDashboard() {
               expanded={expandedKeep===keep.id} copied={copiedKeep===keep.id} deleting={deletingKeep===keep.id}
               onToggle={()=>setExpandedKeep(expandedKeep===keep.id?null:keep.id)}
               onCopy={()=>void (async()=>{try{await navigator.clipboard.writeText(viewingLink(keep.recipient_token));setCopiedKeep(keep.id);toast.success("Link copied");}catch{toast.error("Copy unavailable. Open the Keep and copy its address.");}})()}
-              onDelete={()=>void removeKeep(keep)}/>
+              onDelete={()=>void removeKeep(keep)}
+              onCoverChange={choice=>{
+                setKeeps(items=>items.map(item=>item.id===keep.id?{...item,cover_photo_id:choice.id}:item));
+                setThumbnails(items=>({...items,[keep.id]:choice.url}));
+                toast.success("Cover photo updated.");
+              }}/>
             </div>)}
           </div>
         </section>}

@@ -1,3 +1,4 @@
+import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { CalendarDays, ChevronDown, Gift } from "lucide-react";
 import { FirstExperienceBadge } from "@/components/keep-gift-activity";
 import { KeepLibraryActions } from "@/components/keep-library-actions";
@@ -9,6 +10,7 @@ export type KeepLibraryItem = {
   status: string; recipient_token: string; published_at: string | null;
   created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null;
   published_project?: KeepDetailsProject | null;
+  cover_photo_id?: string | null;
 };
 type Props = {
   keep: KeepLibraryItem;
@@ -21,6 +23,7 @@ type Props = {
   onToggle: () => void;
   onCopy: () => void;
   onDelete: () => void;
+  onCoverChange?: (choice: KeepCoverChoice) => void;
 };
 const dateLabel = (date?: string | null) => {
   if (!date) return "Not yet published";
@@ -30,7 +33,7 @@ const dateLabel = (date?: string | null) => {
 };
 
 /** Identical creation cards on Home and My Keeps, with actions hidden under the arrow. */
-export function KeepLibraryCard({ keep, thumbnail, expanded, copied, deleting, onToggle, onCopy, onDelete, activity, activityFailed }: Props) {
+export function KeepLibraryCard({ keep, thumbnail, expanded, copied, deleting, onToggle, onCopy, onDelete, activity, activityFailed, onCoverChange }: Props) {
   const published=keep.status==="ready" && !!keep.published_at && !!keep.recipient_token;
   const excerpt=keep.published_project?.openingMessage?.trim() ||
     keep.published_project?.messageParagraphs?.[0]?.trim().slice(0,180);
@@ -51,7 +54,7 @@ export function KeepLibraryCard({ keep, thumbnail, expanded, copied, deleting, o
     {expanded && <div className="border-t border-[#E6DCD2] px-5 pb-5 pt-5">
       {excerpt && <p className="mb-4 line-clamp-3 font-display text-[18px] leading-7 text-[#665547]">{excerpt}</p>}
       <KeepLibraryActions keep={keep} published={published} copied={copied} deleting={deleting}
-        activity={activity} activityFailed={activityFailed} onCopy={onCopy} onDelete={onDelete} />
+        activity={activity} activityFailed={activityFailed} onCopy={onCopy} onDelete={onDelete} onCoverChange={onCoverChange} />
     </div>}
   </article>;
 }

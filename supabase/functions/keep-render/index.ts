@@ -5,6 +5,8 @@ import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revisi
 import { captionLayout } from "./composition.ts";
 import { verifyCaptionFont } from "./caption-font-preflight.ts";
 import { soundtrackPath, soundtrackDuration, soundtrackDurationMatches } from "./soundtrack.ts";
+import { verifyProject, verifyNarration, verifyVideoSource, verifyComposition, verifyProviderDuration,
+  verifyFinishedMedia, assertFilmSize, contentLength, verifyStoredBytes, MAX_MP4_BYTES } from "./quality.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(endpoint, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
@@ -118,41 +120,70 @@ Deno.serve(async (req: Request) => {
       if (shot?.status === "failed") {
         await admin.from("keep_render_jobs").update({
           status: "failed", error_message: "Shotstack could not complete the film.", updated_at: new Date().toISOString(),
-        }).eq("id", job.id);
+        }).eq("id", job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id);
         return reply({ id: job.id, status: "failed", hasProviderRender: true, error: "Rendering failed; your existing Keep remains available." });
       }
       if (shot?.status !== "done") return reply({ id: job.id, status: "rendering", providerStatus: String(shot?.status || "queued") });
       if (typeof shot.url !== "string" || !shot.url.startsWith("https://"))
         throw new Error("The finished video was not available.");
-      if (Math.abs(Number(shot.duration) - Number(job.expected_duration_seconds)) > 3)
-        throw new Error("The finished film duration did not match this Keep.");
-      const head = await fetch(shot.url, { method: "HEAD" });
-      // Supabase Pro: permit full-resolution films while staying below the 500 MB bucket limit.
-      const MAX_MP4_BYTES = 450_000_000;
-      const length = Number(head.headers.get("content-length"));
-      if (head.ok && length > MAX_MP4_BYTES) {
-        throw new Error("The 1080p MP4 is " + (length / 1_000_000).toFixed(1) + " MB, above the 450 MB storage safety limit. No upload was attempted.");
-      }
-      const video = await fetch(shot.url);
-      const actualLength = Number(video.headers.get("content-length"));
-      if (actualLength > MAX_MP4_BYTES) {
-        await video.body?.cancel();
-        throw new Error("The 1080p MP4 is " + (actualLength / 1_000_000).toFixed(1) + " MB, above the 450 MB storage safety limit. No upload was attempted.");
-      }
+      verifyProviderDuration(shot.duration, job.expected_duration_seconds);
+      // Validate the complete response, even when the CDN omits Content-Length.
+      // Every attempt writes a new immutable path, so a corrupt or partial old
+      // upload cannot be mistaken for a successful retry (or overwrite a ready film).
+      const head = await fetch(shot.url, { method: "HEAD", signal: AbortSignal.timeout(10000) });
+      const declared = head.ok ? contentLength(head.headers) : undefined;
+      if (declared !== undefined) assertFilmSize(declared);
+      const video = await fetch(shot.url, {signal: AbortSignal.timeout(120000)});
       if (!video.ok || !video.body) throw new Error("The finished video could not be retrieved.");
-      const path = owner + "/publications/" + keepId + "/renders/" + revision + ".mp4";
-      // Streaming upload avoids intentionally buffering entire movies in the Edge Function.
-      const { error } = await admin.storage.from("keep-media").upload(path, video.body, {
+      const actualLength = contentLength(video.headers);
+      if (actualLength !== undefined && (actualLength > MAX_MP4_BYTES || actualLength < 1024)) {
+        await video.body.cancel();
+        assertFilmSize(actualLength);
+      }
+      const path = owner + "/publications/" + keepId + "/renders/" + revision + "-" + crypto.randomUUID() + ".mp4";
+      let bytes = 0;
+      const stream = video.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          bytes += chunk.byteLength;
+          if (bytes > MAX_MP4_BYTES) throw new Error("The 1080p MP4 is above the 450 MB storage safety limit.");
+          controller.enqueue(chunk);
+        },
+      }));
+      // Stream the full MP4 rather than buffering a 1080p movie in Edge memory.
+      const { error } = await admin.storage.from("keep-media").upload(path, stream, {
         upsert: false, contentType: "video/mp4", cacheControl: "3600",
       });
-      if (error && !/already exists|duplicate/i.test(error.message))
-        throw new Error("The finished video could not be stored: " + error.message);
-      const { data: verified, error: verifyError } = await admin.storage.from("keep-media").createSignedUrl(path, 60);
-      if (verifyError || !verified?.signedUrl) throw new Error("The saved video could not be verified.");
-      const { error: updateError } = await admin.from("keep_render_jobs").update({
-        status: "ready", render_path: path, error_message: null, updated_at: new Date().toISOString(),
-      }).eq("id", job.id).eq("status", "rendering");
-      if (updateError) throw new Error("The completed film could not be finalized.");
+      try {
+        if (error) throw new Error("The finished video could not be stored: " + error.message);
+        assertFilmSize(bytes);
+        if ((declared !== undefined && bytes !== declared) || (actualLength !== undefined && bytes !== actualLength))
+          throw new Error("Keep could not verify the complete downloaded MP4.");
+        const { data: verified, error: verifyError } = await admin.storage.from("keep-media").createSignedUrl(path, 300);
+        if (verifyError || !verified?.signedUrl) throw new Error("The saved video could not be verified.");
+        await verifyStoredBytes(verified.signedUrl, bytes);
+        // Probe the privately STORED copy (not just the Shotstack source) for
+        // its video/audio codecs, portrait resolution and full runtime.
+        const mix = project.audioMix as RenderProject["audioMix"];
+        const probe = await providerCall("/probe/" + encodeURIComponent(verified.signedUrl), {signal:AbortSignal.timeout(20000)});
+        verifyFinishedMedia(probe, job.expected_duration_seconds, !mix?.voiceMuted || !mix?.musicMuted);
+        const { data: finalized, error: updateError } = await admin.from("keep_render_jobs").update({
+          status: "ready", render_path: path, error_message: null, updated_at: new Date().toISOString(),
+        }).eq("id", job.id).eq("status", "rendering").eq("provider_render_id", job.provider_render_id).select("id").maybeSingle();
+        if (updateError) throw new Error("The completed film could not be finalized.");
+        if (!finalized) {
+          // Another poll may have finished (or the user retried) in the meantime.
+          await admin.storage.from("keep-media").remove([path]);
+          const {data:latest} = await findJob(revision);
+          return reply(latest ? await ownerStatus(latest as Job) : {status:"not_started"});
+        }
+      } catch (cause) {
+        // Only delete this attempt's uncommitted output, never another render.
+        // If the database acknowledgement was lost, preserve the referenced file.
+        const {data:latest,error:lookupError}=await findJob(revision);
+        if (!lookupError && latest?.render_path !== path) await admin.storage.from("keep-media").remove([path]);
+        if (latest?.status === "ready") return reply(await ownerStatus(latest as Job));
+        throw cause;
+      }
       return reply(await ownerStatus({ ...job, status: "ready", render_path: path }));
     } catch (cause) {
       // Stop the endless verifying loop. Retain the Shotstack render ID so the
@@ -162,10 +193,15 @@ Deno.serve(async (req: Request) => {
       const message = detail.includes("above the 450 MB storage safety limit") ? detail
         : tooLarge
         ? "The finished MP4 exceeds the Supabase global upload limit. Raise Storage Settings > Global file size limit, then select Retry saving existing MP4. Shotstack does not need to render it again."
-        : "The finished MP4 could not be saved: " + detail.slice(0, 220) + ". Select Retry saving existing MP4 after fixing the issue.";
-      await admin.from("keep_render_jobs").update({
+        : (detail.startsWith("Keep could not verify") ? detail : "The finished MP4 could not pass its final quality checks.") +
+          " Select Retry saving existing MP4 to check the same render again without submitting a new one.";
+      const {data: failed} = await admin.from("keep_render_jobs").update({
         status: "failed", error_message: message, updated_at: new Date().toISOString(),
-      }).eq("id", job.id);
+      }).eq("id", job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id).select("id").maybeSingle();
+      if (!failed) {
+        const {data:latest} = await findJob(revision);
+        if (latest) return reply(await ownerStatus(latest as Job));
+      }
       return reply({ id: job.id, status: "failed", hasProviderRender: true, error: message });
     }
   }
@@ -209,9 +245,8 @@ Deno.serve(async (req: Request) => {
     return fail("The original soundtrack could not be verified. Reload and retry before rendering.");
   const musicDurationSec = soundtrackDuration(mood);
   const renderProject=project as unknown as RenderProject;
-  if(!Array.isArray(renderProject.memories) || !renderProject.memories.length ||
-     !Number.isFinite(renderProject.voiceDuration) || renderProject.voiceDuration<=0 || renderProject.voiceDuration>7200)
-    return fail("The Keep timeline is incomplete.");
+  try { verifyProject(renderProject); }
+  catch (error) { return fail(error instanceof Error ? error.message : "The Keep timeline is incomplete.", 409); }
   // Check before creating/resetting a job or submitting anything to Shotstack.
   if (renderProject.captionStyle !== "None" && cues.length &&
       !await verifyCaptionFont(captionLayout(renderProject.captionStyle).fontFace))
@@ -261,21 +296,23 @@ Deno.serve(async (req: Request) => {
         const uri=map.get(m.storagePath);
         if(!uri)throw new Error("Missing memory source.");
         let info=m.kind==="image"?await inspectStill(uri):undefined;
-        // Centered photos can use Shotstack's native centered crop if a
-        // header format is unrecognized; noncentral focal points must be verified.
-        const needsProbe=renderProject.memories.some(scene=>scene.storagePath===m.storagePath &&
-          (scene.kind==="video" || (scene.focusX??50)!==50 || (scene.focusY??50)!==50));
-        if(!info&&needsProbe){
+        // Every source must be readable, including centered photos.
+        if(!info){
           try {
             info=probeDimensions(await providerCall("/probe/"+encodeURIComponent(uri),{signal:AbortSignal.timeout(12000)}));
           } catch { /* report a safe preflight failure rather than a bad crop */ }
         }
-        if(!info&&needsProbe){
+        if(!info){
           const index=renderProject.memories.findIndex(scene=>scene.storagePath===m.storagePath)+1;
           console.warn("keep-render media preflight failed", JSON.stringify({index,kind:m.kind}));
           throw new Error("Keep could not verify "+m.kind+" "+index+" in your story. Your edits are saved. Try rendering again; if it continues, check that moment in the editor. No video was submitted.");
         }
-        if(info)dimensions[m.storagePath]=info;
+        dimensions[m.storagePath]=info;
+        if (m.kind === "video") {
+          for (const [index,scene] of renderProject.memories.entries()) {
+            if (scene.storagePath===m.storagePath) verifyVideoSource(info.duration,scene.videoStartSec,index+1);
+          }
+        }
       }
     };
     await Promise.all(Array.from({length:Math.min(8,pending.length)},inspect));
@@ -285,7 +322,16 @@ Deno.serve(async (req: Request) => {
       mediaDimensions:dimensions,
       ...(musicPath && musicDurationSec ? {musicUrl: "https://keep-v1.vercel.app" + musicPath, musicDurationSec} : {}),
     };
+    if (!renderProject.audioMix?.voiceMuted) {
+      try {
+        verifyNarration(await providerCall("/probe/" + encodeURIComponent(sources.voiceUrl), {signal:AbortSignal.timeout(15000)}), renderProject.voiceDuration);
+      } catch (cause) {
+        if (cause instanceof Error && cause.message.startsWith("Keep could not verify")) throw cause;
+        throw new Error("Keep could not verify the saved voice recording. Please retry; no video was submitted.");
+      }
+    }
     const edit = buildShotstackEdit(renderProject, sources);
+    verifyComposition(renderProject, sources, edit);
     const result = await providerCall("/render", { method: "POST", body: JSON.stringify(edit) });
     if (!uuid(result?.response?.id)) throw new Error("The provider did not create a render job.");
     await admin.from("keep_render_jobs").update({
