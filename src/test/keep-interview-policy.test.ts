@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyInterviewOccasion, enforceInterviewStep, getFallbackInterviewQuestion, getInterviewGuidance, getOpeningInterviewQuestion, INTERVIEW_MIN_ANSWERS, INTERVIEW_IDEAL_ANSWERS, INTERVIEW_MAX_ANSWERS } from "../../supabase/functions/keep-ai/interview-policy";
+import { classifyInterviewOccasion, enforceInterviewStep, getFallbackInterviewQuestion, getInterviewGuidance, getOpeningInterviewQuestion, getInterviewQuestionFocus, getQuestionFocusGuidance, selectInterviewQuestion, OCCASION_CENTERED_DRAFT_GUIDANCE, INTERVIEW_MIN_ANSWERS, INTERVIEW_IDEAL_ANSWERS, INTERVIEW_MAX_ANSWERS } from "../../supabase/functions/keep-ai/interview-policy";
 
 const next = { done: false, question: "What has this relationship taught you?", summary: "" };
 const done = { done: true, question: "", summary: "A deeply personal story about a friendship." };
@@ -85,5 +85,56 @@ describe("recipient and occasion-specific AI interview", () => {
       .toContain("Taylor");
     expect(enforceInterviewStep(8, { done: true, question: "", summary: "A birthday story" }, c).done).toBe(true);
     expect(enforceInterviewStep(10, { done: false, question: "More?", summary: "" }, c).done).toBe(true);
+  });
+});
+
+describe("occasion-centered interviews and transcript drafting", () => {
+  const birthday = {
+    recipientName: "Emma", relationship: "Child", occasion: "Birthday", occasionDetail: "Fourth birthday",
+    intent: "Celebrate who she is and how special she is.",
+    answers: [{ question: "What do you most want to celebrate?", transcript: "I love our morning snuggles." }],
+  };
+  it("allows two distinct memory slots in a solo interview and one per collaborative contributor", () => {
+    expect(Array.from({ length: 10 }, (_, i) => getInterviewQuestionFocus(i))).toEqual([
+      "broad", "broad", "broad", "memory", "broad", "memory", "broad", "broad", "broad", "broad",
+    ]);
+    expect(Array.from({ length: 5 }, (_, i) => getInterviewQuestionFocus(i, true))).toEqual([
+      "broad", "broad", "memory", "broad", "broad",
+    ]);
+  });
+  it("returns to Emma and her birthday instead of following the snuggles anecdote in either interview", () => {
+    const narrow = "What did you enjoy most about those morning snuggles?";
+    for (const collaborative of [false, true]) {
+      expect(getQuestionFocusGuidance(birthday, collaborative)).toContain("broad only");
+      expect(selectInterviewQuestion(narrow, "memory", 1, birthday, collaborative)).toContain("Emma");
+      expect(selectInterviewQuestion(narrow, "memory", 1, birthday, collaborative)).not.toContain("snuggles");
+      const broad = "What about Emma's personality brings you the most joy as her birthday approaches?";
+      expect(selectInterviewQuestion(broad, "broad", 1, birthday, collaborative)).toBe(broad);
+    }
+  });
+  it("blocks even a misclassified same-moment follow-up and accepts a distinct memory in its slot", () => {
+    const narrow = "What did you notice about Emma during that morning?";
+    expect(selectInterviewQuestion(narrow, "broad", 3, birthday)).not.toBe(narrow);
+    const different = "Can you share a memory that captures another side of Emma's personality?";
+    expect(selectInterviewQuestion(different, "memory", 3, birthday)).toBe(different);
+    expect(selectInterviewQuestion(different, "memory", 2, birthday, true)).toBe(different);
+    expect(selectInterviewQuestion(different, "memory", 4, birthday)).not.toBe(different);
+  });
+  it("keeps a resumed interview from exceeding its memory budget", () => {
+    const resumed = {...birthday, answers: [...birthday.answers,
+      { question: "Can you share a memory of Emma?", transcript: "We read books." },
+      { question: "What is one specific moment you recall?", transcript: "We played outside." },
+    ]};
+    expect(getQuestionFocusGuidance(resumed)).toContain("broad only");
+    expect(selectInterviewQuestion("Can you share another memory of Emma?", "memory", 3, resumed)).not.toContain("memory");
+    expect(getFallbackInterviewQuestion(3, resumed)).not.toContain("memory");
+  });
+  it("keeps early-ending fallback broad and preserves the actual occasion in the draft", () => {
+    const step = enforceInterviewStep(1, {done: true, question: "", summary: ""}, birthday);
+    expect(step.question).toContain("Emma");
+    expect(step.question).not.toContain("snuggles");
+    expect(OCCASION_CENTERED_DRAFT_GUIDANCE).toContain("clear majority");
+    expect(OCCASION_CENTERED_DRAFT_GUIDANCE).toContain("one brief passage");
+    expect(OCCASION_CENTERED_DRAFT_GUIDANCE).toContain("Never invent");
   });
 });
