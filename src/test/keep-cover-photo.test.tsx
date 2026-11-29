@@ -8,6 +8,10 @@ import {
   saveKeepCoverPhoto,
   selectedKeepCover,
 } from "@/lib/keep-cover-photo";
+import { KeepPublishedExperience } from "@/components/keep-published-experience";
+import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
+import { newProject } from "@/lib/keep-project";
+import { publishedCoverPhotoId } from "../../supabase/functions/keep-publish/schema";
 import { SESSION_KEY } from "@/lib/keep-cloud";
 
 const keep: KeepLibraryItem = {
@@ -161,5 +165,101 @@ describe("finished Keep cover photos", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save cover photo" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("couldn't be saved");
     expect(cb.onCoverChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("one cover across recipient and library views", () => {
+  const media = [
+    { id: "first", kind: "image" as const, source: "upload" as const, url: "/first.jpg" },
+    { id: "video", kind: "video" as const, source: "upload" as const, url: "/movie.mp4" },
+    { id: "second", kind: "image" as const, source: "upload" as const, url: "/second.jpg" },
+  ];
+  const project = {
+    ...newProject(),
+    recipientName: "Emma",
+    memories: media,
+    voiceDuration: 100,
+    coverPhotoId: "second",
+  };
+
+  it("resolves only existing published image IDs, never video or removed IDs", () => {
+    expect(publishedCoverPhotoId(media, "second")).toBe("second");
+    expect(publishedCoverPhotoId(media, "video")).toBeNull();
+    expect(publishedCoverPhotoId(media, "removed")).toBeNull();
+    expect(publishedCoverPhotoId(media, null)).toBeNull();
+  });
+
+  it("shows the same selected image as the home and archive thumbnails without changing media order", async () => {
+    const fetchMock = mockFetch();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = vi.fn();
+    await loadKeepLibraryThumbnails(
+      [{ ...keep, cover_photo_id: project.coverPhotoId }],
+      result,
+      () => false,
+    );
+    const { container } = render(
+      <KeepPublishedExperience project={project} experienceKey="recipient" />,
+    );
+    const image = container.querySelector(".keep-first-play__cover");
+    expect(image).toHaveAttribute("src", result.mock.calls[0]?.[1]);
+    expect(image).toHaveAttribute("alt", "");
+    expect(container.querySelector(".keep-first-play__scrim")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Emma" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Experience your Keep" })).toBeEnabled();
+    expect(project.memories.map((m) => m.id)).toEqual(["first", "video", "second"]);
+  });
+
+  it.each([null, "removed", "video"] as const)(
+    "uses the first photo for an automatic or invalid cover (%s)",
+    (coverPhotoId) => {
+      const { container } = render(
+        <KeepPublishedExperience
+          project={{ ...project, coverPhotoId }}
+          experienceKey="recipient"
+        />,
+      );
+      expect(container.querySelector(".keep-first-play__cover")).toHaveAttribute(
+        "src",
+        "/first.jpg",
+      );
+    },
+  );
+
+  it("keeps the clean ivory screen and tappable button when no photos are available", () => {
+    const { container } = render(
+      <KeepPublishedExperience
+        project={{ ...project, memories: [media[1]!] }}
+        experienceKey="recipient"
+      />,
+    );
+    expect(container.querySelector(".keep-first-play--photo")).toBeNull();
+    expect(screen.getByRole("button", { name: "Experience your Keep" })).toBeEnabled();
+  });
+
+  it("falls back gracefully if a signed photo fails to load and supports a changed photo", () => {
+    const onOpen = vi.fn();
+    const { container, rerender } = render(
+      <KeepFirstPlayReveal
+        name="Emma"
+        coverPhotoUrl="/bad.jpg"
+        onOpen={onOpen}
+        showExperienceNotice
+      />,
+    );
+    fireEvent.error(container.querySelector(".keep-first-play__cover")!);
+    expect(container.querySelector(".keep-first-play--photo")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Emma" })).toBeInTheDocument();
+    rerender(
+      <KeepFirstPlayReveal
+        name="Emma"
+        coverPhotoUrl="/good.jpg"
+        onOpen={onOpen}
+        showExperienceNotice
+      />,
+    );
+    expect(container.querySelector(".keep-first-play__cover")).toHaveAttribute("src", "/good.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
   });
 });

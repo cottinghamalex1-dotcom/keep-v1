@@ -23,6 +23,8 @@ type Props = {
   openingMessage?: string | undefined;
   closingLine?: string | undefined;
   media?: PlayerMedia[] | undefined;
+  /** Finished Keep library cover, independent of the film opening. */
+  coverPhotoUrl?: string | undefined;
   readMedia?: PlayerMedia[] | undefined;
   audioUrl?: string | undefined;
   renderedVideoUrl?: string | undefined;
@@ -66,6 +68,7 @@ export function KeepRecipientExperience({
   openingMessage,
   closingLine,
   media,
+  coverPhotoUrl,
   audioUrl,
   renderedVideoUrl,
   audioDuration = 150,
@@ -410,7 +413,7 @@ export function KeepRecipientExperience({
         }}
         className={`absolute inset-0 z-[70] transition-opacity duration-[850ms] ease-in-out motion-reduce:duration-0 ${watching && openingFrameReady ? "pointer-events-none opacity-0" : "opacity-100"}`}>
         <KeepFirstPlayReveal
-          name={name} onOpen={enter} opening={watching}
+          name={name} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
           showExperienceNotice={!creatorPreview && !!onFirstExperience}
         />

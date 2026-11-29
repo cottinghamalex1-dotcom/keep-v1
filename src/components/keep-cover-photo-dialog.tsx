@@ -110,8 +110,8 @@ export function KeepCoverPhotoDialog({
             </p>
             <Dialog.Title>Choose a cover.</Dialog.Title>
             <Dialog.Description>
-              Choose a favorite photo for this Keep in your collection. Your finished film stays
-              exactly the same.
+              Your cover appears in My Keeps, on your home page, and when someone opens this Keep.
+              Your finished film stays exactly the same.
             </Dialog.Description>
           </div>
           <div className="keep-details-scroll px-5 py-5 sm:px-6">
