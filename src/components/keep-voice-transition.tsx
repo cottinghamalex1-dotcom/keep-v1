@@ -1,11 +1,16 @@
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { ArrowRight, Check, Mic2, RotateCcw, Sparkles } from "lucide-react";
 import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { voiceProgressDisplay, voiceTimeEstimate, voiceElapsedLabel, type VoiceSaveProgress, type VoiceSectionProgress } from "@/lib/keep-voice-progress";
 import "./keep-voice-transition.css";
 
 type Props = {
   isSaving: boolean;
   isSyncing: boolean;
+  saveProgress?: VoiceSaveProgress | undefined;
+  captionProgress?: VoiceSectionProgress | null | undefined;
+  recordingDurationSec?: number | undefined;
   hasCaptions: boolean;
   syncError: boolean;
   isDemo: boolean;
@@ -19,21 +24,59 @@ type Props = {
 };
 
 /**
- * A short, intentional handoff after voice recording. Progress remains
- * indeterminate until the actual recording/caption work finishes; the
- * confirmation must never appear before the audio is usable.
+ * A short, intentional handoff after voice recording. Progress follows real
+ * preparation milestones, and the time estimate adapts to completed sections.
+ * Confirmation never appears before the audio is usable.
  */
 export function KeepVoiceTransition({
   isSaving, isSyncing, hasCaptions, syncError, isDemo, isPersisted, hasRecording, returnToEditor,
-  continueLabel, onContinue, onRetry, onRecordAgain,
+  saveProgress, captionProgress, recordingDurationSec, continueLabel, onContinue, onRetry, onRecordAgain,
 }: Props) {
   // Keep the whole preparation in one handoff. Audio is saved first, then
   // caption alignment finishes before the normal Continue action appears.
   // A failed alignment still offers recovery without discarding the voice.
   const processing = isSaving || isSyncing;
+  const progress = voiceProgressDisplay(saveProgress, isSyncing, captionProgress, recordingDurationSec);
+  const [clock, setClock] = useState(() => Date.now());
+  const [timing, setTiming] = useState(() => ({
+    startedAt: clock, phaseStartedAt: clock, alignmentStartedAt: clock,
+    key: progress.key, aligning: progress.aligning,
+  }));
+  useEffect(() => {
+    const now = Date.now();
+    if (!processing) {
+      setTiming({ startedAt: now, phaseStartedAt: now, alignmentStartedAt: now, key: "", aligning: false });
+      return;
+    }
+    setClock(now);
+    setTiming(previous => ({
+      startedAt: previous.key ? previous.startedAt : now,
+      phaseStartedAt: previous.key === progress.key ? previous.phaseStartedAt : now,
+      alignmentStartedAt: progress.aligning && previous.aligning ? previous.alignmentStartedAt : now,
+      key: progress.key,
+      aligning: progress.aligning,
+    }));
+  }, [processing, progress.key, progress.aligning]);
+  useEffect(() => {
+    if (!processing) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    const onReturn = () => setClock(Date.now());
+    document.addEventListener("visibilitychange", onReturn);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+    };
+  }, [processing]);
+  const elapsed = Math.max(0, (clock - timing.startedAt) / 1000);
+  const phaseElapsed = timing.key === progress.key ? Math.max(0, (clock - timing.phaseStartedAt) / 1000) : 0;
+  const alignmentElapsed = timing.aligning ? Math.max(0, (clock - timing.alignmentStartedAt) / 1000) : 0;
+  const timeRemaining = voiceTimeEstimate(progress, phaseElapsed, alignmentElapsed);
   const missingRecording = !processing && !hasRecording;
   const needsCaptionReview = !processing && !isSyncing && hasRecording && !isDemo && (syncError || !hasCaptions);
   const notStored = !processing && hasRecording && !isDemo && !isPersisted;
+  const needsAttention = needsCaptionReview || notStored;
+  const percent = processing ? progress.percent : missingRecording ? 0 : 100;
+  const progressLabel = processing ? progress.label : missingRecording ? "RECORDING NOT FOUND" : isDemo ? "DEMO · NO VOICE ATTACHED" : needsCaptionReview ? "VOICE READY · CAPTIONS TO REVIEW" : notStored ? "VOICE AVAILABLE IN THIS SESSION" : "READY FOR THE NEXT MOMENT";
   const title = processing
     ? "Holding onto your words."
     : missingRecording ? "Your recording needs another try." : isDemo ? "Ready for a preview." : "Your voice is kept.";
@@ -71,17 +114,25 @@ export function KeepVoiceTransition({
         <h1 id="keep-voice-transition-title" className="mx-auto mt-8 max-w-[360px] font-display text-[clamp(33px,9vw,43px)] leading-[1.1] tracking-[-.035em]">{title}</h1>
         <p className="mx-auto mt-3 max-w-[310px] text-[13px] leading-[1.7] text-[#726559]">{message}</p>
 
-        <div className="mx-auto mt-7 max-w-[335px]" aria-live="polite">
-          <div role="progressbar" aria-label="Preparing your recording" aria-valuemin={0} aria-valuemax={100}
-            aria-valuenow={processing ? undefined : missingRecording ? 0 : 100}
-            aria-valuetext={processing ? "Preparing your recording" : missingRecording ? "Recording missing" : needsCaptionReview ? "Recording saved; preparation needs attention" : "Preparation complete"}
-            className="relative h-1.5 overflow-hidden rounded-full bg-[#E8DDD0]">
-            <div className={processing ? "keep-voice-transition-progress-loading absolute inset-y-0 left-0 w-[38%] rounded-full bg-gradient-to-r from-[#B99C78] via-[#816346] to-[#CBB392]"
-              : missingRecording ? "absolute inset-y-0 left-0 w-0" : "keep-voice-transition-progress-complete absolute inset-0 rounded-full bg-gradient-to-r from-[#B9A17F] to-[#826548]"} />
+        <div className="mx-auto mt-7 max-w-[335px]">
+          <div className="mb-2 flex items-end justify-between gap-3 text-left">
+            <p role="status" className="text-[11px] font-semibold leading-4 tracking-[.04em] text-[#8D755D]">{progressLabel}</p>
+            {(processing || !needsAttention && !missingRecording) && <span className="shrink-0 text-[13px] font-semibold tabular-nums text-[#5F4934]">{processing ? "Est. " : ""}{percent}%</span>}
           </div>
-          <p role="status" className="mt-3 text-[10px] font-semibold tracking-[.08em] text-[#8D755D]">
-            {processing ? "SAVING YOUR VOICE" : missingRecording ? "RECORDING NOT FOUND" : isDemo ? "DEMO · NO VOICE ATTACHED" : needsCaptionReview ? "VOICE READY · CAPTIONS TO REVIEW" : "READY FOR THE NEXT MOMENT"}
-          </p>
+          {!needsAttention && <div role="progressbar" aria-label="Preparing your recording" aria-valuemin={0} aria-valuemax={100}
+            aria-valuenow={percent}
+            aria-valuetext={processing ? `${percent}% complete (estimated) · ${progress.label}` : progressLabel}
+            className="relative h-1.5 overflow-hidden rounded-full bg-[#E8DDD0]">
+            <div className="keep-voice-transition-progress absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-[#B99C78] via-[#816346] to-[#CBB392]"
+              style={{ width: `${percent}%` }} />
+          </div>}
+          {processing && <>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-left text-[11px] leading-4 text-[#726559]">
+              <span className="font-medium" aria-label="Estimated time remaining">{timeRemaining}</span>
+              <span className="tabular-nums text-[#8D755D]">{voiceElapsedLabel(elapsed)}</span>
+            </div>
+            {progress.detail && <p className="mt-2 text-left text-[10px] leading-4 text-[#8D755D]">{progress.detail}</p>}
+          </>}
         </div>
 
         {!processing && <>
