@@ -15,7 +15,8 @@
 .keep-living-letter__header {
   position: absolute;
   inset: 0 0 auto;
-  z-index: 2;
+  /* The centered intro play area spans the screen; keep Back above it. */
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
