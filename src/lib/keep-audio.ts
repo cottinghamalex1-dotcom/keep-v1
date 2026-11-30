@@ -45,7 +45,24 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   const gain = ctx.createGain();
   gain.gain.value = 0;
   source.connect(gain);
-  gain.connect(destination);
+  // A separate transport gate silences decoder discontinuities independently
+  // of the editable musical envelope. The original music never passes through
+  // the narration EQ, room, saturator or noise reducer.
+  const gate = ctx.createGain();
+  gate.gain.value = 0;
+  gain.connect(gate);
+  gate.connect(destination);
+  const closeGate = () => {
+    const now = ctx.currentTime;
+    gate.gain.cancelScheduledValues(now);
+    gate.gain.setValueAtTime(0, now);
+  };
+  const openGate = () => {
+    const now = ctx.currentTime;
+    gate.gain.cancelScheduledValues(now);
+    gate.gain.setValueAtTime(0, now);
+    gate.gain.linearRampToValueAtTime(1, now + 0.045);
+  };
 
   let total = introSeconds + voiceDuration + KEEP_MUSIC_TAIL_SECONDS;
   let points: Array<[number, number]> = [];
@@ -57,8 +74,20 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   let epoch = 0;
   let pending: Promise<void> | null = null;
   let pendingSeek: number | null = null;
-  const position = () => Math.max(0, Math.min(total, offset + (playing ? Math.max(0, ctx.currentTime - anchor) : 0)));
   const trackLength = () => Number.isFinite(player.duration) && player.duration > 0 ? player.duration : soundtrackDuration(mood)!;
+  // The decoded media position, not a wall-clock estimate, is the authority.
+  // During buffering the context clock can run while the original MP3 does not.
+  // For long Keeps, unwrap the native loop to its nearest film-time occurrence.
+  const position = () => {
+    if (!playing || pendingSeek !== null || player.readyState === 0) return offset;
+    const sourceTime = player.currentTime;
+    const expected = offset + Math.max(0, ctx.currentTime - anchor);
+    const length = trackLength();
+    const unwrapped = player.loop && length > 0
+      ? sourceTime + Math.max(0, Math.round((expected - sourceTime) / length)) * length
+      : sourceTime;
+    return Math.max(0, Math.min(total, unwrapped));
+  };
   const verifyFile = () => {
     if (Number.isFinite(player.duration) && player.duration > 0 && !soundtrackDurationMatches(mood, player.duration)) {
       throw new Error("The music file could not be verified. Please reload and try again.");
@@ -85,7 +114,8 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
     const level = musicBalanceLevel(nextBalance);
     points = musicGainPoints(nextIntro, nextDuration, level, musicUnderLevel(level, nextOptions.ducking !== false), level, nextOptions.fadeIn, nextOptions.fadeOut);
     // Loop only at the actual end, and only if the film needs it.
-    player.loop = total > trackLength();
+    const loop = total > trackLength();
+    if (player.loop !== loop) player.loop = loop;
     if (playing) schedule(at, true);
   };
   configure(balance, voiceDuration, introSeconds, options);
@@ -93,7 +123,8 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   const alignPendingSeek = () => {
     if (pendingSeek === null) return;
     try {
-      player.currentTime = soundtrackSourceTime(pendingSeek, trackLength());
+      const target = soundtrackSourceTime(pendingSeek, trackLength());
+      if (Math.abs(player.currentTime - target) > 0.001) player.currentTime = target;
       if (player.readyState > 0) pendingSeek = null;
     } catch { /* loadedmetadata will retry against the same original file */ }
   };
@@ -102,25 +133,45 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
     alignPendingSeek();
   };
   player.addEventListener("loadedmetadata", onMetadata);
+  // A stall/seek can expose partial decoder samples. Open the gate only once
+  // the same source is actually producing audio again, never by changing rate.
+  const onReady = () => {
+    if (!wanted || !playing || player.seeking || player.paused) return;
+    const at = position();
+    offset = at;
+    anchor = ctx.currentTime;
+    schedule(at, false);
+    openGate();
+  };
+  player.addEventListener("waiting", closeGate);
+  player.addEventListener("seeking", closeGate);
+  player.addEventListener("playing", onReady);
+  player.addEventListener("seeked", onReady);
 
   const pause = () => {
-    if (stopped) return;
+    if (stopped || (!wanted && !playing && !pending)) return;
+    offset = position();
     wanted = false;
     ++epoch;
     pending = null;
-    offset = position();
     playing = false;
+    closeGate();
+    gain.gain.cancelScheduledValues(ctx.currentTime);
     player.pause();
     releaseSoundtrackFocus(player);
   };
   const seek = (filmSeconds: number) => {
     offset = Math.max(0, Math.min(total, Number.isFinite(filmSeconds) ? filmSeconds : 0));
     anchor = ctx.currentTime;
+    closeGate();
     pendingSeek = offset;
     alignPendingSeek();
     // A seek is deliberate. Restart the same volume timeline at the new
     // position without restarting, replacing or changing rate of the track.
-    if (playing) schedule(offset, true);
+    if (playing) {
+      schedule(offset, false);
+      if (!player.seeking && !player.paused) openGate();
+    }
   };
   const play = () => {
     if (stopped) return Promise.resolve();
@@ -143,6 +194,7 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
         anchor = ctx.currentTime;
         playing = true;
         schedule(offset, false);
+        openGate();
       } catch (error) {
         if (stopped || id !== epoch) return;
         pause();
@@ -162,10 +214,15 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
       pause();
       stopped = true;
       player.removeEventListener("loadedmetadata", onMetadata);
+      player.removeEventListener("waiting", closeGate);
+      player.removeEventListener("seeking", closeGate);
+      player.removeEventListener("playing", onReady);
+      player.removeEventListener("seeked", onReady);
+      closeGate();
       unlockRate();
       player.removeAttribute("src");
       player.load();
-      try { source.disconnect(); gain.disconnect(); } catch { /* already released */ }
+      try { source.disconnect(); gain.disconnect(); gate.disconnect(); } catch { /* already released */ }
     },
   };
 }
@@ -177,7 +234,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   const ctx: AudioContext = new AudioCtx();
   const source = ctx.createMediaElementSource(audio);
   const unlockVoiceRate = lockOriginalAudioRate(audio);
-  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural", initialOptions.voiceTreatmentVersion ?? 2);
+  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural", initialOptions.voiceTreatmentVersion ?? 2, true);
   const highpass = treatment.input;
 
   const voiceGain = ctx.createGain();
@@ -200,6 +257,9 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   audio.addEventListener("playing", openVoice);
   audio.addEventListener("pause", closeVoice);
   audio.addEventListener("waiting", closeVoice);
+  audio.addEventListener("seeking", closeVoice);
+  const onVoiceSeeked = () => { if (!audio.paused && audio.readyState >= 3) openVoice(); };
+  audio.addEventListener("seeked", onVoiceSeeked);
   const voiceMute = ctx.createGain();
   const musicMute = ctx.createGain();
   voiceMute.gain.value = initialOptions.voiceMuted ? 0 : 1;
@@ -265,7 +325,11 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     playbackEpoch++;
     pendingStart = null;
     music.pause();
-    if (ctx.state === "running") await ctx.suspend();
+    // Keep the same hardware/decoder session across every editor pause.
+    // Repeated suspend/resume cycles can renegotiate iOS audio sample rates
+    // and cause audible chirps or pitch shifts. The media and gates are silent;
+    // only leaving the playback session closes the context.
+    closeVoice();
   };
   const play = () => {
     if (disposed) return Promise.resolve();
@@ -275,12 +339,11 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     playbackStarted = true;
     stopMusicSample();
     const id = ++playbackEpoch;
-    const resume = ctx.resume();
+    const resume = ctx.state === "running" ? Promise.resolve() : ctx.resume();
     const run = async () => {
       try {
         await resume;
         if (disposed || id !== playbackEpoch || !desiredPlaying) {
-          if (!disposed && !desiredPlaying && ctx.state === "running") await ctx.suspend();
           return;
         }
         await music.play();
@@ -361,6 +424,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       audio.removeEventListener("playing", openVoice);
       audio.removeEventListener("pause", closeVoice);
       audio.removeEventListener("waiting", closeVoice);
+      audio.removeEventListener("seeking", closeVoice);
+      audio.removeEventListener("seeked", onVoiceSeeked);
       music.stop();
       try { reducer?.disconnect(); } catch { /* ignore */ }
       try { source.disconnect(); } catch { /* ignore */ }

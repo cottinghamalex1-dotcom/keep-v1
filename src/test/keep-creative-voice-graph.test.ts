@@ -94,3 +94,22 @@ describe("creative voice processing", () => {
     expect(gains[1]!.gain.setValueAtTime).toHaveBeenLastCalledWith(KEEP_VOICE_PROFILES.dreamscape.roomMix,0);
   });
 });
+
+it("prepares the live voice graph before playback and never allocates or connects effects during tone edits", () => {
+  const {ctx, gains, compressor, rooms, shapers, filters} = fakeAudioContext();
+  const treatment = createVoiceTreatment(ctx, "natural", 2, true);
+  expect(rooms).toHaveLength(1);
+  expect(shapers).toHaveLength(1);
+  const nodes = [...gains, ...rooms, ...shapers, ...filters, compressor];
+  const connections = nodes.map(n => n.connect.mock.calls.length);
+  const gainCount = gains.length;
+  for (let i=0;i<50;i++) {
+    treatment.setTone("dreamscape");
+    treatment.setTone("radio");
+    treatment.setTone("natural");
+  }
+  expect(rooms).toHaveLength(1);
+  expect(shapers).toHaveLength(1);
+  expect(gains).toHaveLength(gainCount);
+  expect(nodes.map(n => n.connect.mock.calls.length)).toEqual(connections);
+});

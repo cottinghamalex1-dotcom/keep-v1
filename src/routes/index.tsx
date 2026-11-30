@@ -1593,9 +1593,9 @@ function KeepApp() {
       : Math.max(rec?.durationSec ?? 0, filmTotal(list));
     const time = sceneSeekTime(list, to, duration);
     setEditorPlaying(false);
-    editorAudioRef.current?.pause();
-    if (editorAudioRef.current) editorAudioRef.current.currentTime = time;
-    setEditorTime(time);
+    // Reordering photos is a deliberate playhead move. Route it through the
+    // same transport as caption/video scrubbing so music cannot stay behind.
+    seekEditor(time);
     patch({ memories: list, selfieBaseMedia:list.filter(item=>!item.isSelfie) });
     setFrame(to);
   };
@@ -1767,7 +1767,7 @@ function KeepApp() {
     const next = Math.max(0, Math.min(editorDuration, time));
     // Both original tracks share the same film clock. Rewinding captions or
     // replaying begins at the music intro; scrubbing aligns to the same song time.
-    if (editorAudioRef.current) editorAudioRef.current.currentTime = next;
+    if (editorAudioRef.current && Math.abs(editorAudioRef.current.currentTime - next) > 0.001) editorAudioRef.current.currentTime = next;
     editorMixRef.current?.seekNarration(next);
     if(next<0.05){
       editorNarrationStartedRef.current=false;
@@ -2779,7 +2779,7 @@ function KeepApp() {
       </div>
 
       {(publishing || publishError) && <div className={`mx-4 mt-2 rounded-xl border px-4 py-3 text-xs leading-5 ${publishError ? "border-[#BE7363] bg-[#3B2826] text-[#FFE5DF]" : "border-[#927B61] bg-[#302922] text-[#F7EBDD]"}`} role={publishError ? "alert" : "status"}>{publishError || publishStatus || "Saving changes to your Keep…"}</div>}
-      {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onWaiting={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onStalled={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
+      {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onWaiting={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
         if (editorDuration > (rec?.durationSec ?? 0) + 0.1) return;
         setEditorTime(editorDuration);
         clearEditorOutro();
@@ -2845,7 +2845,19 @@ function KeepApp() {
           mix={mix}
           onClose={() => { stopMusicSample(); setMusicSampling(""); setEditorExpanded(false); setEditorPanel(null); }}
           onSample={(track) => { void toggleMusicSample(track); }}
-          onSelect={(track) => { stopMusicSample(); setMusicSampling(""); patch({musicMood:track}); }}
+          onSelect={(track) => {
+            stopMusicSample(); setMusicSampling("");
+            // A different song is an intentional source change, not a mid-
+            // phrase splice. Pause both tracks before replacing the soundtrack.
+            if (track !== (project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood)) {
+              setEditorPlaying(false);
+              cancelEditorIntro();
+              clearEditorOutro();
+              editorAudioRef.current?.pause();
+              void editorMixRef.current?.pause();
+            }
+            patch({musicMood:track});
+          }}
           onSetVolume={(kind,value) => patch(kind === "voice" ? {voiceVolume:value} : {musicVolume:value})}
           onSetMix={patchMix}
           onHearWithVoice={() => {

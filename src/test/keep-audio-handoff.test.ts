@@ -56,7 +56,8 @@ it("keeps the narration decoder silent until playing, then de-clicks its onset a
   expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(2);
   // A seek which is already buffered need not dispatch 'playing' again.
   narration.dispatchEvent(new Event("seeking"));
-  expect(gate.setValueAtTime).toHaveBeenCalledTimes(3);
+  expect(gate.setValueAtTime).toHaveBeenCalledTimes(4);
+  expect(gate.setValueAtTime).toHaveBeenLastCalledWith(0, 2.8);
   await mix.stop();
   narration.dispatchEvent(new Event("playing"));
   expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(2);
@@ -67,6 +68,7 @@ import { soundtrackDuration } from "../../supabase/functions/keep-render/soundtr
 
 function transportHarness() {
   const media: HTMLMediaElement[] = [];
+  const gains: ReturnType<typeof node>[] = [];
   class FakeAudioContext {
     currentTime = 0;
     state = "suspended";
@@ -75,16 +77,16 @@ function transportHarness() {
     createMediaElementSource = (element: HTMLMediaElement) => { media.push(element); return node(); };
     createBiquadFilter = () => node();
     createDynamicsCompressor = () => node();
-    createGain = () => node();
-    resume = async () => { this.state = "running"; };
-    suspend = async () => { this.state = "suspended"; };
-    close = async () => { this.state = "closed"; };
+    createGain = () => { const gain = node(); gains.push(gain); return gain; };
+    resume = vi.fn(async () => { this.state = "running"; });
+    suspend = vi.fn(async () => { this.state = "suspended"; });
+    close = vi.fn(async () => { this.state = "closed"; });
   }
   vi.stubGlobal("AudioContext", FakeAudioContext);
   const play = vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue(undefined);
   const pause = vi.spyOn(HTMLMediaElement.prototype,"pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype,"load").mockImplementation(() => {});
-  return {media,play,pause};
+  return {media,play,pause,gains};
 }
 
 it("uses the same single original player through repeated caption repairs, duration corrections, volume edits and scrubs", async () => {
@@ -176,4 +178,58 @@ it("never generates or substitutes a differently harmonized backing track when d
   expect(media).toHaveLength(2);
   expect(media[1]!.src).toContain("/audio/piano.mp3");
   await mix.stop();
+});
+
+it("keeps the same hardware audio session, native pitch, and decoded music position after many editing pauses", async () => {
+  const {media,play,pause,gains} = transportHarness();
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 125)!;
+  const context = mix.context;
+  const music = media[1]!;
+  const musicGate = gains.at(-1)!.gain;
+  const src = music.src;
+  Object.defineProperty(music, "duration", {value:soundtrackDuration("Piano")});
+  Object.defineProperty(music, "readyState", {value:4});
+  Object.defineProperty(music, "paused", {value:false});
+  await mix.play();
+  // The gate opens gradually on first playback, and closes for decoder stalls.
+  expect(musicGate.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, 0.045);
+  for (let i = 0; i < 40; i++) {
+    music.currentTime = 5 + i;
+    Object.defineProperty(context, "currentTime", {value: 20 + i * 10, configurable:true});
+    const position = music.currentTime;
+    mix.setNarrationDuration(125 + i * .001);
+    mix.restartMusic("Piano", i % 2 ? "Soft" : "Full", {ducking:i % 2 === 0, fadeOut:2+i/100});
+    mix.setTrackMutes(false, i % 2 === 0);
+    mix.setLevels(50 + i, 70 - i);
+    mix.setVoiceTone(i % 2 ? "dreamscape" : "radio");
+    // Neither a caption duration correction nor any mix setting touches the decoder.
+    expect(music.currentTime).toBe(position);
+    expect(music.src).toBe(src);
+    expect(music.playbackRate).toBe(1);
+    expect(media).toHaveLength(2);
+    await mix.pause();
+    await mix.pause(); // repeated editor effects must be idempotent
+    expect(musicGate.setValueAtTime).toHaveBeenLastCalledWith(0, context.currentTime);
+    await mix.play();
+    expect(music.currentTime).toBe(position);
+    expect(context.state).toBe("running");
+  }
+  expect(context.resume).toHaveBeenCalledTimes(1);
+  expect(context.suspend).not.toHaveBeenCalled();
+  expect(play).toHaveBeenCalledTimes(41);
+  expect(pause).toHaveBeenCalledTimes(40);
+  // Browser buffering reopens the SAME decoder at its actual (not wall-clock)
+  // position, and does not trigger a replay or hardware restart.
+  music.dispatchEvent(new Event("waiting"));
+  expect(musicGate.setValueAtTime).toHaveBeenLastCalledWith(0, context.currentTime);
+  music.dispatchEvent(new Event("playing"));
+  expect(musicGate.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, context.currentTime + .045);
+  expect(play).toHaveBeenCalledTimes(41);
+  await mix.pause();
+  const actualPosition = music.currentTime;
+  mix.restartMusic("Cinematic", "Balanced");
+  expect(media[2]!.currentTime).toBeCloseTo(actualPosition);
+  expect(music.getAttribute("src")).toBeNull();
+  await mix.stop();
+  expect(context.close).toHaveBeenCalledTimes(1);
 });

@@ -170,7 +170,7 @@ export function createSaturationResidual() {
 }
 
 /** Shared speech processing graph for the live comparison and rendered film. */
-export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTone = "natural", version: 1 | 2 = 2) {
+export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTone = "natural", version: 1 | 2 = 2, prepareAllEffects = false) {
   const highpass = ctx.createBiquadFilter();
   highpass.type = "highpass";
   const lowShelf = ctx.createBiquadFilter();
@@ -222,7 +222,7 @@ export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTo
     set(toneMakeUp.gain, p.makeUp);
     // Blend in only the nonlinear difference, before the final lowpass and
     // compressor. No oversampling latency, background noise, or music effects.
-    if (p.saturationMix && !saturationGain) {
+    if ((p.saturationMix || (prepareAllEffects && version === 2)) && !saturationGain && typeof ctx.createWaveShaper === "function") {
       const saturator = ctx.createWaveShaper();
       saturator.curve = createSaturationResidual();
       saturationGain = ctx.createGain();
@@ -232,10 +232,11 @@ export function createVoiceTreatment(ctx: BaseAudioContext, initialTone: VoiceTo
       saturationGain.connect(hissCut);
     }
     if (saturationGain) set(saturationGain.gain, p.saturationMix ?? 0);
-    // Add the creative room only when needed. Natural and all old previews
-    // retain their existing dry signal chain. Feedback-free
+    // For live playback pre-wire optional voice effects while the graph is
+    // silent; later tone edits only ramp parameters. Offline callers can
+    // still allocate just the effect used by their selected profile. Feedback-free
     // convolution never changes narration timing or the separate music graph.
-    if (p.roomMix && !roomGain) {
+    if ((p.roomMix || (prepareAllEffects && version === 2)) && !roomGain && typeof ctx.createConvolver === "function" && typeof ctx.createBuffer === "function") {
       const room = ctx.createConvolver();
       room.normalize = false;
       room.buffer = createDreamscapeImpulse(ctx);
