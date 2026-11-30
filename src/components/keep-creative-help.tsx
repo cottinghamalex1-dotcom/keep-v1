@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { KeepAppMenu } from "@/components/keep-app-menu";
 import {
   ArrowLeft,
   ArrowRight,
@@ -29,6 +30,7 @@ type Props = {
   stage: HelpStage;
   mode?: HelpMode | undefined;
   compact?: boolean | undefined;
+  inMenu?: boolean | undefined;
   disabled?: boolean | undefined;
   idle?: boolean | undefined;
   issue?: Issue | undefined;
@@ -174,6 +176,7 @@ export function KeepCreativeHelp({
   stage,
   mode = "Solo",
   compact,
+  inMenu,
   disabled,
   idle,
   issue,
@@ -201,6 +204,7 @@ export function KeepCreativeHelp({
   const [supportError, setSupportError] = useState("");
   const [needsAccount, setNeedsAccount] = useState(false);
   const shown = useRef(false);
+  const anchorRef = useRef<HTMLSpanElement>(null);
   const idleTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
     shown.current = false;
@@ -388,19 +392,23 @@ export function KeepCreativeHelp({
   };
   return (
     <Dialog.Root open={open} onOpenChange={(value) => (value ? show() : close())}>
-      <span className="keep-creative-help-anchor">
-        <Dialog.Trigger asChild>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label="Need a hand?"
-            title="Need a hand?"
-            className={`keep-creative-help-trigger ${compact ? "keep-creative-help-trigger--compact" : ""} ${(prompt || issue) && !disabled ? "keep-creative-help-trigger--suggested" : ""}`}
-          >
-            <CircleHelp aria-hidden="true" size={17} strokeWidth={1.65} />
-            <span>Need a hand?</span>
-          </button>
-        </Dialog.Trigger>
+      <span ref={anchorRef} className="keep-creative-help-anchor">
+        {inMenu ? (
+          <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />
+        ) : (
+          <Dialog.Trigger asChild>
+            <button
+              type="button"
+              disabled={disabled}
+              aria-label="Need a hand?"
+              title="Need a hand?"
+              className={`keep-creative-help-trigger ${compact ? "keep-creative-help-trigger--compact" : ""} ${(prompt || issue) && !disabled ? "keep-creative-help-trigger--suggested" : ""}`}
+            >
+              <CircleHelp aria-hidden="true" size={17} strokeWidth={1.65} />
+              <span>Need a hand?</span>
+            </button>
+          </Dialog.Trigger>
+        )}
         {prompt && !disabled && (
           <span className="keep-creative-help-nudge" role="status">
             <strong>
@@ -434,6 +442,13 @@ export function KeepCreativeHelp({
         <Dialog.Overlay className="fixed inset-0 z-[250] bg-[#1b1611]/45 backdrop-blur-[3px]" />
         <Dialog.Content
           className="keep-creative-help-dialog fixed bottom-0 left-1/2 z-[251] w-full max-w-[480px] -translate-x-1/2 rounded-t-[26px] border border-[#dfd5cb] bg-[#fbf8f3] text-[#28231f] shadow-2xl sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[26px]"
+          onCloseAutoFocus={(e) => {
+            if (!inMenu) return;
+            e.preventDefault();
+            anchorRef.current
+              ?.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')
+              ?.focus();
+          }}
           onEscapeKeyDown={(e) => {
             if (sending) e.preventDefault();
           }}

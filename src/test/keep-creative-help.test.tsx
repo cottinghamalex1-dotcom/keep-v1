@@ -39,6 +39,30 @@ describe("contextual creative concierge", () => {
     fireEvent.click(screen.getByRole("button", { name: "Try another question" }));
     expect(change).toHaveBeenCalledTimes(1);
   });
+  it("keeps contextual help out of the header and opens it from the navigation menu", async () => {
+    const onOpen = vi.fn();
+    render(<KeepCreativeHelp stage="getting-started" inMenu onOpen={onOpen} />);
+    const menu = screen.getByRole("button", { name: "Open navigation menu" });
+    expect(screen.queryByRole("button", { name: "Need a hand?" })).not.toBeInTheDocument();
+    menu.focus();
+    fireEvent.click(menu);
+    expect(screen.getByRole("dialog", { name: "Keep app navigation" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Need a hand?" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Where do I start/ })).toBeInTheDocument();
+    expect(onOpen).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Close help" }));
+    await waitFor(() => expect(menu).toHaveFocus());
+    expect(document.body.style.overflow).toBe("");
+  });
+  it("keeps the menu available without offering help when help is locked", () => {
+    render(<KeepCreativeHelp stage="recording" inMenu disabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    expect(screen.queryByRole("button", { name: "Need a hand?" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
+  });
   it("never opens a modal or modifies a draft automatically; offers a dismissible nudge", () => {
     vi.useFakeTimers();
     const { rerender } = render(<KeepCreativeHelp stage="interview" idle stepKey={0} />);

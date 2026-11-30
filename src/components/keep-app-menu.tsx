@@ -15,9 +15,10 @@ function MenuArrow() {
  * Creator-side navigation. Public sales and marketing live exclusively on
  * the official Keep website; all creator/app pages use this menu.
  */
-export function KeepAppMenu({ onHome, onAccount }: {
+export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
   onHome?: () => void;
   onAccount?: () => void;
+  onCreativeHelp?: (() => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
   const [keepsOpen, setKeepsOpen] = useState(true);
@@ -25,6 +26,7 @@ export function KeepAppMenu({ onHome, onAccount }: {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const firstLinkRef = useRef<HTMLAnchorElement>(null);
+  const pendingHelp = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -46,6 +48,13 @@ export function KeepAppMenu({ onHome, onAccount }: {
       if (oldFocus?.isConnected) oldFocus.focus();
     };
   }, [open]);
+
+  // Close the navigation dialog and release its focus/scroll lock before opening help.
+  useEffect(() => {
+    if (open || !pendingHelp.current) return;
+    pendingHelp.current = false;
+    onCreativeHelp?.();
+  }, [open, onCreativeHelp]);
 
   const toggle = () => {
     if (open) { setOpen(false); return; }
@@ -113,6 +122,10 @@ export function KeepAppMenu({ onHome, onAccount }: {
               onClick={event => { close(); if (onAccount) { event.preventDefault(); onAccount(); } }}>
               <MenuIcon icon={UserRound} /><span className="keep-app-menu__label">Account</span><MenuArrow />
             </a>
+            {onCreativeHelp && <button type="button" className={linkClass}
+              onClick={() => { pendingHelp.current = true; close(); }}>
+              <MenuIcon icon={CircleHelp} /><span className="keep-app-menu__label">Need a hand?</span><MenuArrow />
+            </button>}
             <a href="mailto:support@keep.com" className={linkClass} onClick={close}>
               <MenuIcon icon={CircleHelp} /><span className="keep-app-menu__label">Help &amp; Support</span><MenuArrow />
             </a>
