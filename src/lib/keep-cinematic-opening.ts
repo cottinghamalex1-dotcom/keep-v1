@@ -1,4 +1,5 @@
-import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
+import { keepOpeningLeadSeconds, KEEP_OPENING_PHOTO_FADE_SECONDS } from "@/lib/keep-opening-timing";
+import { cameraMotion, sceneDuration, type FilmMoment } from "../../supabase/functions/keep-render/composition";
 import { KEEP_MUSIC_TAIL_SECONDS } from "@/lib/keep-audio";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -28,11 +29,11 @@ export function cinematicOpeningFrame(seconds: number, lead: number, message: st
   const wordStep = short ? 0 : Math.min(.22, Math.max(.055, (textExitStart - wordStart - 1.65 - .36) / Math.max(1, words.length - 1)));
   const textFade = between(seconds, textExitStart, textExitEnd);
   const nameLift = between(seconds, .04, introductionEnd);
-  const grade = between(seconds, textExitEnd, lead - (short ? .05 : .16));
+  const veilLift = between(seconds, textExitEnd, lead - (short ? .05 : .12));
   // The existing rendered title is gone ~1.5s before narration. Dissolve
   // onto its emerging photography only after the dedication is fully gone.
   // The overlay is completely gone at voice/caption onset, not afterward.
-  const dissolve = between(seconds, Math.max(textExitEnd, lead - (short ? .32 : .72)), lead);
+  const dissolve = between(seconds, Math.max(textExitEnd, lead - (short ? .45 : 1.12)), lead);
   return {
     words,
     invitationOpacity: 1 - between(seconds, 0, short ? .32 : .8),
@@ -40,10 +41,44 @@ export function cinematicOpeningFrame(seconds: number, lead: number, message: st
     nameOpacity: 1 - textFade,
     nameLift,
     quoteOpacity: 1 - textFade,
-    veil: 1 - grade,
-    grade,
+    veil: 1 - veilLift,
     coverOpacity: 1 - dissolve,
     wordOpacity: words.map((_, i) => between(seconds, wordStart + i * wordStep, wordStart + i * wordStep + (short ? .15 : .36))),
     finished: seconds >= lead,
+  };
+}
+
+export type OpeningCoverCamera = {
+  objectPosition: string;
+  transformOrigin: string;
+  transform: string;
+};
+
+/** The cover is the opening camera, not a new centered crop. When it is the
+ * film's first shot, follow the identical narration-scaled camera tween used
+ * by both Shotstack and the live player, including the 1.5s photo lead-in.
+ * A separately selected cover keeps its own framing and dissolves to shot 1. */
+export function openingCoverCamera(
+  moments: readonly FilmMoment[],
+  index: number,
+  seconds: number,
+  lead: number,
+  narrationDuration?: number,
+): OpeningCoverCamera | undefined {
+  const item = moments[index];
+  if (!item) return undefined;
+  const cam = cameraMotion(item, index);
+  const photoLead = KEEP_OPENING_PHOTO_FADE_SECONDS;
+  const elapsed = Math.max(0, seconds - (lead - photoLead));
+  const fraction = index === 0
+    ? clamp(elapsed / Math.max(.1, sceneDuration(moments, 0, narrationDuration) + photoLead))
+    : 0;
+  const scale = cam.from + (cam.to - cam.from) * fraction;
+  const shift = cam.shift[0] + (cam.shift[1] - cam.shift[0]) * fraction;
+  const position = `${cam.focusX}% ${cam.focusY}%`;
+  return {
+    objectPosition: position,
+    transformOrigin: position,
+    transform: `translateX(${shift}%) scale(${scale})`,
   };
 }

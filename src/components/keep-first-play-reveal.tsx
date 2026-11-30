@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { cinematicOpeningFrame } from "@/lib/keep-cinematic-opening";
+import { cinematicOpeningFrame, type OpeningCoverCamera } from "@/lib/keep-cinematic-opening";
 import { ArrowLeft, LoaderCircle, Play } from "lucide-react";
 import "./keep-first-play-reveal.css";
 
@@ -8,7 +8,10 @@ type Props = {
   coverPhotoUrl?: string | undefined;
   onOpen: () => void;
   opening?: boolean;
-  cinematic?: { seconds: number; lead: number; message?: string | undefined; visualStyle?: string | undefined } | undefined;
+  cinematic?: { seconds: number; lead: number; message?: string | undefined } | undefined;
+  visualStyle?: string | undefined;
+  camera?: OpeningCoverCamera | undefined;
+  matchRenderedFrame?: boolean | undefined;
   onCreatorExit?: (() => void) | undefined;
 };
 
@@ -22,6 +25,9 @@ export function KeepFirstPlayReveal({
   onOpen,
   opening = false,
   cinematic,
+  visualStyle = "Natural",
+  camera,
+  matchRenderedFrame = false,
   onCreatorExit,
 }: Props) {
   const recipient = name.trim() || "You";
@@ -29,7 +35,7 @@ export function KeepFirstPlayReveal({
   const hasCover = !!coverPhotoUrl && failedCover !== coverPhotoUrl;
   const frame = cinematic ? cinematicOpeningFrame(cinematic.seconds, cinematic.lead, cinematic.message) : undefined;
   const active = !!frame;
-  const gradeClass = (cinematic?.visualStyle ?? "Natural").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const gradeClass = visualStyle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
     <section
       className={`keep-first-play${hasCover ? " keep-first-play--photo" : ""}${active ? " keep-first-play--cinematic" : ""}`}
@@ -37,18 +43,22 @@ export function KeepFirstPlayReveal({
     >
       {hasCover && (
         <div className="keep-first-play__backdrop" aria-hidden="true">
-          <img
-            className="keep-first-play__cover"
-            src={coverPhotoUrl}
-            alt=""
-            fetchPriority="high"
-            onError={() => setFailedCover(coverPhotoUrl)}
-          />
-          {frame && <>
-            <img className={`keep-first-play__graded-cover editor-image-${gradeClass}`}
-              src={coverPhotoUrl} alt="" style={{ opacity: frame.grade }} />
-            <div className="keep-first-play__film-shade photo-shade" style={{ opacity: frame.grade }} />
-          </>}
+          {matchRenderedFrame && (
+            <div className="keep-first-play__ambient" style={{ opacity: .6 * (frame?.veil ?? 1) }}>
+              <img className={`keep-first-play__ambient-photo editor-image-${gradeClass}`} src={coverPhotoUrl} alt="" />
+            </div>
+          )}
+          <div className={`keep-first-play__photo-plane${matchRenderedFrame ? " keep-first-play__photo-plane--rendered" : ""}`}>
+            <img
+              className={`keep-first-play__cover editor-image-${gradeClass}`}
+              src={coverPhotoUrl}
+              alt=""
+              style={camera}
+              fetchPriority="high"
+              onError={() => setFailedCover(coverPhotoUrl)}
+            />
+            <div className="keep-first-play__film-shade photo-shade" />
+          </div>
           <div className="keep-first-play__scrim" style={frame ? { opacity: frame.veil } : undefined} />
         </div>
       )}

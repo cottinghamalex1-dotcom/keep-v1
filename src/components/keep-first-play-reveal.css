@@ -125,6 +125,7 @@
 /* The photograph is decorative and never intercepts the tap. A consistent
    charcoal veil preserves the hierarchy over both dark and very bright photos. */
 .keep-first-play--photo {
+  height: 100dvh;
   color: #f7f5f2;
   background: #24201d;
 }
@@ -134,15 +135,42 @@
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  background: #000;
 }
-.keep-first-play__cover,
-.keep-first-play__graded-cover {
+/* Both the movie and cover use the same 9:16 contain rectangle. This avoids
+   re-cropping the authored image when the browser is taller than the film.
+   A soft peripheral extension fills the extra screen space during invitation. */
+.keep-first-play__photo-plane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.keep-first-play__photo-plane--rendered {
+  inset: 50% auto auto 50%;
+  width: min(100%, 56.25dvh);
+  height: auto;
+  aspect-ratio: 9 / 16;
+  transform: translate(-50%, -50%);
+}
+.keep-first-play__ambient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  filter: blur(28px);
+  transform: scale(1.1);
+}
+.keep-first-play__ambient-photo,
+.keep-first-play__cover {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center;
+}
+.keep-first-play__cover {
+  will-change: transform;
+  backface-visibility: hidden;
 }
 .keep-first-play__film-shade {
   position: absolute;

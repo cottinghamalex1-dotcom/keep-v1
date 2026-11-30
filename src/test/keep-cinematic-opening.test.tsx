@@ -1,8 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
-import { cinematicOpeningFrame, renderedOpeningLead } from "@/lib/keep-cinematic-opening";
-import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
+import { cinematicOpeningFrame, renderedOpeningLead, openingCoverCamera } from "@/lib/keep-cinematic-opening";
+import { keepOpeningLeadSeconds, KEEP_OPENING_PHOTO_FADE_SECONDS } from "@/lib/keep-opening-timing";
+import { cameraMotion, sceneDuration } from "../../supabase/functions/keep-render/composition";
 
 const message = "Every ordinary day with you is a gift. I love you.";
 const lead = keepOpeningLeadSeconds(message, true);
@@ -10,6 +11,10 @@ const props = {
   name: "Hannah", from: "Alex", year: "2026", persistVisit: false,
   coverPhotoUrl: "/chosen-cover.jpg", renderedVideoUrl: "/finished-keep.mp4",
   openingMessage: message, audioDuration: 150, style: "Warm",
+  media: [
+    { kind: "image" as const, url: "/chosen-cover.jpg", focusX: 25, focusY: 68, zoom: 1.27, motion: "right" as const, displayDurationSec: 20 },
+    { kind: "image" as const, url: "/next-photo.jpg", focusX: 75, focusY: 30, zoom: 1.12, displayDurationSec: 10 },
+  ],
 };
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
@@ -38,23 +43,21 @@ describe("cinematic photo opening", () => {
     expect(textFade.coverOpacity).toBe(1);
   });
 
-  it("lifts the veil and introduces the selected color grade only after text exits, completing before spoken captions", () => {
+  it("lifts only the veil after text exits, completing the longer film dissolve before spoken captions", () => {
     const textGone = cinematicOpeningFrame(lead - 1.4, lead, message);
     expect(textGone.nameOpacity).toBe(0);
     expect(textGone.quoteOpacity).toBe(0);
     expect(textGone.veil).toBe(1);
-    const graded = cinematicOpeningFrame(lead - .95, lead, message);
-    expect(graded.grade).toBeGreaterThan(0);
-    expect(graded.grade).toBeLessThan(1);
-    expect(graded.veil).toBeCloseTo(1 - graded.grade);
-    expect(graded.coverOpacity).toBe(1);
-    const dissolve = cinematicOpeningFrame(lead - .36, lead, message);
+    const lifting = cinematicOpeningFrame(lead - 1.25, lead, message);
+    expect(lifting.veil).toBeGreaterThan(0);
+    expect(lifting.veil).toBeLessThan(1);
+    expect(lifting.coverOpacity).toBe(1);
+    const dissolve = cinematicOpeningFrame(lead - .56, lead, message);
     expect(dissolve.coverOpacity).toBeCloseTo(.5);
     const voice = cinematicOpeningFrame(lead, lead, message);
     expect(voice.quoteOpacity).toBe(0);
     expect(voice.nameOpacity).toBe(0);
     expect(voice.veil).toBe(0);
-    expect(voice.grade).toBe(1);
     expect(voice.coverOpacity).toBe(0);
     expect(voice.finished).toBe(true);
   });
@@ -77,6 +80,9 @@ describe("cinematic photo opening", () => {
     Object.defineProperty(video, "webkitEnterFullscreen", { value: native });
     expect(video.playsInline).toBe(true);
     expect(photo).toHaveAttribute("src", props.coverPhotoUrl);
+    expect(photo).toHaveClass("editor-image-warm");
+    expect(photo).toHaveStyle(openingCoverCamera(props.media, 0, 0, lead, 150)!);
+    expect(container.querySelector(".keep-first-play__photo-plane")).toHaveClass("keep-first-play__photo-plane--rendered");
     fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
     expect(play).toHaveBeenCalledOnce();
     expect(native).not.toHaveBeenCalled();
@@ -96,13 +102,38 @@ describe("cinematic photo opening", () => {
     video.currentTime = lead - .95;
     fireEvent.timeUpdate(video);
     expect(container.querySelector(".keep-first-play__name")).toHaveStyle({ opacity: "0" });
-    expect(container.querySelector(".keep-first-play__graded-cover")).toHaveClass("editor-image-warm");
+    expect(container.querySelector(".keep-first-play__cover")).toBe(photo);
+    expect(photo).toHaveClass("editor-image-warm");
+    expect(photo).toHaveStyle(openingCoverCamera(props.media, 0, lead - .95, lead, 150)!);
+    expect(container.querySelector(".keep-first-play__graded-cover")).toBeNull();
     expect(Number((container.querySelector(".keep-first-play__scrim") as HTMLElement).style.opacity)).toBeLessThan(1);
     video.currentTime = lead;
     fireEvent.timeUpdate(video);
     expect(container.querySelector(".keep-first-play__cover")).toBeNull();
     expect(container.querySelector("video")).toBe(video);
     expect(video.controls).toBe(true);
+  });
+
+  it.each(["in", "out", "left", "right"] as const)("keeps the saved focus, zoom and %s motion continuous on the film clock", motion => {
+    const media = [{ ...props.media[0], motion }, props.media[1]];
+    const cam = cameraMotion(media[0], 0);
+    const start = openingCoverCamera(media, 0, 0, lead, 150)!;
+    expect(start.objectPosition).toBe("25% 68%");
+    expect(start.transformOrigin).toBe(start.objectPosition);
+    expect(start.transform).toBe(`translateX(${cam.shift[0]}%) scale(${cam.from})`);
+    expect(openingCoverCamera(media, 0, lead - KEEP_OPENING_PHOTO_FADE_SECONDS, lead, 150)).toEqual(start);
+    const progress = KEEP_OPENING_PHOTO_FADE_SECONDS / (sceneDuration(media, 0, 150) + KEEP_OPENING_PHOTO_FADE_SECONDS);
+    const atVoice = openingCoverCamera(media, 0, lead, lead, 150)!;
+    expect(atVoice.transform).toBe(`translateX(${cam.shift[0] + (cam.shift[1] - cam.shift[0]) * progress}%) scale(${cam.from + (cam.to - cam.from) * progress})`);
+  });
+
+  it("applies the selected cover's style and authored framing even when it reuses the first scene's photo URL", () => {
+    const media = [props.media[0], { ...props.media[1], url: props.coverPhotoUrl }];
+    const { container } = render(<KeepRecipientExperience {...props} style="Vibrant" media={media} coverPhotoIndex={1} />);
+    const cover = container.querySelector(".keep-first-play__cover");
+    expect(cover).toHaveClass("editor-image-vibrant");
+    expect(cover).toHaveStyle({ objectPosition: "75% 30%", transformOrigin: "75% 30%" });
+    expect(openingCoverCamera(media, 1, 0, lead, 150)).toEqual(openingCoverCamera(media, 1, lead, lead, 150));
   });
 
   it("restores its cover invitation if audible playback is blocked", async () => {

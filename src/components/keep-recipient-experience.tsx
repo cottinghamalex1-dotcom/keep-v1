@@ -11,7 +11,7 @@ import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
-import { cinematicOpeningFrame, renderedOpeningLead } from "@/lib/keep-cinematic-opening";
+import { cinematicOpeningFrame, renderedOpeningLead, openingCoverCamera } from "@/lib/keep-cinematic-opening";
 import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
 import { enterKeepFullscreen, leaveKeepFullscreen, startKeepVideoFullscreen, leaveKeepVideoFullscreen } from "@/lib/keep-fullscreen";
 
@@ -27,6 +27,8 @@ type Props = {
   media?: PlayerMedia[] | undefined;
   /** Finished Keep library cover, independent of the film opening. */
   coverPhotoUrl?: string | undefined;
+  /** Index of the selected authored photo; IDs distinguish repeated URLs. */
+  coverPhotoIndex?: number | undefined;
   readMedia?: PlayerMedia[] | undefined;
   audioUrl?: string | undefined;
   renderedVideoUrl?: string | undefined;
@@ -71,6 +73,7 @@ export function KeepRecipientExperience({
   closingLine,
   media,
   coverPhotoUrl,
+  coverPhotoIndex,
   audioUrl,
   renderedVideoUrl,
   audioDuration = 150,
@@ -420,8 +423,13 @@ export function KeepRecipientExperience({
   if (stage === "reveal" || (stage === "experience" && experience === "watch")) {
     const watching = stage === "experience";
     const cinematicActive = watching && introHandoff && cinematicCover;
-    const cinematicState = cinematicActive ? { seconds: openingSeconds, lead: openingLead, message: openingMessage, visualStyle: style } : undefined;
-    return <main className="app-shell relative">
+    const cinematicState = cinematicActive ? { seconds: openingSeconds, lead: openingLead, message: openingMessage } : undefined;
+    const selectedIndex = coverPhotoIndex ?? media?.findIndex(item => item.kind === "image" && item.url === coverPhotoUrl) ?? -1;
+    const coverCamera = openingCoverCamera(media ?? [], selectedIndex, cinematicActive ? openingSeconds : 0, openingLead, audioDuration);
+    // Match the same portrait rectangle as the full-viewport rendered video,
+    // including on wide screens, without changing the film or its captions.
+    const matchRenderedFrame = cinematicCover && !!renderedVideoUrl;
+    return <main className="app-shell relative" style={matchRenderedFrame ? { maxWidth: "max(540px, 56.25dvh)" } : undefined}>
       {renderedVideoUrl && <div key="rendered-film"
         className={`fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-black text-[#F7EEE6] ${watching ? "" : "invisible pointer-events-none"}`}
         aria-hidden={!watching} inert={!watching}>
@@ -465,6 +473,9 @@ export function KeepRecipientExperience({
         <KeepFirstPlayReveal
           name={name} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
           cinematic={cinematicState}
+          visualStyle={style}
+          camera={coverCamera}
+          matchRenderedFrame={matchRenderedFrame}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
         />
       </div>}
