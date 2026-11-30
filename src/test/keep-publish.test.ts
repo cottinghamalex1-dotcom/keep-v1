@@ -8,6 +8,7 @@ import { getBlob } from '@/lib/keep-media-store';
 import { renderKeepVoice } from '@/lib/keep-voice-render';
 import { KEEP_VOICE_CHOICES } from '@/lib/keep-voice-profiles';
 import { speakerHandoffsFromParts } from '@/lib/keep-collaborative-audio';
+import { accountSenderFirstName, authoredKeepSender } from '../../supabase/functions/keep-publish/sender';
 import { manifestSchema, ownedPaths } from '../../supabase/functions/keep-publish/schema';
 vi.mock('@/lib/keep-voice-render',()=>({renderKeepVoice:vi.fn()}));
 vi.mock('@/lib/keep-cloud',()=>({activeKeepSession:vi.fn()}));
@@ -158,4 +159,23 @@ describe('Publishing a Keep',()=>{
    expect(()=>ownedPaths(valid,'other-owner',id)).toThrow();expect(()=>ownedPaths(valid,owner,'other-keep')).toThrow();
    expect(()=>ownedPaths({...valid,voicePath:`${owner}/publications/${id}/../voice`},owner,id)).toThrow();
  });
+});
+
+it("resolves an independent digital sender for old and new Keeps while preserving authored names", () => {
+  const p = {...project(), cardEngraving: ["HANNAH", "", "2026"]};
+  const payload = {...publicationSettings(p), voicePath: `${owner}/publications/${id}/version/voice`,
+    memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]};
+  const legacy = manifestSchema.parse(payload);
+  expect(authoredKeepSender(legacy)).toBe("");
+  const senderName = accountSenderFirstName(" Alex Cottingham ");
+  expect(senderName).toBe("Alex");
+  const saved = manifestSchema.parse({...payload, senderName});
+  expect(authoredKeepSender(saved)).toBe("Alex");
+  expect(saved.cardEngraving).toEqual(p.cardEngraving);
+  expect(authoredKeepSender({...saved, cardEngraving:["HANNAH", "FROM Dad", "2026"]})).toBe("Dad");
+  expect(authoredKeepSender({...saved, cardEngraving:["HANNAH", "FROM", "2026"]})).toBe("Alex");
+  expect(authoredKeepSender({...saved, voiceMode:"together",contributors:[{name:" Mom "},{name:"Dad"}]})).toBe("Mom & Dad");
+  expect(accountSenderFirstName("", {given_name:"Alex", email:"private@example.com"})).toBe("Alex");
+  expect(accountSenderFirstName("", {email:"private@example.com"})).toBe("");
+  expect(accountSenderFirstName("private@example.com")).toBe("");
 });
