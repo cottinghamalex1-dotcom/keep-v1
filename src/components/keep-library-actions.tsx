@@ -14,7 +14,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { KeepDetailsDialog } from "@/components/keep-details-dialog";
-import { viewingLink } from "@/lib/keep-publish";
 import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
 import { KeepGiftSummary, KeepGiftTimeline } from "@/components/keep-gift-activity";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
@@ -131,7 +130,7 @@ export function KeepLibraryActions({
       <KeepGiftSummary activity={activity} failed={activityFailed} />
       {collaboration}
       <a
-        href={viewingLink(keep.recipient_token)}
+        href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}`}
         target="_blank"
         rel="noopener noreferrer"
         className="keep-home-create-cta keep-library-view-button"
