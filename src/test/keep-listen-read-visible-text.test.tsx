@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
+import * as keepAudio from "@/lib/keep-audio";
 import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
 
 const first = "Trevor, you have been such a true friend through every season of life.";
@@ -21,7 +22,7 @@ const props = {
   persistVisit: false,
 };
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("Listen and Read: visible spoken words", () => {
   it("shows only the branded start screen and play control when Listen and Read is selected", () => {
@@ -79,6 +80,12 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     const letter = screen.getByRole("article", { name: "Written message" });
+    expect(letter.textContent).toBe("");
+    voice.currentTime = .4;
+    fireEvent.timeUpdate(voice);
+    expect(letter.textContent).toBe("");
+    voice.currentTime = .5;
+    fireEvent.timeUpdate(voice);
     expect(letter.textContent).toBe("Alex");
 
     voice.currentTime = 2;
@@ -104,7 +111,7 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     expect(letter.textContent).toBe(pausedText);
     fireEvent.change(screen.getByRole("slider", { name: "Narration position" }), { target: { value: "0" } });
-    expect(letter.textContent).toBe("Alex");
+    expect(letter.textContent).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Resume narration" }));
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
@@ -120,6 +127,60 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
     expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
+  });
+
+  it.each([0, .2, 1])("waits until half a second before the first caption, including the music lead (first word at %ss)", async firstWordStart => {
+    vi.useFakeTimers();
+    const voicePlay = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const mix = {
+      context: {} as AudioContext,
+      play: vi.fn(async () => {}), pause: vi.fn(async () => {}), stop: vi.fn(async () => {}),
+      setLevels: vi.fn(), setTrackMutes: vi.fn(), setVoiceTone: vi.fn(), setMuted: vi.fn(),
+      restartMusic: vi.fn(), setNarrationDuration: vi.fn(), seekNarration: vi.fn(),
+    };
+    vi.spyOn(keepAudio, "createKeepVoiceMix").mockReturnValue(mix);
+    const {container} = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen"
+      captionCues={[{text:first,start:firstWordStart,end:4},cues[1]!]} />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", {configurable:true,value:30});
+    await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Play narration"})); });
+    const letter = screen.getByRole("article", {name:"Written message"});
+    expect(letter.textContent).toBe("");
+    const advance = (ms:number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const leadMs = keepAudio.KEEP_MUSIC_LEAD_SECONDS * 1000;
+    if (firstWordStart < .5) {
+      const nameMs = leadMs + (firstWordStart - .5)*1000;
+      await advance(nameMs - 100);
+      expect(letter.textContent).toBe("");
+      // Pausing before the name cannot cause it to appear while music is paused.
+      fireEvent.click(screen.getByRole("button",{name:"Pause narration"}));
+      await advance(1000);
+      expect(letter.textContent).toBe("");
+      await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Resume narration"})); });
+      await advance(90);
+      expect(letter.textContent).toBe("");
+      await advance(11);
+      expect(letter.textContent).toBe("Alex");
+      expect(voicePlay).not.toHaveBeenCalled();
+      await advance(leadMs - nameMs);
+    } else {
+      await advance(leadMs + 1);
+      expect(letter.textContent).toBe("");
+      voice.currentTime = firstWordStart - .6;
+      fireEvent.timeUpdate(voice);
+      expect(letter.textContent).toBe("");
+      voice.currentTime = firstWordStart - .5;
+      fireEvent.timeUpdate(voice);
+      expect(letter.textContent).toBe("Alex");
+    }
+    expect(voicePlay).toHaveBeenCalledOnce();
+    voice.currentTime = firstWordStart + .1;
+    fireEvent.timeUpdate(voice);
+    expect(letter.textContent).toContain("AlexTrevor,");
+    fireEvent.click(screen.getByRole("button",{name:"Pause narration"}));
+    fireEvent.change(screen.getByRole("slider",{name:"Narration position"}),{target:{value:"0"}});
+    expect(letter.textContent).toBe("");
   });
 
   it("reveals ink continuously on the audio clock without replacing the written word", () => {
@@ -192,10 +253,16 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.queryByText("Mom")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
     const letter = screen.getByRole("article", { name: "Written message" });
+    expect(letter.textContent).toBe("");
+    voice.currentTime = .5;
+    fireEvent.timeUpdate(voice);
     expect(letter.textContent).toBe("Mom");
     voice.currentTime = 4;
     fireEvent.timeUpdate(voice);
     expect(letter.textContent).toBe("MomOur first message.");
+    expect(screen.queryByText("Dad")).not.toBeInTheDocument();
+    voice.currentTime = 5.4;
+    fireEvent.timeUpdate(voice);
     expect(screen.queryByText("Dad")).not.toBeInTheDocument();
     voice.currentTime = 5.5;
     fireEvent.timeUpdate(voice);

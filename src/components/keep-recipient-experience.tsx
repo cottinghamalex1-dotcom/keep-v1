@@ -20,6 +20,9 @@ import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
 import { enterKeepFullscreen, leaveKeepFullscreen, startKeepVideoFullscreen, leaveKeepVideoFullscreen } from "@/lib/keep-fullscreen";
 
 export type KeepExperienceMode = "watch" | "listen" | "read";
+type NarrationLeadClock = { remainingMs: number; deadlineMs: number | null };
+const initialNarrationLead: NarrationLeadClock = { remainingMs: KEEP_MUSIC_LEAD_SECONDS * 1000, deadlineMs: null };
+const SPEAKER_LABEL_LEAD_SECONDS = .5;
 
 type Props = {
   name: string;
@@ -193,6 +196,7 @@ export function KeepRecipientExperience({
   const listenIntroTimer = useRef<number | null>(null);
   const listenHasStarted = useRef(false);
   const listenIntroRemaining = useRef(KEEP_MUSIC_LEAD_SECONDS * 1000);
+  const [listenLeadClock, setListenLeadClock] = useState<NarrationLeadClock>(initialNarrationLead);
   const listenIntroStartedAt = useRef(0);
   const listenAttempt = useRef(0);
   const cancelPendingListen = () => {
@@ -201,6 +205,7 @@ export function KeepRecipientExperience({
       window.clearTimeout(listenIntroTimer.current);
       listenIntroTimer.current=null;
       listenIntroRemaining.current=Math.max(0,listenIntroRemaining.current-(performance.now()-listenIntroStartedAt.current));
+      setListenLeadClock({remainingMs:listenIntroRemaining.current,deadlineMs:null});
     }
   };
   // Use only words that belong to this Keep. Older published Keeps can carry
@@ -336,6 +341,7 @@ export function KeepRecipientExperience({
       listenMix.current = null;
       listenHasStarted.current = false;
       listenIntroRemaining.current = KEEP_MUSIC_LEAD_SECONDS * 1000;
+      setListenLeadClock(initialNarrationLead);
     };
   }, [stage, experience, audioUrl]);
   useEffect(() => {
@@ -517,6 +523,7 @@ export function KeepRecipientExperience({
         setListenComplete(false);
         listenHasStarted.current=false;
         listenIntroRemaining.current=KEEP_MUSIC_LEAD_SECONDS*1000;
+        setListenLeadClock(initialNarrationLead);
         listenMix.current?.seekNarration(0);
       }
       const attempt=++listenAttempt.current;
@@ -526,6 +533,7 @@ export function KeepRecipientExperience({
       // dead Play button. On supported devices the full soundtrack plays first.
       if(!controller){
         listenHasStarted.current=true;
+        setListenLeadClock({remainingMs:0,deadlineMs:null});
         void element.play().catch(()=>{if(attempt===listenAttempt.current){setListening(false);setListenIssue("Press play to try again, or return to the other experiences.");}});
         return;
       }
@@ -535,6 +543,7 @@ export function KeepRecipientExperience({
           if(attempt!==listenAttempt.current)return;
           listenIntroTimer.current=null;
           listenIntroRemaining.current=0;
+          setListenLeadClock({remainingMs:0,deadlineMs:null});
           listenHasStarted.current=true;
           void element.play().catch(()=>{
             if(attempt!==listenAttempt.current)return;
@@ -545,6 +554,7 @@ export function KeepRecipientExperience({
         };
         if(!listenHasStarted.current&&element.currentTime<0.05){
           listenIntroStartedAt.current=performance.now();
+          setListenLeadClock({remainingMs:listenIntroRemaining.current,deadlineMs:listenIntroStartedAt.current+listenIntroRemaining.current});
           listenIntroTimer.current=window.setTimeout(beginVoice,listenIntroRemaining.current);
         }else beginVoice();
       }).catch(()=>{
@@ -559,6 +569,7 @@ export function KeepRecipientExperience({
       return;
     }
     setListening(true);
+    setListenLeadClock({remainingMs:0,deadlineMs:null});
     if (paragraphs.length) reportExperience();
     const startTime = performance.now();
     const startProgress = listenProgress;
@@ -659,7 +670,7 @@ export function KeepRecipientExperience({
     return <KeepListenAndRead
       name={name} paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs} speakerNames={listeningNames}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
-      audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete}
+      audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete} leadClock={listenLeadClock}
       knownDuration={listenDuration} onToggle={toggleListen}
       onProgress={setListenProgress} onDuration={setListenDuration}
       onSeek={(seconds, pct) => {
@@ -674,6 +685,7 @@ export function KeepRecipientExperience({
         if (audio.current) audio.current.currentTime = seconds;
         listenHasStarted.current = seconds >= 0.05;
         listenIntroRemaining.current = seconds < 0.05 ? KEEP_MUSIC_LEAD_SECONDS * 1000 : 0;
+        setListenLeadClock({remainingMs:listenIntroRemaining.current,deadlineMs:null});
         listenMix.current?.seekNarration(seconds);
         setListenProgress(pct);
       }}
@@ -741,7 +753,7 @@ type ListenReadProps = {
   speakerIds?: string[] | undefined; speakerHandoffs?: number[] | undefined; speakerNames?: string[] | undefined;
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
-  listening: boolean; progress: number; complete: boolean;
+  listening: boolean; progress: number; complete: boolean; leadClock: NarrationLeadClock;
   onToggle: () => void; onProgress: (value: number) => void; onDuration: (value: number) => void;
   onListening: (value: boolean) => void; onBack: () => void; onComplete: () => void;
   onSeek: (seconds: number, percent: number) => void;
@@ -749,7 +761,7 @@ type ListenReadProps = {
 };
 
 function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, speakerNames, audioUrl, audioDuration, knownDuration, audioRef,
-  listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete, issue, onAudioError }: ListenReadProps) {
+  listening, progress, complete, leadClock, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete, issue, onAudioError }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames]);
   // Reuse settled word elements. The visible word changes only its reveal,
@@ -770,15 +782,35 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
   const elapsed = Math.min(seconds, progress * seconds / 100);
   const introduction = !started && !listening && !complete && progress === 0;
   const immersive = listening && !complete;
-  const visible = letterAtTime(letter, elapsed, complete);
+  const [, redrawLead] = useState(0);
+  const firstWord = letter[0]?.[0];
+  // Before narration starts, the music lead is a negative extension of the
+  // voice clock. A single wake-up just before the first word is enough;
+  // normal caption updates continue to follow the real media playhead.
+  const leadRemainingMs = leadClock.deadlineMs === null ? leadClock.remainingMs
+    : Math.max(0, leadClock.deadlineMs - performance.now());
+  const letterTime = !complete && audioUrl && elapsed === 0 && leadRemainingMs > 0
+    ? -leadRemainingMs / 1000 : elapsed;
+  const visible = letterAtTime(letter, letterTime, complete);
   const wordCount = visible.reduce((sum, passage) => sum + passage.length, 0);
   const nextWord = letter[visible.length]?.[0];
   const previousWord = letter[visible.length - 1]?.at(-1);
-  // Introduce a name during the music lead or available silence. For a
-  // gapless handoff it appears with the first (still unrevealed) word.
-  const labelTime = visible.length === 0 ? 0 : Math.min(nextWord?.start ?? seconds,
-    Math.max(previousWord?.end ?? 0, (nextWord?.start ?? seconds) - .65));
-  const upcomingSpeaker = !complete && !!nextWord?.speakerName && elapsed >= labelTime;
+  const desiredLabelTime = (nextWord?.start ?? seconds) - SPEAKER_LABEL_LEAD_SECONDS;
+  // Use available silence between voices; never introduce the next speaker
+  // while the previous person's words are still being revealed.
+  const labelTime = visible.length === 0 ? desiredLabelTime : Math.min(nextWord?.start ?? seconds,
+    Math.max(previousWord?.end ?? 0, desiredLabelTime));
+  const upcomingSpeaker = !complete && !!nextWord?.speakerName && letterTime >= labelTime - .001;
+
+  useEffect(() => {
+    if (!immersive || leadClock.deadlineMs === null || !firstWord?.speakerName ||
+        firstWord.start >= SPEAKER_LABEL_LEAD_SECONDS) return;
+    const delay = leadClock.deadlineMs - performance.now() +
+      (firstWord.start - SPEAKER_LABEL_LEAD_SECONDS) * 1000;
+    if (delay <= 0) return;
+    const wake = window.setTimeout(() => redrawLead(tick => tick + 1), Math.ceil(delay));
+    return () => window.clearTimeout(wake);
+  }, [immersive, leadClock.deadlineMs, firstWord]);
   const stamp = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
 
   useEffect(() => {
