@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { KEEP_TARGET_LENGTH, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_WORD_RANGE } from "./length-policy.ts";
+import { KEEP_TARGET_LENGTH, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_WORD_RANGE, KEEP_IDEAL_REVISION_ACTION, KEEP_IDEAL_MIN_WORDS, KEEP_IDEAL_AIM_WORDS } from "./length-policy.ts";
 import { enforceInterviewStep, getInterviewGuidance, getOpeningInterviewQuestion, getQuestionFocusGuidance, selectInterviewQuestion, OCCASION_CENTERED_DRAFT_GUIDANCE } from "./interview-policy.ts";
 
 const cors = {
@@ -411,17 +411,50 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
     }
 
     if (action === "revise") {
-      const paragraphs = Array.isArray(body.messageParagraphs)
-        ? body.messageParagraphs.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 12)
-        : [];
-      if (!paragraphs.length) return json({ error: "Message paragraphs are required" }, 400);
+      // Preserve indices, speaker assignments and blank draft slots.
+      // Reject excessive input rather than silently truncating the message.
+      const paragraphs: string[] = Array.isArray(body.messageParagraphs) && body.messageParagraphs.every((p: unknown) => typeof p === "string")
+        ? body.messageParagraphs : [];
+      if (!paragraphs.some(p => p.trim()) || paragraphs.length > 100 || paragraphs.join(" ").length > 60000)
+        return json({ error: "A valid message is required" }, 400);
 
-      const paragraphIndex = Math.max(0, Math.min(paragraphs.length - 1, Number(body.paragraphIndex) || 0));
+      const paragraphIndex = Math.max(0, Math.min(paragraphs.length - 1, Math.floor(Number(body.paragraphIndex) || 0)));
       const scope = body.scope === "message" ? "message" : "section";
       const instruction = String(body.instruction || "").trim().slice(0, 1200);
       if (!instruction) return json({ error: "Revision instruction is required" }, 400);
+      const countWords = (parts: string[]) => (parts.join(" ").trim().match(/\S+/gu) ?? []).length;
+      const currentWords = countWords(paragraphs);
+      const idealLength = scope === "message" && instruction.toLowerCase() === KEEP_IDEAL_REVISION_ACTION.toLowerCase();
+      const inIdealRange = (words: number) => words >= KEEP_IDEAL_MIN_WORDS && words <= KEEP_TARGET_MAX_WORDS;
+      const distance = (words: number) => Math.max(KEEP_IDEAL_MIN_WORDS - words, words - KEEP_TARGET_MAX_WORDS, 0);
 
-      const result = await openAIJson({
+      const voices = body.revisionVoices;
+      let voiceContext: { paragraphSpeakers: string[]; speakers: unknown[]; independentStories: boolean } | undefined;
+      if (voices) {
+        const speakers = Array.isArray(voices.speakers) ? voices.speakers.slice(0, 8).map((p: any) => ({
+          id: String(p?.id ?? "").slice(0, 100), name: String(p?.name ?? "").slice(0, 100),
+          relationship: String(p?.relationship ?? "").slice(0, 100),
+          answers: Array.isArray(p?.answers) ? p.answers.slice(0, 10).map((a: any) => ({
+            question: String(a?.question ?? "").slice(0, 1000), transcript: String(a?.transcript ?? "").slice(0, 6000),
+          })).filter((a: any) => a.transcript.trim()) : [],
+          written: String(p?.written ?? "").slice(0, 12000),
+        })) : [];
+        const ids = new Set(speakers.map((p: { id: string }) => p.id));
+        const mapping = voices.paragraphSpeakers;
+        if (!Array.isArray(mapping) || mapping.length !== paragraphs.length ||
+            speakers.length < 2 || ids.size !== speakers.length || mapping.some((id: unknown) => !ids.has(id as string)))
+          return json({ error: "Invalid speaker assignments" }, 400);
+        voiceContext = {
+          paragraphSpeakers: mapping,
+          speakers: scope === "section" ? speakers.filter((p: { id: string }) => p.id === mapping[paragraphIndex]) : speakers,
+          independentStories: voices.independentStories === true,
+        };
+      }
+      if (idealLength && inIdealRange(currentWords)) {
+        return json({ paragraphs, changedIndexes: [], note: "Your message is already a lovely length. Keep your words as they are." });
+      }
+
+      const runRevision = async (retry: string = "") => openAIJson({
         model: "gpt-5.1",
         name: "keep_message_revision",
         schema: {
@@ -447,14 +480,16 @@ You will receive:
 Non-negotiable rules:
 - ${REVIEWED_SUMMARY_GUIDANCE}
 - Preserve the creator's facts, memories, beliefs, emotional meaning, and recognizable voice. Use occasion details and desired recipient feelings as context for the requested revision, without inventing a reaction or changing their intent.
-- Never invent a memory, scene, quote, detail, trait, or feeling.
+- Never invent a memory, scene, quote, detail, trait, or feeling. The current message is the source of truth for edits; never restore something the creator deliberately removed. For new detail use explicitly supplied source material only.
+- Speak directly to the recipient, not about them. Make the recipient feel seen and loved through appreciation, real specifics, and honest words. Prefer short sentences, contractions, natural pauses, and everyday vocabulary; write for a human voice, not an essay. Do not exaggerate feelings, force sentimentality, add stage directions, or add a separate card opening or closing line.
+- When revisionVoices is supplied, preserve the exact paragraph-to-speaker mapping and speaking order. Every existing non-empty turn must remain non-empty. No speaker labels in the spoken words. Never move a personal memory, trait, or feeling from one voice to another. If independentStories is true, only use the current speaker's assigned words and their own interview or written story as evidence of what they personally experienced or felt; shared intention and other speakers' stories are context only. The duration target is for ALL voices together, not each person.
 - Use details from the interview when they genuinely deepen the message.
 - Prefer specificity over generic sentiment. Let concrete details carry emotion.
 - Avoid greeting-card language, therapy language, purple prose, clichés, and generic lines like "I love you and always will" unless those exact words are clearly earned by the creator's own material.
 - Do not make every line more dramatic. The goal is truer, clearer, more personal—not more ornate.
 - Consider the whole message so every change fits the emotional arc and does not repeat ideas.
 - CRITICAL: The user's selected action must have a clearly perceptible effect. Make substantive edits to sentence structure, specificity, emotional meaning, and/or length, rather than tiny synonym substitutions.
-- When editing the whole message, make meaningful improvements to at least two paragraphs (typically three or more), unless the request is specifically about the ending.
+- When editing the whole message, make meaningful improvements across the relevant paragraphs, except when a narrower edit or already suitable wording requires fewer changes. Do not change words simply to demonstrate activity.
 - When editing one section, make a substantive change to that paragraph, not a one-line cosmetic adjustment. Preserve all other sections verbatim.
 - The usual whole Keep is ${KEEP_TARGET_LENGTH} (about ${KEEP_TARGET_WORD_RANGE} words). Unless the creator explicitly requests a length change, keep edits near the existing length, favoring that range for whole-message edits. Never force a single section to that full length.
 - For longer: when enough supported material exists, aim for 25–45% more words than the current message, without unnecessary repetition.
@@ -462,9 +497,9 @@ Non-negotiable rules:
 - For more personal: replace vague statements with real names, concrete moments, phrases, and details already provided by the creator; do not invent details.
 - For shortening: remove approximately 25–40% of the selected section where possible while retaining the essential meaning.
 - If available facts are too thin to support the requested intensity, be transparent in the note and do the strongest truthful revision possible.
-- Preserve the same number of paragraphs and paragraph order whenever possible so the user can clearly review your changes.
-- If revisionScope is "section", preserve every non-selected paragraph verbatim unless the instruction explicitly requires a neighboring transition to change.
-- If revisionScope is "message", you may revise, expand, tighten, reorder, or bridge multiple paragraphs as needed, but preserve the creator's underlying story and facts.
+- Return exactly the original number of paragraphs, in the original order, including any existing blank slots. Keep every non-empty paragraph non-empty. This lets the creator review changes safely and preserves speaker assignments.
+- If revisionScope is "section", preserve every non-selected paragraph verbatim, without exception.
+- If revisionScope is "message", refine, expand, tighten, or bridge the paragraphs as needed without changing paragraph order, speakers, or the underlying story and facts.
 - Keep contractions and natural spoken phrasing. The creator must be able to record this aloud comfortably.
 - Return the complete revised paragraph array. Preserve untouched paragraphs verbatim whenever possible.
 - changedIndexes must list only the zero-based paragraphs you meaningfully changed.
@@ -472,20 +507,22 @@ Non-negotiable rules:
 
 Special handling:
 SECTION scope:
-- "Make this sound more like me": use the creator's interview phrasing, cadence, level of formality, and recurring language as evidence. Rewrite the selected paragraph only unless a neighboring sentence must move.
+- "Make this sound more like me": use the creator’s own phrasing, cadence, formality, and recurring language. Rewrite the selected paragraph only.
 - "Deepen this section": meaningfully rewrite the selected paragraph so it offers more emotional specificity and directness, using facts already present in the interview or message. Avoid token changes; do not manufacture depth.
 - "Shorten this section": make the selected paragraph meaningfully tighter while preserving its strongest specific detail and emotional point.
-- "Bring in a memory": find a concrete memory from the interview that is not already doing work in the message and weave it naturally into the selected section. If there is no supported memory to add, make no changes and say so in note.
+- "Bring in a real detail" (also "Bring in a memory"): find a specific detail the speaker actually shared that is not already doing work in the message. Weave it in naturally; if there is none, make no changes and say so in note.
 
 WHOLE MESSAGE scope:
+- "${KEEP_IDEAL_REVISION_ACTION}": the creator is explicitly asking for the ideal total length, not always a shorter or longer version. Target about ${KEEP_IDEAL_AIM_WORDS} words (preferred ${KEEP_IDEAL_MIN_WORDS}–${KEEP_TARGET_MAX_WORDS}), including all voices in the spoken message and allowing for the film opening and ending. If too long, remove filler, repetition and tangents, preserving the most meaningful personal details and the heartfelt ending. If too short, develop only genuine existing ideas or unused supported details from their words; never pad, repeat, or invent to reach a word count. If insufficient material, keep it shorter and say why. Make the result emotionally complete and easy to speak aloud.
+- "Make it sound more like me": use the creator's actual spoken or written vocabulary and cadence. For multiple voices, make each voice sound like that person, not the same writer.
 - "Make this longer": make an unmistakable, substantial expansion, ideally 25–45% longer where the provided evidence permits. Add supported emotional connections, meaningful explanations, specific memories, and conversational texture; do not pad, repeat, or invent.
 - "Make it more personal": make the whole message feel unmistakably specific to this creator and recipient by using real details, phrases, memories, and relational context from the interview.
 - "Make it more emotional": rewrite multiple sentences in multiple paragraphs to express more emotional clarity and vulnerability, connecting specific memories to why they matter. The change should feel immediately noticeable when compared side by side, yet grounded and believable. Never invent feelings or become melodramatic.
-- "Make it flow better": improve the structure, transitions, progression, and paragraph order so the message feels like one coherent spoken story. Preserve the strongest specific lines.
+- "Make it flow better": improve transitions and progression in the existing speaking order so the message feels like one coherent spoken story. Preserve the strongest specific lines.
 - "Strengthen the ending": rewrite the final one or two paragraphs so the ending resolves the central emotional thread and echoes specific material from the creator's story. Avoid a generic declaration pasted onto the end.
 - For a custom request, follow it across the requested scope as long as it does not require inventing facts.
 
-The ideal reaction is: "That sounds more like what I was trying to say—but better."`,
+The ideal reaction is: "That sounds more like what I was trying to say—but better." ${retry}`,
         input: JSON.stringify({
           ...context,
           messageParagraphs: paragraphs,
@@ -493,22 +530,47 @@ The ideal reaction is: "That sounds more like what I was trying to say—but bet
           selectedParagraph: paragraphs[paragraphIndex] || "",
           instruction,
           revisionScope: scope,
+          ...(voiceContext ? { revisionVoices: voiceContext } : {}),
+          ...(idealLength ? { currentWordCount: currentWords, preferredWordCount: KEEP_IDEAL_AIM_WORDS, validWordRange: [KEEP_IDEAL_MIN_WORDS, KEEP_TARGET_MAX_WORDS] } : {}),
         }),
       });
 
-      const revised = Array.isArray(result.paragraphs)
-        ? result.paragraphs.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 12)
-        : [];
-      if (!revised.length) throw new Error("Revision contained no paragraphs");
+      const validate = (result: any): string[] | null => {
+        if (!Array.isArray(result?.paragraphs) || result.paragraphs.length !== paragraphs.length ||
+            result.paragraphs.some((p: unknown) => typeof p !== "string")) return null;
+        const next = (result.paragraphs as string[]).map((p, i) =>
+          (scope === "section" && i !== paragraphIndex) || !paragraphs[i]!.trim() || p.trim() === paragraphs[i]!.trim()
+            ? paragraphs[i]! : p.trim());
+        return next.some((p, i) => paragraphs[i]!.trim() && !p.trim()) ? null : next;
+      };
 
-      // Derive changed paragraphs from actual wording rather than trusting model-reported indexes.
-      const changedIndexes = revised.map((p: string, i: number) => p !== paragraphs[i] ? i : -1).filter((i: number) => i >= 0);
-
-      return json({
-        paragraphs: revised,
-        changedIndexes,
-        note: String(result.note || "").trim(),
-      });
+      let result = await runRevision();
+      let revised = validate(result);
+      // Retry once to improve length or restore structure, without truncating
+      // a message or forcing expansion when the evidence is thin.
+      if (!revised || (idealLength && !inIdealRange(countWords(revised)))) {
+        try {
+          const retry = await runRevision(!revised
+            ? "Your previous response did not preserve the exact paragraph slots. Return every original slot in the same order with non-empty turns intact."
+            : `Your previous version was ${countWords(revised)} words. Try again toward ${KEEP_IDEAL_AIM_WORDS} words, while keeping all the important facts and voices true. If there is insufficient source material, a short complete version is better than filler.`);
+          const candidate = validate(retry);
+          if (candidate && (!revised || (idealLength && distance(countWords(candidate)) < distance(countWords(revised))))) {
+            result = retry; revised = candidate;
+          }
+        } catch { /* Keep the valid first candidate if refinement fails. */ }
+      }
+      if (!revised) return json({ error: "Could not safely preserve the original message" }, 502);
+      let note = String(result.note || "").trim();
+      if (idealLength) {
+        if (distance(countWords(revised)) >= distance(currentWords)) {
+          revised = paragraphs;
+          note = "Your original words are safe. Keep couldn't bring the length closer without risking the meaning.";
+        } else if (!inIdealRange(countWords(revised))) {
+          note = "This brings your message closer to the ideal length without forcing it. Your words matter more than the timing.";
+        }
+      }
+      const changedIndexes = revised.flatMap((p, i) => p !== paragraphs[i] ? [i] : []);
+      return json({ paragraphs: revised, changedIndexes, note });
     }
 
     return json({ error: "Unknown action" }, 400);
