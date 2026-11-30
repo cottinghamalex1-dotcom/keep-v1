@@ -449,8 +449,9 @@ export function KeepRecipientExperience({
     const cinematicState = cinematicActive || retainedOpening ? { seconds: openingSeconds, lead: openingLead, message: openingMessage, replay: openingReplayed } : undefined;
     const selectedIndex = coverPhotoIndex ?? media?.findIndex(item => item.kind === "image" && item.url === coverPhotoUrl) ?? -1;
     const coverCamera = openingCoverCamera(media ?? [], selectedIndex, cinematicState ? openingSeconds : 0, openingLead, audioDuration);
-    // Match the same portrait rectangle as the full-viewport rendered video,
-    // including on wide screens, without changing the film or its captions.
+    // Cover and rendered film share the same responsive portrait rectangle.
+    // Phones crop the outer viewport edges consistently throughout playback;
+    // wider screens preserve the full authored portrait.
     const matchRenderedFrame = renderedCinematic;
     return <main className="app-shell relative" style={matchRenderedFrame ? { maxWidth: "max(540px, 56.25dvh)" } : undefined}>
       {renderedVideoUrl && <div key="rendered-film"
@@ -466,7 +467,7 @@ export function KeepRecipientExperience({
           onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
           onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
           onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage("reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
-          className="h-full w-full bg-black object-contain" aria-label="Finished Keep film with seeking controls" />
+          className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
           <ArrowLeft className="size-5" />

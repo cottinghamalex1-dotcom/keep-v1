@@ -137,20 +137,34 @@
   pointer-events: none;
   background: #000;
 }
-/* Both the movie and cover use the same 9:16 contain rectangle. This avoids
-   re-cropping the authored image when the browser is taller than the film.
-   A soft peripheral extension fills the extra screen space during invitation. */
+/* Put the cover and the baked film on exactly the same 9:16 surface.
+   The shared class is also applied to the video itself, so a responsive
+   crop never shifts the photo when the cover dissolves into the film. */
 .keep-first-play__photo-plane {
   position: absolute;
   inset: 0;
   overflow: hidden;
 }
-.keep-first-play__photo-plane--rendered {
+.keep-rendered-portrait-frame {
+  position: absolute;
   inset: 50% auto auto 50%;
   width: min(100%, 56.25dvh);
+  max-width: none;
   height: auto;
   aspect-ratio: 9 / 16;
   transform: translate(-50%, -50%);
+}
+/* A phone's available browser viewport often differs slightly from 9:16.
+   Fill it with a single uninterrupted photograph, not a contained photo
+   surrounded by an obviously darker duplicate. Scale the film identically.
+   On wide/desktop screens, retain the intentional portrait composition. */
+@media (max-width: 540px) and (orientation: portrait) {
+  .keep-rendered-portrait-frame {
+    width: max(100%, 56.25dvh);
+  }
+  .keep-first-play__ambient {
+    display: none;
+  }
 }
 .keep-first-play__ambient {
   position: absolute;

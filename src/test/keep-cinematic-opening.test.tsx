@@ -82,7 +82,8 @@ describe("cinematic photo opening", () => {
     expect(photo).toHaveAttribute("src", props.coverPhotoUrl);
     expect(photo).toHaveClass("editor-image-warm");
     expect(photo).toHaveStyle(openingCoverCamera(props.media, 0, 0, lead, 150)!);
-    expect(container.querySelector(".keep-first-play__photo-plane")).toHaveClass("keep-first-play__photo-plane--rendered");
+    expect(container.querySelector(".keep-first-play__photo-plane")).toHaveClass("keep-first-play__photo-plane--rendered", "keep-rendered-portrait-frame");
+    expect(video).toHaveClass("keep-rendered-portrait-frame");
     fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
     expect(play).toHaveBeenCalledOnce();
     expect(native).not.toHaveBeenCalled();

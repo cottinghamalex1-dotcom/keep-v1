@@ -48,7 +48,7 @@ export function KeepFirstPlayReveal({
               <img className={`keep-first-play__ambient-photo editor-image-${gradeClass}`} src={coverPhotoUrl} alt="" />
             </div>
           )}
-          <div className={`keep-first-play__photo-plane${matchRenderedFrame ? " keep-first-play__photo-plane--rendered" : ""}`}>
+          <div className={`keep-first-play__photo-plane${matchRenderedFrame ? " keep-first-play__photo-plane--rendered keep-rendered-portrait-frame" : ""}`}>
             <img
               className={`keep-first-play__cover editor-image-${gradeClass}`}
               src={coverPhotoUrl}
