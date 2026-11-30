@@ -122,9 +122,10 @@ export function KeepLibraryActions({
   const moreId = useId();
   const editHref = `/?edit=${encodeURIComponent(keep.id)}`;
 
+  const allowReadyNotifications=(keep.voice_mode ?? keep.published_project?.voiceMode)==="together";
   const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
   if (!published)
-    return <div className="space-y-2.5">{collaboration}<KeepNotificationSettingsPanel key={keep.id} keepId={keep.id}/><KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} /></div>;
+    return <div className="space-y-2.5">{collaboration}<KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/><KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} /></div>;
 
   return (
     <div className="space-y-2.5">
@@ -170,7 +171,7 @@ export function KeepLibraryActions({
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
           {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
-          <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id}/>
+          <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/>
           {(activity || activityFailed) && (
             <details className="keep-library-more-details">
               <summary className="keep-library-more-option">

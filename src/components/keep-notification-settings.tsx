@@ -4,7 +4,7 @@ import { loadKeepNotificationSettings, saveKeepNotificationSettings, type KeepNo
 import { readKeepSession } from "@/lib/keep-cloud";
 import { parseReadyEmails } from "../../supabase/functions/keep-gift-events/notifications";
 
-export function KeepNotificationSettingsPanel({ keepId }: { keepId: string }) {
+export function KeepNotificationSettingsPanel({ keepId, allowReadyNotifications }: { keepId: string; allowReadyNotifications: boolean }) {
   const [settings, setSettings] = useState<KeepNotificationSettings|null>(null);
   const [open, setOpen] = useState(false);
   const [emails, setEmails] = useState("");
@@ -29,7 +29,7 @@ export function KeepNotificationSettingsPanel({ keepId }: { keepId: string }) {
   const firstLocked = !!settings && (!!settings.firstExperiencedAt || ["sent","sending","unknown"].includes(settings.firstOpenState));
   const save = async () => {
     if(!settings||busy)return;
-    const list=parseReadyEmails(emails.split(/[,;\n]+/).map(e=>e.trim()).filter(Boolean));
+    const list=allowReadyNotifications ? parseReadyEmails(emails.split(/[,;\n]+/).map(e=>e.trim()).filter(Boolean)) : [];
     if(!list){setError("Enter up to 10 valid email addresses, separated by commas.");return;}
     setBusy(true);setSaved(false);setError("");
     try{apply(await saveKeepNotificationSettings(keepId,list,firstOpen));setSaved(true);}
@@ -47,15 +47,15 @@ export function KeepNotificationSettingsPanel({ keepId }: { keepId: string }) {
       {!settings&&!error&&<p role="status" className="flex items-center gap-2 text-xs text-[#766451]"><Loader2 className="size-4 animate-spin"/> Loading preferences…</p>}
       {settings&&<>
         {!settings.emailConfigured&&<p role="status" className="rounded-lg bg-[#F3EADF] p-3 text-xs leading-5 text-[#796957]">Email delivery is not configured yet. Your preferences can still be saved.</p>}
-        <div className="space-y-2">
+        {allowReadyNotifications&&<div className="space-y-2">
           <label className="block text-sm font-medium" htmlFor={`ready-emails-${keepId}`}>Let everyone know when it’s ready</label>
           <p className="text-xs leading-5 text-[#796957]">Add the email addresses of the people who helped create this Keep. They’ll receive one note when the finished film is saved. The viewing link isn’t included, so the gift can remain a surprise.</p>
           <textarea id={`ready-emails-${keepId}`} rows={2} value={emails} onChange={e=>{setEmails(e.target.value);setSaved(false);}} disabled={locked||busy} placeholder="Email addresses, separated by commas" autoComplete="off" className="w-full resize-y rounded-lg border border-[#DCD2C6] bg-white p-3 text-[16px] leading-6 disabled:bg-[#F3EDE5]"/>
           {myEmail&&!locked&&!emails.split(/[,;\n]+/).some(e=>e.trim().toLowerCase()===myEmail.toLowerCase())&&<button type="button" disabled={busy} className="text-xs underline underline-offset-4 text-[#755A43]" onClick={()=>{setEmails(v=>[v.trim(),myEmail].filter(Boolean).join(", "));setSaved(false);}}>Include me</button>}
           {locked&&<p className="text-xs text-[#796957]">{settings.readyState==="sent"?"Ready notifications sent.":settings.readyState==="sending"?"Sending ready notifications…":"Delivery could not be confirmed. No duplicate emails will be sent."}</p>}
           {!locked&&<p className="text-[11px] leading-5 text-[#796957]">Leave blank to send no ready notifications. Only add people you have permission to email.</p>}
-        </div>
-        <label className="flex items-start gap-3 border-t border-[#EAE1D7] pt-4">
+        </div>}
+        <label className={`flex items-start gap-3 ${allowReadyNotifications?"border-t border-[#EAE1D7] pt-4":""}`}>
           <input type="checkbox" checked={firstOpen} disabled={firstLocked||busy} onChange={e=>{setFirstOpen(e.target.checked);setSaved(false);}} className="mt-1 size-5 shrink-0 accent-[#403328]"/>
           <span><span className="block text-sm font-medium">Tell me when my Keep is first experienced</span><span className="mt-1 block text-xs leading-5 text-[#796957]">A single email to your account when someone first begins the gift experience. Your signed-in previews don’t count.</span>
           {settings.firstExperiencedAt&&<span className="mt-1 block text-xs text-[#796957]">{settings.firstOpenState==="sent"?"First-open notification sent.":"This Keep has already been experienced."}</span>}</span>
