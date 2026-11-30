@@ -42,7 +42,7 @@ it("offers Listen & Read with a simple play button before the immersive letter s
   expect(screen.queryByAltText(/Memory/)).toBeNull();
 });
 
-it("Read shows only the message, and the viewer can return to all three new choices", () => {
+it("Read shows only the message, and finishing returns to all three choices", () => {
   const props = {
     name: "Andi", from: "Dad & Mom", year: "2026",
     creatorPreview: true, persistVisit: false,
@@ -52,7 +52,8 @@ it("Read shows only the message, and the viewer can return to all three new choi
   const { container } = render(<KeepRecipientExperience {...props} initialExperience="read" />);
   expect(screen.getByText("We remember that day.")).toBeTruthy();
   expect(container.querySelector("video, .keep-read__photo")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+  fireEvent.click(screen.getByRole("button", { name: "Finish reading" }));
+  expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
   expect(screen.getByText("Watch, Listen & Read")).toBeTruthy();
   expect(screen.getByText("Listen & Read")).toBeTruthy();
   expect(screen.getByText("Read")).toBeTruthy();
@@ -84,12 +85,13 @@ it("opens a private, manually navigated photo gallery without creating a fourth 
 });
 
 it("keeps the closing replay invitation accessible and returns to all three experiences", () => {
-  render(<KeepRecipientExperience
+  const { container } = render(<KeepRecipientExperience
     name="Mom" from="Alex" year="2026"
-    creatorPreview persistVisit={false} initialExperience="read"
+    creatorPreview persistVisit={false} initialExperience="watch"
+    renderedVideoUrl="/finished.mp4"
     messageParagraphs={["Thank you for everything."]}
   />);
-  fireEvent.click(screen.getByRole("button", { name: "Finish reading" }));
+  fireEvent.ended(container.querySelector("video")!);
   expect(screen.getByText(/Some things are/)).toBeTruthy();
   const replay = screen.getByRole("button", { name: "Experience it again" });
   expect(replay).toHaveClass("keep-completion-replay");
