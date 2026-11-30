@@ -1,4 +1,3 @@
-import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
@@ -20,7 +19,6 @@ function FinishingOverlay({ children }: { children: ReactNode }) {
             We’re securely saving your words, voice and photos, and checking that your Keep is ready to experience. Next, choose your card.
           </Dialog.Description>
           {children}
-          <div className="mt-4 flex justify-center"><KeepCreativeHelp stage="saving"/></div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

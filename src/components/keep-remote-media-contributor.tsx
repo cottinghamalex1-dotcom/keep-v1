@@ -17,8 +17,8 @@ type PendingMoment={file:File;moment:MediaItem};
 type MomentDraft={index:number;items:{moment:MediaItem;fileName:string;fileType:string}[]};
 
 type Props={token:string;mediaCount:number;onUploaded:(count:number)=>void;
-  contributorCount?:number;totalWordCount?:number;onBusyChange?:(busy:boolean)=>void};
-export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contributorCount=1,totalWordCount=0,onBusyChange}:Props) {
+  contributorCount?:number;totalWordCount?:number;onBusyChange?:(busy:boolean)=>void;helpTarget?:HTMLElement|null;helpDisabled?:boolean;onHelpRefresh?:()=>void};
+export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contributorCount=1,totalWordCount=0,onBusyChange,helpTarget,helpDisabled,onHelpRefresh}:Props) {
   const guide=remoteMomentGuide(totalWordCount,contributorCount);
   const input=useRef<HTMLInputElement>(null);
   const [busy,setBusy]=useState(false);
@@ -145,7 +145,9 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     }
   };
   const disabled=busy||review.length>0||mediaCount>=REMOTE_MEDIA_LIMIT;
+  const help=<KeepCreativeHelp stage="photos" mode="Remote contributor" menuTarget={helpTarget} disabled={helpDisabled||busy||review.length>0} issue={error?"Upload":undefined} onPhotos={!disabled?()=>input.current?.click():undefined} onRetry={onHelpRefresh}/>;
   return <section aria-label="Share photos and videos" className="rounded-[22px] border border-[#DCD0C0] bg-[#FFFCF8] p-5 shadow-[0_12px_32px_rgba(56,39,23,.05)]">
+    {helpTarget===undefined?<div className="mb-3 flex justify-end">{help}</div>:help}
     <div className="flex items-center gap-3">
       <span className="flex size-11 items-center justify-center rounded-full border border-[#DDCDBA] bg-[#F5EADC]"><Images className="size-5 text-[#80664D]"/></span>
       <div className="min-w-0">
@@ -172,7 +174,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
       <span>{busy?"Preparing your moments…":mediaCount>=REMOTE_MEDIA_LIMIT?"Maximum moments shared":"Choose photos or short videos"}</span>
     </button>
     {busy&&<p role="status" className="mt-3 text-center text-[11px] leading-5 text-[#7D6A58]">{status}</p>}
-    <div className="mt-3 flex justify-end"><KeepCreativeHelp stage="photos" mode="Remote contributor" disabled={busy||review.length>0} issue={error?"Upload":undefined} onPhotos={!disabled?()=>input.current?.click():undefined}/></div>
+
     {error&&<p role="alert" className="mt-3 rounded-lg border border-[#E4C2B8] bg-[#FFF0EB] p-3 text-[11px] leading-5 text-[#8F453B]">{error}</p>}
     <p className="mt-3 text-center text-[11px] text-[#817260]">{mediaCount} shared securely · Up to {REMOTE_MEDIA_LIMIT} per person</p>
     {!!recent.length&&<div className="mt-4 border-t border-[#E4DACD] pt-3">

@@ -19,6 +19,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+function openHelp() {
+  expect(screen.queryByRole("button", {name:"Need a hand?"})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:"Open navigation menu"}));
+  const create=screen.getByRole("link",{name:"+ Create a new Keep"});
+  const help=screen.getByRole("button",{name:"Help creating this Keep"});
+  expect(create.nextElementSibling).toBe(help);
+  fireEvent.click(help);
+}
+
 describe("contextual creative concierge", () => {
   it("shows inspiration without changing the draft and confirms real actions", () => {
     const change = vi.fn();
@@ -29,7 +38,7 @@ describe("contextual creative concierge", () => {
         onAlternate={change}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    openHelp();
     fireEvent.click(screen.getByRole("button", { name: /Show me an example/ }));
     expect(screen.getByText(/I hope you always know how proud/)).toBeInTheDocument();
     expect(change).not.toHaveBeenCalled();
@@ -41,7 +50,7 @@ describe("contextual creative concierge", () => {
   });
   it("keeps contextual help out of the header and opens it from the navigation menu", async () => {
     const onOpen = vi.fn();
-    render(<KeepCreativeHelp stage="getting-started" inMenu onOpen={onOpen} />);
+    render(<KeepCreativeHelp stage="getting-started" onOpen={onOpen} />);
     const menu = screen.getByRole("button", { name: "Open navigation menu" });
     expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     menu.focus();
@@ -58,7 +67,7 @@ describe("contextual creative concierge", () => {
     expect(document.body.style.overflow).toBe("");
   });
   it("keeps the menu available without offering help when help is locked", () => {
-    render(<KeepCreativeHelp stage="recording" inMenu disabled />);
+    render(<KeepCreativeHelp stage="recording" disabled />);
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
     expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
@@ -77,7 +86,9 @@ describe("contextual creative concierge", () => {
   it("cannot open or nudge while recording or performing work", () => {
     vi.useFakeTimers();
     render(<KeepCreativeHelp stage="recording" disabled issue="Microphone" idle />);
-    expect(screen.getByRole("button", { name: "Need a hand?" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
+    fireEvent.keyDown(document, {key:"Escape"});
     act(() => vi.advanceTimersByTime(75000));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -86,7 +97,7 @@ describe("contextual creative concierge", () => {
     mock.user.mockResolvedValue({ user: { id: "owner" } });
     mock.request.mockResolvedValue(undefined);
     render(<KeepCreativeHelp stage="photos" mode="Remote contributor" issue="Upload" />);
-    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    openHelp();
     fireEvent.click(screen.getByRole("button", { name: /Still need a hand/ }));
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "My image will not upload." },

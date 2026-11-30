@@ -17,12 +17,23 @@ describe("creative collaboration",()=>{
     const initial={...newProject(),voiceMode:"together" as const,recipientName:"Grandma",relationship:"grandson",contributors:[{id:"alex",name:"Alex",relationship:"grandson"},{id:"mom",name:"Mom",relationship:"daughter"}]};
     const finished=vi.fn();
     vi.mocked(fetchCollaborativeDraft).mockResolvedValue([{contributorId:"mom",text:"Mom, thank you."},{contributorId:"alex",text:"Grandma, I love you."}]);
-    function Harness(){const [p,update]=useState<KeepProject>(initial);return <KeepCreativeCollaboration project={p} onChange={patch=>update(old=>({...old,...patch}))} onComplete={finished} renderHeader={onBack=><button onClick={onBack}>Go back</button>}/>;}
+    function Harness(){const [p,update]=useState<KeepProject>(initial);return <KeepCreativeCollaboration project={p} onChange={patch=>update(old=>({...old,...patch}))} onComplete={finished} renderHeader={(onBack,help)=><header data-testid="creator-header"><button onClick={onBack}>Go back</button>{help}</header>}/>;}
     render(<Harness/>);
     expect(screen.getByRole("button",{name:/Bring our stories together/})).toBeDisabled();
+    expect(screen.getAllByRole("button",{name:"Open navigation menu"})).toHaveLength(1);
+    expect(screen.getByRole("button",{name:"Open navigation menu"}).closest("header")).toBe(screen.getByTestId("creator-header"));
+    fireEvent.click(screen.getByRole("button",{name:"Open navigation menu"}));
+    const help=screen.getByRole("button",{name:"Help creating this Keep"});
+    expect(screen.getByRole("link",{name:"+ Create a new Keep"}).nextElementSibling).toBe(help);
+    fireEvent.click(help);
+    expect(screen.getByRole("dialog",{name:"Need a hand?"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Close help"}));
     fireEvent.click(screen.getAllByRole("button",{name:"Start"})[0]!);
     expect(screen.queryByText(/Back to everyone|Your own perspective/i)).not.toBeInTheDocument();
     expect(screen.getByText("Alex, let’s find your words.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button",{name:"Open navigation menu"})).toHaveLength(1);
+    expect(screen.getByRole("button",{name:"Open navigation menu"}).closest("header")).toBe(screen.getByTestId("creator-header"));
+    expect(screen.queryByRole("button",{name:"Need a hand?"})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Go back"}));
     expect(screen.getByText("Every story matters.")).toBeInTheDocument();
     fireEvent.click(screen.getAllByRole("button",{name:"Start"})[0]!);

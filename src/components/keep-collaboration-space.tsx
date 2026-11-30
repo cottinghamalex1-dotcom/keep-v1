@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ArrowRight, Check, CircleCheck, Heart, LockKeyhole, Play, RefreshCw, Users } from "lucide-react";
 import type { CollaborationProgress, RemoteInviteDetails } from "@/lib/keep-remote";
 import { KeepSharedIntention } from "./keep-shared-intention";
@@ -85,11 +86,11 @@ export function nextContribution(invite:RemoteInviteDetails) {
   if(collaborationReady(invite.collaboration))return {label:"Check for finished Keep",description:`Everyone’s contribution is complete! ${invite.creatorName} can now bring the film together. No more steps are required from you. Return to this same link to watch your finished Keep.`,action:"refresh" as const};
   return {label:"Add more photos or videos",description:"Your contribution is complete. You can return here to watch the finished Keep when it is ready.",action:"media" as const};
 }
-export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onFinish,onRefresh,refreshing,error,finishing=false,finishError=""}:{invite:RemoteInviteDetails;onContinue:()=>void;onMedia:()=>void;onWatch:()=>void;onFinish:()=>void;onRefresh:()=>void;refreshing:boolean;error:string;finishing?:boolean;finishError?:string}) {
+export function KeepCollaborationSpace({invite,onContinue,onMedia,onWatch,onFinish,onRefresh,refreshing,error,finishing=false,finishError="",helpMenu}:{invite:RemoteInviteDetails;onContinue:()=>void;onMedia:()=>void;onWatch:()=>void;onFinish:()=>void;onRefresh:()=>void;refreshing:boolean;error:string;finishing?:boolean;finishError?:string;helpMenu?:ReactNode}) {
   const progress=invite.collaboration!;
   const next=nextContribution(invite);
   return <main className="mx-auto min-h-dvh max-w-xl space-y-5 bg-[#F7F5F2] px-5 pb-12 pt-[max(24px,env(safe-area-inset-top))] text-[#30271F] sm:px-6">
-    <header className="flex items-center justify-between border-b border-[#D8D0C7] pb-4"><span className="font-display text-4xl">Keep</span><span className="flex items-center gap-1.5 text-xs text-[#786553]"><LockKeyhole size={14}/> Private collaboration</span></header>
+    <header className="flex items-center justify-between border-b border-[#D8D0C7] pb-4"><span className="font-display text-4xl">Keep</span><div className="flex items-center gap-3"><span className="flex items-center gap-1.5 text-xs text-[#786553]"><LockKeyhole size={14}/> Private collaboration</span>{helpMenu}</div></header>
     <section className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#F9F2E8] sm:p-8">
       <div className="flex items-center justify-between gap-3"><p className="text-[10px] font-medium uppercase tracking-[.2em] text-[#D3BEA4]">Creating together</p><Heart size={23} strokeWidth={1.4} className="text-[#D3BEA4]"/></div>
       <h1 className="mt-6 break-words font-display text-[clamp(36px,9vw,50px)] leading-[1.05] tracking-[-.035em]">A Keep for {invite.recipientName}.</h1>

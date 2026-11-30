@@ -98,7 +98,7 @@ export function KeepVoiceTransition({
       className="keep-voice-transition-card relative my-auto w-full max-w-[460px] overflow-hidden rounded-[28px] border border-[#E6D9C9] bg-[#FBF8F3] px-6 pb-7 pt-7 text-center text-[#211A16] shadow-[0_30px_100px_rgba(24,17,10,.34)] sm:px-10 sm:pb-9 sm:pt-9">
       <div className="keep-voice-transition-glow pointer-events-none absolute left-1/2 top-16 size-64 -translate-x-1/2 rounded-full" aria-hidden="true"/>
       <div className="relative">
-        <p className="font-['Cormorant_Garamond',Georgia,serif] text-[40px] font-medium leading-none tracking-[-.065em]">Keep</p>
+        <div className="flex items-center justify-between"><span className="w-11"/><p className="font-['Cormorant_Garamond',Georgia,serif] text-[40px] font-medium leading-none tracking-[-.065em]">Keep</p>{!processing?<KeepCreativeHelp stage="recording" issue={missingRecording?"Recording":needsCaptionReview?"Rendering":undefined} onRetry={needsCaptionReview?onRetry:undefined}/>:<span className="w-11"/>}</div>
         <div className="mx-auto mt-4 h-px w-14 bg-gradient-to-r from-transparent via-[#B5966F] to-transparent"/>
         <p className="mt-4 text-[9px] font-semibold uppercase tracking-[.24em] text-[#91765B]">Some things are worth keeping.</p>
 
@@ -153,7 +153,6 @@ export function KeepVoiceTransition({
           </p>}
         </>}
       </div>
-      {!processing && <div className="mt-3 flex justify-center"><KeepCreativeHelp stage="recording" issue={missingRecording?"Recording":needsCaptionReview?"Rendering":undefined} onRetry={needsCaptionReview?onRetry:undefined}/></div>}
     </section>
   </div>, document.body);
 }

@@ -2125,7 +2125,7 @@ function KeepApp() {
   };
 
   const title = (eyebrow: string, heading: string, sub?: ReactNode) => <div className="mb-10 keep-page-heading"><h1 className="keep-editorial-title">{heading}</h1>{sub && <p className="keep-page-description mt-5">{sub}</p>}</div>;
-  const top = (_label?: string, onBack = back) => <header className="sticky top-0 z-30 flex h-[calc(4.25rem+env(safe-area-inset-top))] w-full min-w-0 items-center justify-between border-b border-border/50 bg-background/95 px-6 pt-[env(safe-area-inset-top)] backdrop-blur-sm"><Button variant="bare" size="icon" aria-label="Go back" onClick={onBack}><ArrowLeft /></Button><span className="keep-wordmark !text-[26px]">Keep</span><div className="flex items-center gap-2">{accountLink}</div></header>;
+  const top = (_label?: string, onBack = back, helpMenu?: ReactNode) => <header className="sticky top-0 z-30 flex h-[calc(4.25rem+env(safe-area-inset-top))] w-full min-w-0 items-center justify-between border-b border-border/50 bg-background/95 px-6 pt-[env(safe-area-inset-top)] backdrop-blur-sm"><Button variant="bare" size="icon" aria-label="Go back" onClick={onBack}><ArrowLeft /></Button><span className="keep-wordmark !text-[26px]">Keep</span><div className="flex items-center gap-2">{helpMenu ?? accountLink}</div></header>;
   const nextButton = (label: string, action: () => void, disabled = false) => <Button variant="keep" size="touch" className="keep-premium-action w-full justify-between" onClick={action} disabled={disabled}>{label}<ArrowRight /></Button>;
   const wave = (count = 27, active = true) => <div className="flex h-12 items-center justify-center gap-[3px]" aria-hidden="true">{Array.from({ length: count }, (_, i) => <span key={i} className={`${active ? "wave-bar" : "opacity-40"} w-[2px] rounded-full bg-accent`} style={{ height: `${10 + ((i * 17) % 34)}px`, animationDelay: `${-(i % 7) * 0.13}s` }} />)}</div>;
   const note = (children: ReactNode) => <p className="text-center text-[11px] leading-5 text-muted-foreground">{children}</p>;
@@ -2150,9 +2150,9 @@ function KeepApp() {
     patch(change);
     toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
   };
-  const creativeHelp = (compact = false, inMenu = false) => <KeepCreativeHelp
+  const creativeHelp = () => <KeepCreativeHelp
     key={screen} stage={creativeHelpStage(screen)} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
-    compact={compact} inMenu={inMenu} disabled={helpLocked || viewingDemo}
+    disabled={helpLocked || viewingDemo}
     stepKey={screen === "interview" ? q : screen}
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
     question={project.interviewQuestion} occasion={project.occasion}
@@ -2167,19 +2167,19 @@ function KeepApp() {
     onPhotos={screen === "memories" ? () => addInput.current?.click() : undefined}
     onOpen={screen === "editor" || screen === "storyStyle" ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); stopVoiceSample(); setMusicSampling(""); } : undefined}
   />;
-  const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{creationScreens.includes(screen) && screen !== "recordPrep" && screen !== "collaboration" ? creativeHelp(false, true) : <KeepAppMenu />}</div>;
+  const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{creationScreens.includes(screen) ? creativeHelp() : <KeepAppMenu />}</div>;
   const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => void addFiles(e)} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
 
-  if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></div></div></main>;
+  if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></header><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div></div></main>;
   if (!hydrated) return restoringPersonalKeep
     ? <KeepOpeningScreen phase={openingPhase} progress={openingProgress} onBack={() => window.location.assign("/app")} />
     : <KeepLoadingScreen />;
   if (project.restoreIncomplete) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10">
-    <a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a>
+    <header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" disabled={restoreRetrying} onRetry={()=>void retryMissingRestore()}/></header>
     <div className="my-auto max-w-sm">
       <h1 className="font-display text-[38px] leading-tight">Let's restore your Keep.</h1>
       <p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{project.restoreMissingCount ?? "Some"} saved files could not be opened yet. Your existing draft has not been overwritten. Editing and saving are paused until these files are restored.</p>
-      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></div>
+      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
     </div>
   </main>;
   const onCaptionRecovery = (troubleshoot = false) => {
@@ -2327,7 +2327,7 @@ function KeepApp() {
         onIntentChange={(intent) => patch({ intent })} onToggleDictation={() => toggleDictation("intent")}
         onFeelingsChange={(recipientFeelings) => patch({ recipientFeelings })} onContinue={() => go(project.voiceMode==="together"?"collaboration":"path")} />
     </>}
-    {screen === "collaboration" && <KeepCreativeCollaboration project={project} renderHeader={onBack=>top(undefined,onBack)} onChange={patch} onComplete={change=>{patch(change);setActiveParagraph(0);go("message");}}/>}
+    {screen === "collaboration" && <KeepCreativeCollaboration project={project} renderHeader={(onBack,helpMenu)=>top(undefined,onBack,<>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{helpMenu}</>)} onChange={patch} onComplete={change=>{patch(change);setActiveParagraph(0);go("message");}}/>}
     {screen === "path" && <>{top("05 / 05")}<div className="px-7 pt-11">
       {title("The heart of it", "What do you want to say?")}
       <div className="keep-creator-path-options grid grid-cols-1 gap-3">
@@ -2789,7 +2789,7 @@ function KeepApp() {
         </Button>
       </div>}
       <div className="keep-studio-header flex items-center justify-between px-5 pt-[max(14px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{creativeHelp(true)}{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
+        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{creativeHelp()}{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>

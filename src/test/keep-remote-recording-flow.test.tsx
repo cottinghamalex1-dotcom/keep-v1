@@ -29,12 +29,26 @@ beforeEach(()=>{
 });
 afterEach(cleanup);
 
+function expectContextualMenu() {
+  expect(screen.queryByRole("button",{name:"Need a hand?"})).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button",{name:"Open navigation menu"})).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button",{name:"Open navigation menu"}));
+  const help=screen.getByRole("button",{name:"Help creating this Keep"});
+  expect(screen.getByRole("link",{name:"+ Create a new Keep"}).nextElementSibling).toBe(help);
+  fireEvent.click(help);
+  expect(screen.getByRole("dialog",{name:"Need a hand?"})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Close help"}));
+}
+
 async function openMedia(count:number,completed=0){
   vi.mocked(resolveRemoteInvitation).mockResolvedValue(invite(count,completed));
   const view=render(<KeepRemoteContributor/>);
   fireEvent.click(await screen.findByRole("button",{name:"I'm ready"}));
+  expectContextualMenu();
   fireEvent.click(screen.getByRole("button",{name:"Continue to photos & videos"}));
   expect(screen.getByRole("region",{name:"Share photos and videos"})).toBeInTheDocument();
+  expect(screen.getByRole("region",{name:"Share photos and videos"})).not.toContainElement(screen.getByRole("button",{name:"Open navigation menu"}));
+  expectContextualMenu();
   expect(screen.queryByRole("button",{name:"Record my message on camera"})).not.toBeInTheDocument();
   return view;
 }
@@ -50,6 +64,7 @@ describe("remote media-first recording",()=>{
     await openMedia(1);
     fireEvent.click(screen.getByRole("button",{name:"Continue to recording"}));
     expectCleanRecorder();
+    expectContextualMenu();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Start recording"}));
     expect(start).toHaveBeenCalledWith({selfie:false,countdown:true});
@@ -105,7 +120,10 @@ describe("remote creative journey",()=>{
     vi.mocked(resolveRemoteInvitation).mockResolvedValue(before);
     vi.mocked(saveRemoteStory).mockImplementation(async(_token,story)=>({story}));
     render(<KeepRemoteContributor/>);
-    fireEvent.click(await screen.findByRole("button",{name:"I know what I want to say"}));
+    await screen.findByRole("button",{name:"I know what I want to say"});
+    expectContextualMenu();
+    fireEvent.click(screen.getByRole("button",{name:"I know what I want to say"}));
+    expectContextualMenu();
     expect(screen.queryByRole("region",{name:"Recording teleprompter"})).not.toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox",{name:"Your own words"}),{target:{value:"My mom taught me to bake."}});
     fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));
@@ -115,10 +133,12 @@ describe("remote creative journey",()=>{
     expect(confirmation).toHaveTextContent("Alex");
     fireEvent.click(screen.getByRole("button",{name:"Done for now"}));
     await screen.findByText("Your memories are shared.");
+    expectContextualMenu();
     expect(saveRemoteStory).toHaveBeenCalledWith("",expect.objectContaining({relationship:"daughter",written:"My mom taught me to bake.",completed:true}));
     vi.mocked(resolveRemoteInvitation).mockResolvedValue({...before,creativeStory:{relationship:"daughter",answers:[],written:"My mom taught me to bake.",completed:true},parts:[{index:1,text:"Mom taught me to bake.",completed:false}]});
     fireEvent.click(screen.getByRole("button",{name:/Check if my words are ready/}));
     await screen.findByText("Make these words yours.");
+    expectContextualMenu();
     vi.mocked(reviewRemoteParts).mockResolvedValue({saved:true});
     fireEvent.change(screen.getByRole("textbox",{name:"Your part 1"}),{target:{value:"Mom, you taught me to bake."}});
     fireEvent.click(screen.getByRole("button",{name:"Ready to record my words"}));
@@ -154,6 +174,7 @@ describe("contributor handoff confirmations",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Done",exact:true}));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText("You’re all done.")).toBeInTheDocument();
+    expectContextualMenu();
   });
   it("does not claim completion if the final recording upload fails",async()=>{
     const view=await openMedia(1,1);

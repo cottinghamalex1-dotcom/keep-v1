@@ -29,6 +29,7 @@ export const Route=createFileRoute("/contribute")({
 });
 export function KeepRemoteContributor() {
   const token=useMemo(()=>typeof window==="undefined"?"":new URLSearchParams(window.location.search).get("invite")||"",[]);
+  const [helpTarget,setHelpTarget]=useState<HTMLDivElement|null>(null);
   const [invite,setInvite]=useState<RemoteInviteDetails|null>(null);
   const [loading,setLoading]=useState(true);
   const [spaceOpen,setSpaceOpen]=useState(true);
@@ -214,26 +215,26 @@ export function KeepRemoteContributor() {
   if(loading)return <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F7F5F2] px-7 text-[#30271F]">
     <span className="font-display text-[58px]">Keep</span><p className="mt-5 text-xs text-[#7B6A57]">Opening your private invitation…</p></main>;
   if(!invite)return <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F7F5F2] px-7 text-center text-[#30271F]">
-    <span className="font-display text-[58px]">Keep</span><h1 className="mt-8 font-display text-3xl">This invitation isn't available.</h1>
-    <KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue="Collaboration" onRetry={()=>void load()}/><p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
+    <header className="flex w-full max-w-xl items-center justify-between"><span className="font-display text-[38px]">Keep</span><KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue="Collaboration" onRetry={()=>void load()}/></header><h1 className="mt-8 font-display text-3xl">This invitation isn't available.</h1>
+    <p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
     <button type="button" onClick={()=>void load()} className="mt-6 flex min-h-12 items-center gap-2 rounded-xl border border-[#BEAD9C] px-5 text-xs"><RefreshCw className="size-4"/>Try again</button>
   </main>;
   if(finishedProject)return <>
     <div className="sticky top-0 z-[70] flex items-center justify-center border-b border-[#D8D0C7] bg-[#F7F5F2] px-4 py-2"><button type="button" onClick={returnToSpace} className="flex min-h-10 items-center gap-2 text-xs font-medium text-[#6E5946]"><ArrowLeft size={16}/> Back to collaboration</button></div>
     <KeepPublishedExperience project={finishedProject} experienceKey="collaboration"/>
   </>;
-  if(invite.collaboration&&spaceOpen)return <><div className="mx-auto flex max-w-xl justify-end px-6 pt-4"><KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue={spaceError?"Collaboration":undefined} onRetry={spaceError?()=>void refreshSpace():undefined}/></div><KeepCollaborationSpace invite={invite}
+  if(invite.collaboration&&spaceOpen)return <KeepCollaborationSpace invite={invite} helpMenu={<KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue={spaceError?"Collaboration":undefined} onRetry={()=>void refreshSpace()} disabled={ownerOpening}/>}
     onRefresh={()=>void refreshSpace()} refreshing={spaceRefreshing} error={spaceError}
     onWatch={()=>void openFinished()} onFinish={()=>void openOwnerKeep()} finishing={ownerOpening} finishError={ownerError}
     onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
-    onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/></>;
+    onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
   if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;
   if(!spaceMediaOnly&&invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);if(hasSpace)returnToSpace();else refreshCreative();}}/>;
   if(!spaceMediaOnly&&waitingForApprovals)return <KeepRemoteApprovalWaiting invite={invite} onRefresh={refreshCreative}/>;
   if(!spaceMediaOnly&&!invite.reviewRequired&&invite.creativeStory&&invite.parts.length&&!reviewed&&!invite.parts.some(p=>p.completed))return <KeepRemoteScriptReview token={token} invite={invite} onContinue={details=>{setInvite(details);setReviewed(true);}}/>;
   if(mediaMode)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">
     <div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span>
-      <span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">Private invitation</span></div>
+      <div className="flex items-center gap-3"><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">Private invitation</span><div ref={setHelpTarget}/></div></div>
     {spaceMediaOnly&&<button type="button" disabled={mediaBusy||sending} className="flex min-h-10 items-center gap-2 text-xs text-[#7D6A57]" onClick={returnToSpace}><ArrowLeft size={15}/> Back to collaboration</button>}
     <p className="mt-9 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">A KEEP FOR {invite.recipientName.toUpperCase()}</p>
     <h1 className="mt-3 font-display text-[clamp(36px,9vw,49px)] leading-[1.1] tracking-[-.03em]">The moments that matter.</h1>
@@ -252,7 +253,7 @@ export function KeepRemoteContributor() {
       <button type="button" className="mt-2 min-h-9 w-full text-xs text-[#7D6550]" onClick={()=>{setSelfieRetry(null);setError("");void clearRemoteTakeDraft(token,"selfie");}}>Skip selfie video</button>
       {error&&<p role="alert" className="mt-2 text-[11px] text-[#9D4C3B]">{error}</p>}
     </section>}
-    <KeepRemoteMediaContributor token={token} mediaCount={invite.mediaCount??0}
+    <KeepRemoteMediaContributor helpTarget={helpTarget} helpDisabled={sending||selfieBackupOpen} token={token} mediaCount={invite.mediaCount??0}
       contributorCount={remoteContributionCount(invite)} totalWordCount={invite.totalWordCount??0}
       onBusyChange={setMediaBusy} onUploaded={count=>setInvite(old=>old?{...old,mediaCount:count}:old)}/>
     <button type="button" disabled={mediaBusy||sending||!!selfieRetry} onClick={continueFromMedia} className="mt-4 keep-contribution-action keep-contribution-action--finish">
@@ -265,6 +266,7 @@ export function KeepRemoteContributor() {
       onClose={()=>setSelfieBackupOpen(false)} onVoice={()=>beginRecording(false)} onSelfie={()=>beginRecording(true)}/>
   </main>;
   if(!pending.length)return <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F7F5F2] px-7 text-center text-[#30271F]">
+    <header className="mb-8 flex w-full max-w-xl items-center justify-between"><span className="font-display text-[38px]">Keep</span><KeepCreativeHelp stage="collaboration" mode="Remote contributor" disabled={completionOpen||sending} onRetry={hasSpace?()=>void refreshSpace():undefined}/></header>
     <div className="flex size-16 items-center justify-center rounded-full border border-[#D7C9BA] bg-[#F1E5D6]"><CircleCheck className="size-8 text-[#648364]"/></div>
     <p className="mt-7 text-[10px] font-semibold uppercase tracking-[.2em] text-[#8F775E]">CONTRIBUTION COMPLETE</p>
     <h1 className="mt-4 font-display text-[clamp(40px,11vw,58px)] leading-[1.05]">Your part is kept.</h1>
@@ -278,8 +280,7 @@ export function KeepRemoteContributor() {
     <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" isCreator={isCollaborationCreator(invite)} contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
   </main>;
 
-  if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]"><div className="flex justify-end"><KeepCreativeHelp stage="recording" mode="Remote contributor" disabled={welcomeOpen}/></div>
-    <div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">PRIVATE RECORDING</span></div>
+  if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]"><div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span><div className="flex items-center gap-3"><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">PRIVATE RECORDING</span><KeepCreativeHelp stage="recording" mode="Remote contributor" disabled={welcomeOpen}/></div></div>
     {hasSpace&&<button type="button" className="mt-3 flex min-h-10 items-center gap-2 text-xs text-[#7D6A57]" onClick={returnToSpace}><ArrowLeft size={15}/> Back to collaboration</button>}
     <p className="mt-10 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">YOUR RECORDING PLAN</p>
     <h1 className="mt-3 font-display text-[clamp(38px,10vw,50px)] leading-[1.08] tracking-[-.03em]">A few short sections. One meaningful message.</h1>

@@ -1,4 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
+import { createPortal } from "react-dom";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 import {
   ArrowLeft,
@@ -29,8 +30,8 @@ type Issue =
 type Props = {
   stage: HelpStage;
   mode?: HelpMode | undefined;
-  compact?: boolean | undefined;
-  inMenu?: boolean | undefined;
+  /** Optional header slot for a child step whose help is owned by that step. */
+  menuTarget?: HTMLElement | null | undefined;
   disabled?: boolean | undefined;
   idle?: boolean | undefined;
   issue?: Issue | undefined;
@@ -175,8 +176,7 @@ const topics: Record<HelpStage, [string, string, string][]> = {
 export function KeepCreativeHelp({
   stage,
   mode = "Solo",
-  compact,
-  inMenu,
+  menuTarget,
   disabled,
   idle,
   issue,
@@ -390,25 +390,9 @@ export function KeepCreativeHelp({
       setSending(false);
     }
   };
-  return (
-    <Dialog.Root open={open} onOpenChange={(value) => (value ? show() : close())}>
+  const menu = (
       <span ref={anchorRef} className="keep-creative-help-anchor">
-        {inMenu ? (
-          <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />
-        ) : (
-          <Dialog.Trigger asChild>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label="Need a hand?"
-              title="Need a hand?"
-              className={`keep-creative-help-trigger ${compact ? "keep-creative-help-trigger--compact" : ""} ${(prompt || issue) && !disabled ? "keep-creative-help-trigger--suggested" : ""}`}
-            >
-              <CircleHelp aria-hidden="true" size={17} strokeWidth={1.65} />
-              <span>Need a hand?</span>
-            </button>
-          </Dialog.Trigger>
-        )}
+        <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />
         {prompt && !disabled && (
           <span className="keep-creative-help-nudge" role="status">
             <strong>
@@ -438,12 +422,15 @@ export function KeepCreativeHelp({
           </span>
         )}
       </span>
+  );
+  return (
+    <Dialog.Root open={open} onOpenChange={(value) => (value ? show() : close())}>
+      {menuTarget === undefined ? menu : menuTarget ? createPortal(menu, menuTarget) : null}
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[250] bg-[#1b1611]/45 backdrop-blur-[3px]" />
         <Dialog.Content
           className="keep-creative-help-dialog fixed bottom-0 left-1/2 z-[251] w-full max-w-[480px] -translate-x-1/2 rounded-t-[26px] border border-[#dfd5cb] bg-[#fbf8f3] text-[#28231f] shadow-2xl sm:bottom-auto sm:top-1/2 sm:-translate-y-1/2 sm:rounded-[26px]"
           onCloseAutoFocus={(e) => {
-            if (!inMenu) return;
             e.preventDefault();
             anchorRef.current
               ?.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')
