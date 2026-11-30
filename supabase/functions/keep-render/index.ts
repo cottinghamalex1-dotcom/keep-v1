@@ -8,6 +8,8 @@ import { soundtrackPath, soundtrackDuration, soundtrackDurationMatches } from ".
 import { verifyProject, verifyNarration, verifyVideoSource, verifyComposition, verifyProviderDuration,
   verifyFinishedMedia, assertFilmSize, contentLength, verifyStoredBytes, MAX_MP4_BYTES } from "./quality.ts";
 
+import { LEASE_MS, MAX_SAVE_ATTEMPTS, knownProviderStatus, nextCheckAt, renderHealth } from "./recovery.ts";
+
 const endpoint = Deno.env.get("SUPABASE_URL")!;
 const admin = createClient(endpoint, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const cors = {
@@ -23,11 +25,14 @@ const uuid = (s: unknown): s is string => typeof s === "string" && /^[a-f0-9]{8}
 const t = (v: number) => Math.round(v * 1000) / 1000;
 const providerBase = () => "https://api.shotstack.io/edit/" +
   (Deno.env.get("SHOTSTACK_ENV") === "production" ? "v1" : "stage");
+class ProviderError extends Error {
+  constructor(readonly status: number) { super("Shotstack could not process this render request (HTTP " + status + ")."); }
+}
 const providerCall = async (path: string, init: RequestInit = {}) => {
   const secret = Deno.env.get("SHOTSTACK_API_KEY");
   if (!secret) throw new Error("Shotstack has not been configured in server secrets.");
   const result = await fetch(providerBase() + path, {
-    ...init,
+    signal: AbortSignal.timeout(25_000), ...init,
     headers: { "x-api-key": secret, "Content-Type": "application/json" },
   });
   if (!result.ok) {
@@ -40,13 +45,20 @@ const providerCall = async (path: string, init: RequestInit = {}) => {
       operation: path === "/render" ? "submit" : path.startsWith("/probe/") ? "probe" : "status",
       status: result.status, fields: paths,
     }));
-    throw new Error("Shotstack could not process this render request (HTTP " + result.status + ").");
+    throw new ProviderError(result.status);
   }
   return await result.json();
 };
 type Job = { id: string; status: string; provider_render_id: string | null; revision_hash: string;
-  expected_duration_seconds: number; render_path: string | null; error_message: string | null };
-const publicStatus = (job: Job) => ({ id: job.id, status: job.status, hasProviderRender: !!job.provider_render_id, error: job.error_message ?? undefined });
+  expected_duration_seconds: number; render_path: string | null; error_message: string | null;
+  keep_id: string; owner_id: string; created_at: string; updated_at: string;
+  provider_status: string | null; attempt_started_at: string | null; last_progress_at: string | null;
+  last_checked_at: string | null; next_check_at: string | null; recovery_attempts: number;
+  lease_id: string | null; lease_until: string | null };
+const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const publicStatus = (job: Job) => ({ id: job.id, status: job.status,
+  hasProviderRender: !!job.provider_render_id, providerStatus: job.provider_status ?? undefined,
+  error: job.error_message ?? undefined, ...renderHealth(job) });
 /** Only the authenticated creator may receive this short-lived private test URL. */
 async function ownerStatus(job: Job, keepId: string, auth: string) {
   if (job.status !== "ready" || !job.render_path) return publicStatus(job);
@@ -69,76 +81,46 @@ async function ownerStatus(job: Job, keepId: string, auth: string) {
   return { ...publicStatus(job), ...(error || !data?.signedUrl ? {} : { videoUrl: data.signedUrl }) };
 }
 
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
-  // Read-only sandbox credential check. Does not submit or charge for a render,
-  // and never returns the API key or private project information.
-  if (req.method === "GET") {
-    const key = Deno.env.get("SHOTSTACK_API_KEY");
-    if (!key) return reply({ sandbox: "not_configured" }, 503);
-    try {
-      const probe = await fetch("https://api.shotstack.io/edit/stage/models", {
-        headers: { "x-api-key": key, "Accept": "application/json" },
-        signal: AbortSignal.timeout(8000),
-      });
-      return reply({ sandbox: probe.ok ? "authenticated" : "authentication_failed" }, probe.ok ? 200 : 503);
-    } catch {
-      return reply({ sandbox: "unreachable" }, 503);
-    }
-  }
-  if (req.method !== "POST") return fail("Method not allowed.", 405);
-  const auth = req.headers.get("Authorization");
-  if (!auth?.startsWith("Bearer ")) return fail("Sign in before rendering.", 401);
-  const { data: userResult, error: userError } = await admin.auth.getUser(auth.slice(7));
-  const owner = userResult?.user?.id;
-  if (userError || !owner) return fail("This session has expired.", 401);
-  let request: Record<string, unknown>;
-  try { request = await req.json(); } catch { return fail("Invalid request."); }
-  if (!uuid(request.keepId)) return fail("Invalid Keep ID.");
-  const keepId = request.keepId;
-  const { data: keep } = await admin.from("keeps").select("id,owner_id,published_project")
-    .eq("id", keepId).eq("owner_id", owner).maybeSingle();
-  if (!keep?.published_project || Object.keys(keep.published_project).length === 0)
-    return fail("Publish the Keep before rendering.", 404);
-  const project = keep.published_project as Record<string, unknown>;
-  const paths = [...(Array.isArray(project.memories) ? project.memories.map((m: Record<string, unknown>) => String(m.storagePath)) : []), String(project.voicePath ?? ""), ...(project.renderVoicePath ? [String(project.renderVoicePath)] : [])];
-  const prefix = owner + "/publications/" + keepId + "/";
-  if (paths.length < 2 || paths.some(p => !p.startsWith(prefix) || !/^[-a-zA-Z0-9/]+$/.test(p)))
-    return fail("The Keep sources could not be validated.", 403);
-  let revision = await renderRevisionHash(project);
+/** All callers reconcile the same provider ID. The lease prevents concurrent
+ * copies/quality checks and the compare-and-set prevents a stale worker
+ * from publishing after a newer attempt. No worker submits a paid render. */
+async function reconcileJob(job: Job, project: Record<string, unknown>, force = false): Promise<Job | null> {
+  const { keep_id: keepId, owner_id: owner, revision_hash: revision } = job;
   const findJob = (hash: string) => admin.from("keep_render_jobs").select("*")
     .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", hash).maybeSingle();
-  let {data: found} = await findJob(revision);
-  // Do not strand a paid render submitted just before a composition engine upgrade.
-  // Only the exact same authorized published snapshot may finish an older job.
-  // Completed old versions remain available via keep-publish, and a new start
-  // after completion uses the current composition revision.
-  if (!found && ["status","start","recover"].includes(String(request.action))) {
-    for (const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
-      const oldRevision = await renderRevisionHash(project, version);
-      const {data: old} = await findJob(oldRevision);
-      if (old && (["queued","rendering"].includes(old.status) || (request.action === "recover" && old.status === "failed" && old.provider_render_id))) {
-        found = old;
-        revision = oldRevision;
-        break;
-      }
-    }
-  }
-  const job = found as Job | null;
-  if (request.action === "status") {
-    if (!job) return reply({ status: "not_started" });
-    if (job.status === "ready" || job.status === "failed" || !job.provider_render_id)
-      return reply(await ownerStatus(job, keepId, auth));
-    try {
-      const result = await providerCall("/render/" + encodeURIComponent(job.provider_render_id));
-      const shot = result?.response;
-      if (shot?.status === "failed") {
-        await admin.from("keep_render_jobs").update({
-          status: "failed", error_message: "Shotstack could not complete the film.", updated_at: new Date().toISOString(),
-        }).eq("id", job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id);
-        return reply({ id: job.id, status: "failed", hasProviderRender: true, error: "Rendering failed; your existing Keep remains available." });
-      }
-      if (shot?.status !== "done") return reply({ id: job.id, status: "rendering", providerStatus: String(shot?.status || "queued") });
+  if (!job.provider_render_id || job.status !== "rendering") return job;
+  const now = new Date().toISOString();
+  if (!force && (!job.next_check_at || job.next_check_at > now)) return job;
+  const lease = crypto.randomUUID();
+  const {data: claimed, error: claimError} = await admin.from("keep_render_jobs")
+    .update({ lease_id: lease, lease_until: new Date(Date.now() + LEASE_MS).toISOString() })
+    .eq("id",job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id)
+    .or("lease_until.is.null,lease_until.lt." + now).select("*").maybeSingle();
+  if (claimError) throw new Error("Unable to check the saved film.");
+  if (!claimed) return (await findJob(revision)).data as Job | null;
+  job = claimed as Job;
+  const save = async (patch: Record<string, unknown>) => {
+    const {data, error} = await admin.from("keep_render_jobs").update(patch)
+      .eq("id",job.id).eq("lease_id",lease).eq("status","rendering")
+      .eq("provider_render_id",job.provider_render_id!).select("*").maybeSingle();
+    if (error) throw new Error("Unable to record film progress.");
+    return (data || (await findJob(revision)).data) as Job | null;
+  };
+  let finishing = false;
+  try {
+    const result = await providerCall("/render/" + encodeURIComponent(job.provider_render_id!));
+    const shot = result?.response;
+    const providerStatus = knownProviderStatus(shot?.status);
+    const checkedAt = new Date().toISOString();
+    const patch = { provider_status: providerStatus, last_checked_at: checkedAt,
+      last_progress_at: job.provider_status !== providerStatus ? checkedAt : job.last_progress_at || job.attempt_started_at || job.created_at };
+    if (providerStatus === "failed") return await save({ ...patch, status: "failed", next_check_at: null,
+      error_message: "The film service could not complete your film. Your Keep is saved; you can safely try rendering again.", updated_at: checkedAt });
+    const progressed = {...job,...patch};
+    if (providerStatus !== "done") return await save({ ...patch, next_check_at: nextCheckAt(progressed),
+      error_message: null, recovery_attempts: 0 });
+    finishing = true;
+    await save({ ...patch, next_check_at: nextCheckAt(progressed) });
       if (typeof shot.url !== "string" || !shot.url.startsWith("https://"))
         throw new Error("The finished video was not available.");
       verifyProviderDuration(shot.duration, job.expected_duration_seconds);
@@ -182,118 +164,78 @@ Deno.serve(async (req: Request) => {
         const probe = await providerCall("/probe/" + encodeURIComponent(verified.signedUrl), {signal:AbortSignal.timeout(20000)});
         verifyFinishedMedia(probe, job.expected_duration_seconds, !mix?.voiceMuted || !mix?.musicMuted);
         const { data: finalized, error: updateError } = await admin.from("keep_render_jobs").update({
-          status: "ready", render_path: path, error_message: null, updated_at: new Date().toISOString(),
-        }).eq("id", job.id).eq("status", "rendering").eq("provider_render_id", job.provider_render_id).select("id").maybeSingle();
+          status: "ready", provider_status: "done", render_path: path, error_message: null, next_check_at: null, updated_at: new Date().toISOString(),
+        }).eq("id", job.id).eq("status", "rendering").eq("provider_render_id", job.provider_render_id).eq("lease_id", lease).select("id").maybeSingle();
         if (updateError) throw new Error("The completed film could not be finalized.");
         if (!finalized) {
           // Another poll may have finished (or the user retried) in the meantime.
           await admin.storage.from("keep-media").remove([path]);
           const {data:latest} = await findJob(revision);
-          return reply(latest ? await ownerStatus(latest as Job, keepId, auth) : {status:"not_started"});
+          return latest as Job | null;
         }
       } catch (cause) {
         // Only delete this attempt's uncommitted output, never another render.
         // If the database acknowledgement was lost, preserve the referenced file.
         const {data:latest,error:lookupError}=await findJob(revision);
         if (!lookupError && latest?.render_path !== path) await admin.storage.from("keep-media").remove([path]);
-        if (latest?.status === "ready") return reply(await ownerStatus(latest as Job, keepId, auth));
+        if (latest?.status === "ready") return latest as Job;
         throw cause;
       }
-      return reply(await ownerStatus({ ...job, status: "ready", render_path: path }, keepId, auth));
-    } catch (cause) {
-      // Stop the endless verifying loop. Retain the Shotstack render ID so the
-      // existing completed MP4 can be recovered without another paid render.
-      const detail = cause instanceof Error ? cause.message : "Unknown storage error";
-      const tooLarge = /EntityTooLarge|Payload too large|maximum allowed size|exceeded.*size/i.test(detail);
-      const message = detail.includes("above the 450 MB storage safety limit") ? detail
-        : tooLarge
-        ? "The finished MP4 exceeds the Supabase global upload limit. Raise Storage Settings > Global file size limit, then select Retry saving existing MP4. Shotstack does not need to render it again."
-        : (detail.startsWith("Keep could not verify") ? detail : "The finished MP4 could not pass its final quality checks.") +
-          " Select Retry saving existing MP4 to check the same render again without submitting a new one.";
-      const {data: failed} = await admin.from("keep_render_jobs").update({
-        status: "failed", error_message: message, updated_at: new Date().toISOString(),
-      }).eq("id", job.id).eq("status","rendering").eq("provider_render_id",job.provider_render_id).select("id").maybeSingle();
-      if (!failed) {
-        const {data:latest} = await findJob(revision);
-        if (latest) return reply(await ownerStatus(latest as Job, keepId, auth));
-      }
-      return reply({ id: job.id, status: "failed", hasProviderRender: true, error: message });
-    }
+      return { ...job, status: "ready", provider_status: "done", render_path: path, error_message: null };
+
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : "Unknown render error";
+    console.warn("keep-render reconciliation needs attention", JSON.stringify({job:job.id, finishing, attempt:(job.recovery_attempts ?? 0)+1}));
+    // A status lookup outage says nothing about the provider job. Keep its ID
+    // and back off. A completed provider film gets a bounded same-MP4 retry.
+    const attempts = finishing && job.provider_status !== "done" ? 1 : (job.recovery_attempts ?? 0)+1;
+    const checkedAt = new Date().toISOString();
+    const tooLarge = /EntityTooLarge|Payload too large|maximum allowed size|exceeded.*size|450 MB storage safety limit/i.test(detail);
+    const exhausted = finishing && (tooLarge || attempts >= MAX_SAVE_ATTEMPTS);
+    const message = tooLarge ? "The completed film exceeds the storage limit. Your original render is safe; contact Keep support."
+      : exhausted ? "We couldn't verify and save the completed film. Your Keep is safe. Check the existing film again."
+      : null;
+    return await save({ last_checked_at: checkedAt, recovery_attempts: attempts,
+      ...(finishing ? {provider_status:"done"} : {}),
+      status: exhausted ? "failed" : "rendering", error_message: message,
+      next_check_at: exhausted ? null : nextCheckAt(job, Date.now(), attempts),
+      ...(exhausted ? {updated_at:checkedAt} : {}) });
+  } finally {
+    await admin.from("keep_render_jobs").update({lease_id:null,lease_until:null})
+      .eq("id",job.id).eq("lease_id",lease);
   }
-  if (request.action === "recover") {
-    if (!job?.provider_render_id || job.status !== "failed")
-      return fail("No failed Shotstack render is available to recover.", 409);
-    const { error } = await admin.from("keep_render_jobs").update({
-      status: "rendering", error_message: null, updated_at: new Date().toISOString(),
-    }).eq("id", job.id).eq("status", "failed");
-    if (error) return fail("Could not resume saving the existing MP4.", 503);
-    return reply({ id: job.id, status: "rendering", providerStatus: "recovering" });
+}
+async function notifyReadyInBackground(job: Job) {
+  if (job.status !== "ready" || !job.render_path) return;
+  const work = fetch(endpoint + "/functions/v1/keep-gift-events", {
+    method:"POST", signal:AbortSignal.timeout(20_000),
+    headers:{Authorization:"Bearer "+serviceKey, apikey:Deno.env.get("SUPABASE_ANON_KEY")!, "Content-Type":"application/json"},
+    body:JSON.stringify({action:"notify-ready-worker",keepId:job.keep_id}),
+  }).then(async res=>{ if (!res.ok) console.warn("Keep background ready notification unavailable",res.status); await res.body?.cancel(); })
+    .catch(()=>console.warn("Keep background ready notification unavailable"));
+  const runtime = (globalThis as unknown as {EdgeRuntime?:{waitUntil:(p:Promise<void>)=>void}}).EdgeRuntime;
+  if (runtime) runtime.waitUntil(work); else await work;
+}
+async function submitQueued(insertedId:string, project:Record<string,unknown>) {
+  const now = new Date().toISOString(), lease = crypto.randomUUID();
+  const {data: claimed,error:claimError} = await admin.from("keep_render_jobs")
+    .update({lease_id:lease,lease_until:new Date(Date.now()+LEASE_MS).toISOString()})
+    .eq("id",insertedId).eq("status","queued").eq("provider_status","preparing").is("provider_render_id",null)
+    .or("lease_until.is.null,lease_until.lt."+now).select("*").maybeSingle();
+  if(claimError) return fail("Could not prepare the saved film.",503);
+  if(!claimed) {
+    const {data:current}=await admin.from("keep_render_jobs").select("*").eq("id",insertedId).maybeSingle();
+    return current ? reply(publicStatus(current as Job)) : fail("Could not check the saved film.",503);
   }
-  if (request.action !== "start" && request.action !== "retry") return fail("Unknown action.", 404);
-  if (job && request.action === "start") return reply(await ownerStatus(job, keepId, auth));
-  if (request.action === "retry" && (!job || job.status !== "failed"))
-    return reply(job ? await ownerStatus(job, keepId, auth) : { status: "not_started" });
-  if (!Deno.env.get("SHOTSTACK_API_KEY"))
-    return fail("Rendering is not enabled yet. Your existing Keep is still available.", 503);
-  // Legacy whole-file caption recovery can space every phrase uniformly.
-  // Never spend a render on those visibly unsynchronized captions.
-  const cues = Array.isArray(project.captionCues) ? project.captionCues as Array<{start:number;end:number}> : [];
-  if (project.captionStyle !== "None" && cues.length > 12) {
-    let uniformOverlaps = 0;
-    for (let i = 1; i < cues.length; i++) {
-      const overlap = Number(cues[i - 1]?.end) - Number(cues[i]?.start);
-      if (overlap >= 0.075 && overlap <= 0.135) uniformOverlaps++;
-    }
-    if (uniformOverlaps >= (cues.length - 1) * 0.85) {
-      return fail("These captions were spaced approximately, not aligned to your recorded voice. Reopen the Keep, re-sync Captions, and publish again before rendering. Your Keep is still safe.", 409);
-    }
-  }
-  if (project.audioMix && typeof project.audioMix !== "object")
-    return fail("The selected audio settings are invalid.");
-  const mood = String(project.musicMood);
-  const musicPath = soundtrackPath(mood);
-  if (!musicPath && !(project.audioMix as Record<string, unknown> | undefined)?.musicMuted)
-    return fail("The selected soundtrack is unavailable.");
-  const measuredDuration = Number(request.musicDurationSec);
-  if (musicPath && !((project.audioMix as Record<string, unknown> | undefined)?.musicMuted) &&
-      !soundtrackDurationMatches(mood, measuredDuration))
-    return fail("The original soundtrack could not be verified. Reload and retry before rendering.");
-  const musicDurationSec = soundtrackDuration(mood);
   const renderProject=project as unknown as RenderProject;
-  try { verifyProject(renderProject); }
-  catch (error) { return fail(error instanceof Error ? error.message : "The Keep timeline is incomplete.", 409); }
-  // Check before creating/resetting a job or submitting anything to Shotstack.
-  if (renderProject.captionStyle !== "None" && cues.length &&
-      !await verifyCaptionFont(captionLayout(renderProject.captionStyle).fontFace))
-    return fail("Keep could not verify the selected caption font. Your edits are saved. Try rendering again shortly; no video was submitted.", 503);
-  const expected=filmDuration(renderProject);
-  // Only reset a failed job after the nonbillable project validation. The
-  // compare-and-set prevents two concurrent retries creating duplicate renders.
-  // An explicit user retry can resubmit a failed revision. Never retry a
-  // still-active job: that could generate duplicate billable videos.
-  if (request.action === "retry" && job) {
-    const { data: reset, error: resetError } = await admin.from("keep_render_jobs")
-      .update({ status: "queued", provider_render_id: null, error_message: null,
-        updated_at: new Date().toISOString() })
-      .eq("id", job.id).eq("status", "failed").select("id").maybeSingle();
-    if (resetError || !reset) return fail("The saved film couldn't be restarted. Please try again.", 409);
-  }
-  let insertedId: string;
-  if (request.action === "retry" && job) {
-    insertedId = job.id;
-  } else {
-    const { data: inserted, error: insertError } = await admin.from("keep_render_jobs").insert({
-      keep_id: keepId, owner_id: owner, revision_hash: revision, expected_duration_seconds: expected,
-      status: "queued",
-    }).select("id").single();
-    if (insertError || !inserted) {
-      const { data: existing } = await admin.from("keep_render_jobs").select("*")
-        .eq("keep_id", keepId).eq("revision_hash", revision).eq("owner_id", owner).maybeSingle();
-      return existing ? reply(publicStatus(existing as Job)) : fail("Unable to queue the film.", 503);
-    }
-    insertedId = inserted.id;
-  }
+  const mood=String(project.musicMood), musicPath=soundtrackPath(mood),musicDurationSec=soundtrackDuration(mood);
+  const paths=[...(Array.isArray(project.memories)?project.memories.map((m:Record<string,unknown>)=>String(m.storagePath)):[]),
+    String(project.voicePath??""),...(project.renderVoicePath?[String(project.renderVoicePath)]:[])];
+  const prefix=claimed.owner_id+"/publications/"+claimed.keep_id+"/";
+  let submissionAttempted = false;
   try {
+    if(paths.length<2 || paths.some(p=>!p.startsWith(prefix)||!/^[-a-zA-Z0-9/]+$/.test(p)))throw new Error("Invalid source paths.");
+    verifyProject(renderProject);
     const { data: signed, error: signError } = await admin.storage.from("keep-media")
       .createSignedUrls(paths, 14400);
     if (signError || !signed || signed.some(s => s.error || !s.signedUrl))
@@ -347,21 +289,219 @@ Deno.serve(async (req: Request) => {
     }
     const edit = buildShotstackEdit(renderProject, sources);
     verifyComposition(renderProject, sources, edit);
+    // Persist intent before the provider call. A crash/disconnect here is
+    // ambiguous: never offer a second paid submission automatically.
+    const {data:intent,error:intentError} = await admin.from("keep_render_jobs").update({provider_status:"submitting"})
+      .eq("id",insertedId).eq("status","queued").eq("provider_status","preparing").eq("lease_id",lease).select("id").maybeSingle();
+    if(intentError) throw new Error("Could not record submission intent.");
+    if(!intent) return reply(publicStatus((await admin.from("keep_render_jobs").select("*").eq("id",insertedId).single()).data as Job));
+    submissionAttempted = true;
     const result = await providerCall("/render", { method: "POST", body: JSON.stringify(edit) });
     if (!uuid(result?.response?.id)) throw new Error("The provider did not create a render job.");
-    await admin.from("keep_render_jobs").update({
-      status: "rendering", provider_render_id: result.response.id, updated_at: new Date().toISOString(),
-    }).eq("id", insertedId).eq("status", "queued");
-    return reply({ id: insertedId, status: "rendering" }, 202);
+    const now = new Date().toISOString();
+    const {data: submitted,error: submitError} = await admin.from("keep_render_jobs").update({
+      status: "rendering", provider_render_id: result.response.id, provider_status:"queued", last_progress_at:now,
+      next_check_at:now,updated_at:now,
+    }).eq("id", insertedId).eq("status", "queued").eq("lease_id",lease).select("*").maybeSingle();
+    if(submitError || !submitted) throw new Error("Could not record accepted render.");
+    return reply(publicStatus(submitted as Job), 202);
   } catch (cause) {
+    // A lost network acknowledgement may hide a real paid submission.
+    // Only a definitive HTTP rejection or preflight failure permits retry.
+    const rejected = cause instanceof ProviderError && [400,401,402,403,404,413,415,422,429].includes(cause.status);
+    if (submissionAttempted && !rejected) {
+      const {data: current} = await admin.from("keep_render_jobs").select("*").eq("id",insertedId).maybeSingle();
+      if (current?.provider_render_id) return reply(publicStatus(current as Job));
+      const {data: pending} = await admin.from("keep_render_jobs").update({provider_status:"submission_unknown",
+        error_message:"We couldn't confirm the render submission. Your Keep is safe. Please check its status or contact Keep support.",next_check_at:null})
+        .eq("id",insertedId).eq("status","queued").eq("lease_id",lease).is("provider_render_id",null).select("*").maybeSingle();
+      return reply(pending ? publicStatus(pending as Job) : {id:insertedId,status:"queued",submissionUnknown:true},202);
+    }
     const detail=cause instanceof Error && cause.message.startsWith("Keep could not verify") ? cause.message : "Could not submit the film. No published Keep was changed.";
-    await admin.from("keep_render_jobs").update({
-      status: "failed", error_message: detail,
+    const {data: failed} = await admin.from("keep_render_jobs").update({
+      status: "failed", provider_status: null, error_message: detail, next_check_at:null,
       updated_at: new Date().toISOString(),
-    }).eq("id", insertedId);
+    }).eq("id", insertedId).eq("lease_id",lease).eq("status","queued").select("*").maybeSingle();
+    if(!failed){
+      const {data:current}=await admin.from("keep_render_jobs").select("*").eq("id",insertedId).maybeSingle();
+      return current ? reply(publicStatus(current as Job)) : fail("Could not check film status.",503);
+    }
     // Return the durable failed state, so the creator can immediately retry
     // a rejected submission. Never represent it as a recoverable finished MP4.
-    return reply({ id: insertedId, status: "failed", hasProviderRender: false,
+    return reply({ id: insertedId, status: "failed", hasProviderRender: false, canRetry:true,
       error: detail + " Your existing Keep remains available." });
+   } finally {
+    await admin.from("keep_render_jobs").update({lease_id:null,lease_until:null}).eq("id",insertedId).eq("lease_id",lease);
   }
+}
+async function workerRequest(request: Record<string,unknown>, token: string | null) {
+  if (!token || !/^[0-9a-f]{64}$/.test(token)) return fail("Unauthorized",401);
+  const {data:allowed,error} = await admin.rpc("keep_render_worker_authorized",{p_token:token});
+  if (error || allowed !== true) return fail("Unauthorized",401);
+  if (!uuid(request.jobId)) return fail("Invalid job ID");
+  const {data:row} = await admin.from("keep_render_jobs").select("*").eq("id",request.jobId).maybeSingle();
+  const job = row as Job | null;
+  if (!job || !(job.status === "rendering" && job.provider_render_id || job.status === "queued" && job.provider_status === "preparing" && !job.provider_render_id)) return reply({ok:true});
+  const {data:keep} = await admin.from("keeps").select("published_project")
+    .eq("id",job.keep_id).eq("owner_id",job.owner_id).maybeSingle();
+  if (!keep?.published_project) return reply({ok:true});
+  const project = keep.published_project as Record<string,unknown>;
+  const hashes = await Promise.all([renderRevisionHash(project), ...LEGACY_RENDER_COMPOSITION_VERSIONS.map(v=>renderRevisionHash(project,v))]);
+  if (!hashes.includes(job.revision_hash) || (job.status === "queued" && hashes[0] !== job.revision_hash)) {
+    // Superseded revision: never publish it or send a current-film notice.
+    await admin.from("keep_render_jobs").update({next_check_at:null})
+      .eq("id",job.id).eq("status",job.status);
+    return reply({ok:true,superseded:true});
+  }
+  if(job.status === "queued") return await submitQueued(job.id,project);
+  const next = await reconcileJob(job,project);
+  if (next?.status === "ready") await notifyReadyInBackground(next);
+  return reply({ok:true, status:next?.status, providerStatus:next?.provider_status, stalled:next ? renderHealth(next).stalled : undefined});
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response(null, { headers: cors });
+  // Read-only sandbox credential check. Does not submit or charge for a render,
+  // and never returns the API key or private project information.
+  if (req.method === "GET") {
+    const key = Deno.env.get("SHOTSTACK_API_KEY");
+    if (!key) return reply({ sandbox: "not_configured" }, 503);
+    try {
+      const probe = await fetch("https://api.shotstack.io/edit/stage/models", {
+        headers: { "x-api-key": key, "Accept": "application/json" },
+        signal: AbortSignal.timeout(8000),
+      });
+      return reply({ sandbox: probe.ok ? "authenticated" : "authentication_failed" }, probe.ok ? 200 : 503);
+    } catch {
+      return reply({ sandbox: "unreachable" }, 503);
+    }
+  }
+  if (req.method !== "POST") return fail("Method not allowed.", 405);
+  let request: Record<string, unknown>;
+  try { request = await req.json(); } catch { return fail("Invalid request."); }
+  if (request.action === "worker") {
+    try { return await workerRequest(request, req.headers.get("x-keep-render-worker")); }
+    catch { console.warn("Keep background render check unavailable"); return fail("Worker check unavailable",503); }
+  }
+  const auth = req.headers.get("Authorization");
+  if (!auth?.startsWith("Bearer ")) return fail("Sign in before rendering.", 401);
+  const { data: userResult, error: userError } = await admin.auth.getUser(auth.slice(7));
+  const owner = userResult?.user?.id;
+  if (userError || !owner) return fail("This session has expired.", 401);
+  if (!uuid(request.keepId)) return fail("Invalid Keep ID.");
+  const keepId = request.keepId;
+  const { data: keep } = await admin.from("keeps").select("id,owner_id,published_project")
+    .eq("id", keepId).eq("owner_id", owner).maybeSingle();
+  if (!keep?.published_project || Object.keys(keep.published_project).length === 0)
+    return fail("Publish the Keep before rendering.", 404);
+  const project = keep.published_project as Record<string, unknown>;
+  const paths = [...(Array.isArray(project.memories) ? project.memories.map((m: Record<string, unknown>) => String(m.storagePath)) : []), String(project.voicePath ?? ""), ...(project.renderVoicePath ? [String(project.renderVoicePath)] : [])];
+  const prefix = owner + "/publications/" + keepId + "/";
+  if (paths.length < 2 || paths.some(p => !p.startsWith(prefix) || !/^[-a-zA-Z0-9/]+$/.test(p)))
+    return fail("The Keep sources could not be validated.", 403);
+  const currentRevision = await renderRevisionHash(project);
+  let revision = currentRevision;
+  const findJob = (hash: string) => admin.from("keep_render_jobs").select("*")
+    .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", hash).maybeSingle();
+  let {data: found} = await findJob(revision);
+  // Do not strand a paid render submitted just before a composition engine upgrade.
+  // Only the exact same authorized published snapshot may finish an older job.
+  // Reuse a completed exact snapshot too; never silently submit a second paid render.
+  if (!found && ["status","start","recover","check","retry"].includes(String(request.action))) {
+    for (const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
+      const oldRevision = await renderRevisionHash(project, version);
+      const {data: old} = await findJob(oldRevision);
+      if (old && (["queued","rendering","ready","failed"].includes(old.status))) {
+        found = old;
+        revision = oldRevision;
+        break;
+      }
+    }
+  }
+  const job = found as Job | null;
+  if (request.action === "status" || request.action === "check" || request.action === "recover") {
+    if (!job) return reply({ status: "not_started" });
+    let current = job;
+    const force = request.action !== "status";
+    if (force && current.status === "failed" && renderHealth(current).canRecover) {
+      const {data: resumed,error} = await admin.from("keep_render_jobs").update({
+        status:"rendering",error_message:null,recovery_attempts:0,next_check_at:new Date().toISOString(),
+      }).eq("id",current.id).eq("status","failed").eq("provider_render_id",current.provider_render_id!).select("*").maybeSingle();
+      if (error) return fail("Couldn't check the existing film. Please try again.",503);
+      current = (resumed || (await findJob(revision)).data) as Job;
+    }
+    if(force && current?.status==="queued" && current.provider_status==="preparing" && revision===currentRevision)
+      return await submitQueued(current.id,project);
+    const next = current ? await reconcileJob(current, project, force) : null;
+    return reply(next ? await ownerStatus(next,keepId,auth) : {status:"not_started"});
+  }
+  if (request.action !== "start" && request.action !== "retry") return fail("Unknown action.", 404);
+  if (job && request.action === "start") return reply(await ownerStatus(job, keepId, auth));
+  if (request.action === "retry" && (!job || job.status !== "failed"))
+    return reply(job ? await ownerStatus(job, keepId, auth) : { status: "not_started" });
+  if (request.action === "retry" && job && !renderHealth(job).canRetry) return fail("Check the existing film first. A new render is only available after a confirmed failure.",409);
+  if (!Deno.env.get("SHOTSTACK_API_KEY"))
+    return fail("Rendering is not enabled yet. Your existing Keep is still available.", 503);
+  // Legacy whole-file caption recovery can space every phrase uniformly.
+  // Never spend a render on those visibly unsynchronized captions.
+  const cues = Array.isArray(project.captionCues) ? project.captionCues as Array<{start:number;end:number}> : [];
+  if (project.captionStyle !== "None" && cues.length > 12) {
+    let uniformOverlaps = 0;
+    for (let i = 1; i < cues.length; i++) {
+      const overlap = Number(cues[i - 1]?.end) - Number(cues[i]?.start);
+      if (overlap >= 0.075 && overlap <= 0.135) uniformOverlaps++;
+    }
+    if (uniformOverlaps >= (cues.length - 1) * 0.85) {
+      return fail("These captions were spaced approximately, not aligned to your recorded voice. Reopen the Keep, re-sync Captions, and publish again before rendering. Your Keep is still safe.", 409);
+    }
+  }
+  if (project.audioMix && typeof project.audioMix !== "object")
+    return fail("The selected audio settings are invalid.");
+  const mood = String(project.musicMood);
+  const musicPath = soundtrackPath(mood);
+  if (!musicPath && !(project.audioMix as Record<string, unknown> | undefined)?.musicMuted)
+    return fail("The selected soundtrack is unavailable.");
+  const measuredDuration = Number(request.musicDurationSec);
+  if (musicPath && !((project.audioMix as Record<string, unknown> | undefined)?.musicMuted) &&
+      !soundtrackDurationMatches(mood, measuredDuration))
+    return fail("The original soundtrack could not be verified. Reload and retry before rendering.");
+  const renderProject=project as unknown as RenderProject;
+  try { verifyProject(renderProject); }
+  catch (error) { return fail(error instanceof Error ? error.message : "The Keep timeline is incomplete.", 409); }
+  // Check before creating/resetting a job or submitting anything to Shotstack.
+  if (renderProject.captionStyle !== "None" && cues.length &&
+      !await verifyCaptionFont(captionLayout(renderProject.captionStyle).fontFace))
+    return fail("Keep could not verify the selected caption font. Your edits are saved. Try rendering again shortly; no video was submitted.", 503);
+  const expected=filmDuration(renderProject);
+  const retryExisting = request.action === "retry" && !!job && revision === currentRevision;
+  if (!retryExisting) revision = currentRevision;
+  // Only reset a failed job after the nonbillable project validation. The
+  // compare-and-set prevents two concurrent retries creating duplicate renders.
+  // An explicit user retry can resubmit a failed revision. Never retry a
+  // still-active job: that could generate duplicate billable videos.
+  if (retryExisting && job) {
+    const { data: reset, error: resetError } = await admin.from("keep_render_jobs")
+      .update({ status: "queued", provider_render_id: null, error_message: null, provider_status: "preparing",
+        attempt_started_at: new Date().toISOString(), last_progress_at: null, last_checked_at: null,
+        recovery_attempts:0,next_check_at:new Date().toISOString(),lease_id:null,lease_until:null, updated_at: new Date().toISOString() })
+      .eq("id", job.id).eq("status", "failed").select("id").maybeSingle();
+    if (resetError || !reset) return fail("The saved film couldn't be restarted. Please try again.", 409);
+  }
+  let insertedId: string;
+  if (retryExisting && job) {
+    insertedId = job.id;
+  } else {
+    const { data: inserted, error: insertError } = await admin.from("keep_render_jobs").insert({
+      keep_id: keepId, owner_id: owner, revision_hash: revision, expected_duration_seconds: expected,
+      status: "queued", provider_status:"preparing",
+    }).select("id").single();
+    if (insertError || !inserted) {
+      const { data: existing } = await admin.from("keep_render_jobs").select("*")
+        .eq("keep_id", keepId).eq("revision_hash", revision).eq("owner_id", owner).maybeSingle();
+      return existing ? reply(publicStatus(existing as Job)) : fail("Unable to queue the film.", 503);
+    }
+    insertedId = inserted.id;
+  }
+  return await submitQueued(insertedId,project);
+
 });

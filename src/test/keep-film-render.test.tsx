@@ -91,8 +91,26 @@ describe("finished Keep film recovery", () => {
     renderFilm();
     await flush();
     expect(screen.getByRole("button",{name:"Retry saving existing MP4"})).toBeEnabled();
-    expect(screen.getByRole("button",{name:"Render again"})).toBeEnabled();
+    expect(screen.queryByRole("button",{name:"Render again"})).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers a nonbillable check instead of an indefinite spinner for a stalled render", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(response({status:"rendering",providerStatus:"preprocessing",stalled:true,delayed:true,hasProviderRender:true}))
+      .mockResolvedValueOnce(response({status:"ready",videoUrl:"https://example.com/film.mp4"}));
+    vi.stubGlobal("fetch",fetchMock);
+    renderFilm(); await flush();
+    expect(screen.getByText(/taking a little longer/)).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Render again"})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Check existing film"})); await flush();
+    expect(screen.getByLabelText("Completed, seekable Keep film")).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body).action)).toEqual(["status","check"]);
+  });
+  it("allows a new film only after confirmed provider failure",async()=>{
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValueOnce(response({status:"failed",hasProviderRender:true,providerStatus:"failed",canRetry:true,canRecover:false})));
+    renderFilm(); await flush();
+    expect(screen.getByRole("button",{name:"Render again"})).toBeEnabled();
+    expect(screen.queryByRole("button",{name:"Retry saving existing MP4"})).toBeNull();
   });
 
 });
