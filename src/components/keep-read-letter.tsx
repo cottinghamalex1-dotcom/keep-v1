@@ -50,6 +50,7 @@ type Props = {
 };
 
 export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, musicMood, creatorPreview = false, onBack, onFinish }: Props) {
+  const signature = from.trim();
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [panel, setPanel] = useState<"music" | "settings" | null>(null);
   const settingsId = useId();
@@ -114,7 +115,7 @@ export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, mus
         </div>
         <div className="keep-read__opening">
           <h1 className="keep-read__name">{name}</h1>
-          <p className="keep-read__byline">{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
+          <p className="keep-read__byline">{[signature ? `from ${signature}` : "", year].filter(Boolean).join(" · ")}</p>
         </div>
         <div className="keep-read__story">{paragraphs.map((paragraph, i) => (
           <section key={i} className="keep-read__passage">
@@ -123,8 +124,8 @@ export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, mus
           </section>
         ))}</div>
         <footer className="keep-read__closing">
-          <p className="keep-read__signoff">With love,</p>
-          {from && <p className="keep-read__signature">{from}</p>}
+          <p className="keep-read__signoff">{signature ? "With love," : "With love"}</p>
+          {signature && <p className="keep-read__signature">{signature}</p>}
           <button type="button" className="keep-read__finish" onClick={onFinish}>
             <span>Finish reading</span><span className="keep-read__finish-arrow" aria-hidden="true"><ArrowRight size={18} strokeWidth={1.5} /></span>
           </button>

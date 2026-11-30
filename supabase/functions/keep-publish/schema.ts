@@ -13,6 +13,8 @@ export const manifestSchema = z.object({
   // Optional recording-clock boundaries; older published manifests remain valid.
   speakerHandoffs: z.array(number(0.001,7200)).max(99)
     .refine(times => times.every((t,i) => i === 0 || t > times[i-1]!)).optional(),
+  // Separate digital sender attribution; optional for legacy snapshots.
+  senderName: text(100).optional(),
   cardEngraving: z.array(text(100)).max(3),
   cardEngravingLayout: z.object({
     title: text(100),

@@ -200,3 +200,18 @@ describe("personal Keep cover on repeat visits", () => {
   });
 
 });
+
+it("signs a published solo letter with the digital sender even when the optional engraving is empty", () => {
+  const project: PublishedProject = {
+    ...newProject(), recipientName: "Hannah", cardEngraving: ["HANNAH", "", "DEC 1 2026"],
+    senderName: "Alex", messageParagraphs: ["You are so deeply loved."],
+    memories: [], voiceDuration: 20,
+  };
+  localStorage.setItem("keep.recipient.visit.v2.hannah-letter", "1");
+  const { container } = render(<KeepPublishedExperience project={project} experienceKey="hannah-letter" onFirstExperience={vi.fn()} />);
+  fireEvent.click(screen.getByRole("button", { name: "Read their letter" }));
+  expect(container.querySelector(".keep-read__signature")).toHaveTextContent("Alex");
+  expect(screen.getByText("With love,")).toBeInTheDocument();
+  expect(screen.getByText("from Alex · DEC 1 2026")).toBeInTheDocument();
+  expect(project.cardEngraving[1]).toBe("");
+});
