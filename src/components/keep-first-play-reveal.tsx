@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, ArrowRight, LoaderCircle } from "lucide-react";
+import { ArrowLeft, LoaderCircle, Play } from "lucide-react";
 import "./keep-first-play-reveal.css";
 
 type Props = {
@@ -58,17 +58,18 @@ export function KeepFirstPlayReveal({
           disabled={opening}
           aria-busy={opening}
         >
+          <span className="keep-first-play__open-mark" aria-hidden="true">
+            {opening ? (
+              <LoaderCircle
+                size={14}
+                strokeWidth={1.6}
+                className="animate-spin motion-reduce:animate-none"
+              />
+            ) : (
+              <Play size={11} strokeWidth={1.5} fill="currentColor" />
+            )}
+          </span>
           <span>{opening ? "Opening your Keep…" : "Experience your Keep"}</span>
-          {opening ? (
-            <LoaderCircle
-              size={19}
-              strokeWidth={1.6}
-              aria-hidden="true"
-              className="animate-spin motion-reduce:animate-none"
-            />
-          ) : (
-            <ArrowRight size={19} strokeWidth={1.6} aria-hidden="true" />
-          )}
         </button>
         {onCreatorExit && (
           <button type="button" className="keep-first-play__creator-exit" onClick={onCreatorExit}>
