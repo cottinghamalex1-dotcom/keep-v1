@@ -186,7 +186,12 @@ export function makeTimedLetter(
   const indices = handoffs.length ? handoffs.map((time,i) => {
     const match = handoffs.length === aligned.length ? aligned[i] : undefined;
     const matchedWord = match === undefined ? undefined : words[match];
-    if (matchedWord && matchedWord.start >= time - .25 && matchedWord.start <= time + 1) return match!;
+    const spanningCue = corrected.find(cue => cue.start < time - .001 && cue.end > time + .001);
+    // When the handoff falls in silence or at the beginning of a cue,
+    // use that next cue's first word, even if script alignment disagrees.
+    if (spanningCue && matchedWord &&
+        matchedWord.start >= spanningCue.start && matchedWord.start < spanningCue.end &&
+        matchedWord.start >= time - .25 && matchedWord.start <= time + 1) return match!;
     return words.findIndex(word => word.start >= time - .001);
   }) : aligned;
   const boundaries = new Set(indices.filter(index => index > 0 && index < words.length));
