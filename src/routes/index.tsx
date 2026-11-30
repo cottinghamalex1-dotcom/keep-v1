@@ -78,7 +78,7 @@ import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
-import { fetchDraft, fetchNextQuestion, fetchRevision, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
+import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
 import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, hasDivergedLocalDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
 
 export const Route = createFileRoute("/")({
@@ -589,7 +589,7 @@ function KeepApp() {
     void runAi("start", async () => {
       const r = await fetchNextQuestion(aiContext([]));
       if (r.done) throw new Error("no question");
-      patch({ interviewQuestion: r.question, questionIndex: 0, interviewAnswers: [], interviewSummary: "" });
+      patch({ interviewQuestion: r.question, questionIndex: 0, interviewAnswers: [], interviewSummary: "", interviewSummaryOriginal: undefined });
     });
   };
   const startInterview = () => {
@@ -628,14 +628,21 @@ function KeepApp() {
     setInterviewInputFocused(false);
     void runAi("next", async () => {
       const r = await fetchNextQuestion(aiContext());
-      if (r.done) { patch({ interviewSummary: r.summary }); go("summary"); }
+      if (r.done) { patch({ interviewSummary: r.summary, interviewSummaryOriginal: undefined }); go("summary"); }
       else patch({ questionIndex: q + 1, interviewQuestion: r.question });
     });
   };
-  const createAiMessage = () => {
+  const updateInterviewSummary = (text: string) => setProject((p) => ({
+    ...p, interviewSummaryOriginal: p.interviewSummaryOriginal ?? p.interviewSummary, interviewSummary: text,
+  }));
+  const createAiMessage = (approvedSummary: string) => {
     go("messageGenerating");
     void runAi("draft", async () => {
-      const paragraphs = await fetchDraft(aiContext());
+      const paragraphs = await fetchDraft({
+        ...aiContext(),
+        approvedSummary: approvedSummary || undefined,
+        originalSummary: approvedSummary ? project.interviewSummaryOriginal ?? project.interviewSummary : undefined,
+      });
       patch({ messageParagraphs: paragraphs, messageSource: "ai", paragraphSpeakers: paragraphs.map((_,i) => project.contributors?.[i % Math.max(1,project.contributors.length)]?.id ?? "") });
       setActiveParagraph(0);
       setScreen("message");
@@ -663,7 +670,10 @@ function KeepApp() {
     try {
       const speaker=project.collaborativeCreative?project.contributors?.find(p=>p.id===project.paragraphSpeakers?.[activeParagraph]):undefined;
       const context=speaker?.story?{...aiContext(),relationship:speaker.story.relationship,contributors:[],answers:[...speaker.story.answers,...(speaker.story.written?[{question:"Your own words",transcript:speaker.story.written}]:[])]}:aiContext();
-      const suggestion = await fetchRevision(context, project.collaborativeCreative?[project.messageParagraphs[activeParagraph]??""]:project.messageParagraphs, project.collaborativeCreative?0:activeParagraph, request, project.collaborativeCreative?"section":scope);
+      const reviewedContext = !project.collaborativeCreative && project.messageSource === "ai" && project.interviewSummary.trim()
+        ? { ...context, approvedSummary: project.interviewSummary.trim(), originalSummary: project.interviewSummaryOriginal ?? project.interviewSummary }
+        : context;
+      const suggestion = await fetchRevision(reviewedContext, project.collaborativeCreative?[project.messageParagraphs[activeParagraph]??""]:project.messageParagraphs, project.collaborativeCreative?0:activeParagraph, request, project.collaborativeCreative?"section":scope);
       if(project.collaborativeCreative){const replacement=suggestion.paragraphs[0];suggestion.paragraphs=project.messageParagraphs.map((p,i)=>i===activeParagraph?replacement||p:p);suggestion.changedIndexes=replacement!==project.messageParagraphs[activeParagraph]?[activeParagraph]:[];}
       setAskSuggestion(suggestion);
     } catch {
@@ -2347,7 +2357,15 @@ function KeepApp() {
     {screen === "interview" && q === 0 && !project.interviewWelcomeSeen &&
       <KeepInterviewIntro onReady={acknowledgeInterviewTips} />}
     {screen === "summary" && <>{top()}
-      <KeepInterviewSummary summary={project.interviewSummary} aiReady={aiReady} onCreate={createAiMessage} onWrite={() => go("write")} />
+      <KeepInterviewSummary
+        summary={project.interviewSummary}
+        originalSummary={project.interviewSummaryOriginal}
+        aiReady={aiReady}
+        onChange={updateInterviewSummary}
+        onRefine={(summary, instruction) => fetchSummaryRefinement(aiContext(), summary, instruction)}
+        onCreate={createAiMessage}
+        onWrite={() => go("write")}
+      />
     </>}
     {screen === "messageGenerating" && <div className="relative flex keep-min-screen flex-col overflow-hidden px-7 pb-[max(40px,env(safe-area-inset-bottom))] pt-[max(36px,env(safe-area-inset-top))]">
       <div className="pointer-events-none absolute inset-x-[-25%] top-[20%] h-72 rounded-full bg-accent/[0.06] blur-3xl" />

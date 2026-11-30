@@ -13,6 +13,8 @@ export type InterviewContext = {
   intent: string;
   contributors?: string[];
   answers: { question: string; transcript: string }[];
+  approvedSummary?: string | undefined;
+  originalSummary?: string | undefined;
 };
 
 async function post<T>(body: BodyInit, json: boolean, url = URL_): Promise<T> {
@@ -531,6 +533,16 @@ export async function fetchClosingSuggestions(
   const unique = [...new Set((r.suggestions ?? []).filter((s): s is string => typeof s === "string").map(s => s.trim()).filter(s => s.length >= 10 && s.length <= 90))];
   if (unique.length !== 3) throw new Error("The three personal closing lines could not be generated.");
   return unique;
+}
+
+/** A proposed revision is not applied until the creator accepts it. */
+export async function fetchSummaryRefinement(ctx: InterviewContext, summary: string, instruction: string) {
+  const r = await post<{ summary?: string }>(JSON.stringify({
+    action: "refine_summary", ...ctx, summary, instruction,
+  }), true);
+  const edited = (r.summary ?? "").trim();
+  if (!edited || edited.length > 5000) throw new Error("empty or oversized summary revision");
+  return edited;
 }
 
 export async function fetchDraft(ctx: InterviewContext) {

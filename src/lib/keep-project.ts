@@ -103,6 +103,8 @@ export type KeepProject = {
   messageSource: "demo" | "own" | "ai" | null;
   interviewQuestion: string;
   interviewSummary: string;
+  /** The untouched generated summary, retained for comparison and restoration after edits. */
+  interviewSummaryOriginal?: string | undefined;
   writtenText: string;
   messageParagraphs: string[];
   /** Optional collaborative recording; existing Keeps remain single-voice. */
