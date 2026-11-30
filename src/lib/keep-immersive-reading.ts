@@ -66,23 +66,29 @@ export function readingFrameAtTime(frames: ReadingFrame[], time: number): number
   return 0;
 }
 
-export type LetterWord = { text: string; start: number; end: number };
+export type LetterWord = { text: string; start: number; end: number; speakerName?: string };
 
 /** Locate the authored word offset of each change of speaker, including
  * a returning contributor (A → B → A). Blank paragraphs do not create turns. */
-function speakerScript(paragraphs: string[], speakers: string[]) {
+function speakerScript(paragraphs: string[], speakers: string[], names: string[]) {
   const words: string[] = [];
   const breaks: number[] = [];
+  const turnNames: string[] = [];
+  let firstName = "";
   let prior = "";
   paragraphs.forEach((p, index) => {
     const next = p.trim().split(/\s+/u).filter(Boolean);
     if (!next.length) return;
     const speaker = speakers[index] ?? "";
-    if (words.length && prior && speaker && speaker !== prior) breaks.push(words.length);
+    if (!words.length) firstName = names[index]?.trim() ?? "";
+    if (words.length && prior && speaker && speaker !== prior) {
+      breaks.push(words.length);
+      turnNames.push(names[index]?.trim() ?? "");
+    }
     words.push(...next);
     prior = speaker;
   });
-  return { words, breaks };
+  return { words, breaks, firstName, turnNames };
 }
 
 const normalizedWord = (word: string) => word.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
@@ -140,17 +146,18 @@ export function makeTimedLetter(
   duration: number,
   speakerIds: string[] = [],
   speakerHandoffs: number[] = [],
+  speakerNames: string[] = [],
 ): LetterWord[][] {
   const seconds = Math.max(1, Number.isFinite(duration) ? duration : 150);
   const corrected = recoverCaptionTiming([], cues, seconds).cues
     .filter(cue => cue.text?.trim() && Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end > cue.start);
   const split = (text: string) => text.trim().split(/\s+/u).filter(Boolean);
-  const timed = (words: string[], start: number, end: number) => words.map((text, index) => ({
+  const timed = (words: string[], start: number, end: number): LetterWord[] => words.map((text, index) => ({
     text,
     start: start + (end - start) * index / words.length,
     end: start + (end - start) * (index + 1) / words.length,
   }));
-  const script = speakerScript(paragraphs, speakerIds);
+  const script = speakerScript(paragraphs, speakerIds, speakerNames);
   const handoffs = Array.from(new Set(speakerHandoffs.filter(t => Number.isFinite(t) && t > 0 && t < seconds))).sort((a,b) => a-b);
 
   if (!corrected.length) {
@@ -166,11 +173,15 @@ export function makeTimedLetter(
       const left = anchors[right-1]!, next = anchors[right]!;
       return left.time + (next.time-left.time) * (offset-left.word) / Math.max(1,next.word-left.word);
     };
+    const names = new Map([[0, script.firstName], ...script.breaks.map((word,i) => [word, script.turnNames[i]!] as [number, string])]);
     let count = 0;
     return groups.map(words => {
+      const speakerName = names.get(count);
       const start = at(count);
       count += words.length;
-      return timed(words, start, at(count));
+      const passage = timed(words, start, at(count));
+      if (speakerName && passage[0]) passage[0].speakerName = speakerName;
+      return passage;
     });
   }
 
@@ -195,6 +206,17 @@ export function makeTimedLetter(
     return words.findIndex(word => word.start >= time - .001);
   }) : aligned;
   const boundaries = new Set(indices.filter(index => index > 0 && index < words.length));
+  if (script.firstName && words[0]) words[0].speakerName = script.firstName;
+  // Only label identifiable turns. An unmatched or collapsed legacy handoff
+  // must not shift later names onto the wrong person's recording.
+  if (indices.length === script.turnNames.length) {
+    indices.forEach((index, i) => {
+      const speakerName = script.turnNames[i];
+      if (speakerName && boundaries.has(index) && indices.indexOf(index) === indices.lastIndexOf(index)) {
+        words[index]!.speakerName = speakerName;
+      }
+    });
+  }
 
   const letter: LetterWord[][] = [];
   let passage: LetterWord[] = [];

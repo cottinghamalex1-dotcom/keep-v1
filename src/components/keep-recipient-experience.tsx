@@ -218,6 +218,14 @@ export function KeepRecipientExperience({
       ? messageParagraphs.flatMap((p,i) => p.trim() ? [assignments[i] ?? ""] : [])
       : undefined;
   }, [paragraphSpeakers, speakerNames, messageParagraphs]);
+  const listeningNames = useMemo(() => {
+    if (speakerNames?.length && messageParagraphs?.length) {
+      return messageParagraphs.flatMap((p,i) => p.trim() ? [speakerNames[i] ?? ""] : []);
+    }
+    // A solo Keep uses its existing sender name. Never guess individual
+    // contributors when collaborative speaker metadata is missing.
+    return paragraphSpeakers !== undefined || speakerNames !== undefined ? [] : [from.trim()];
+  }, [speakerNames, paragraphSpeakers, messageParagraphs, from]);
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
@@ -649,7 +657,7 @@ export function KeepRecipientExperience({
 
   if (stage === "experience" && experience === "listen") {
     return <KeepListenAndRead
-      name={name} paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs}
+      name={name} paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs} speakerNames={listeningNames}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
       audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete}
       knownDuration={listenDuration} onToggle={toggleListen}
@@ -730,7 +738,7 @@ export function KeepRecipientExperience({
 
 type ListenReadProps = {
   name: string; paragraphs: string[]; captionCues: CaptionCue[];
-  speakerIds?: string[] | undefined; speakerHandoffs?: number[] | undefined;
+  speakerIds?: string[] | undefined; speakerHandoffs?: number[] | undefined; speakerNames?: string[] | undefined;
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
   listening: boolean; progress: number; complete: boolean;
@@ -740,10 +748,10 @@ type ListenReadProps = {
   onBuffering: () => void; onBufferEnded: () => void; issue: string; onAudioError: () => void;
 };
 
-function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, audioUrl, audioDuration, knownDuration, audioRef,
+function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, speakerNames, audioUrl, audioDuration, knownDuration, audioRef,
   listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete, issue, onAudioError }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
-  const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs]);
+  const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames]);
   // Reuse settled word elements. The visible word changes only its reveal,
   // not its layout, so earlier lines remain still as the next word appears.
   const settledWords = useMemo(() => letter.map(passage => passage.map((word, index) =>
@@ -764,6 +772,13 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
   const immersive = listening && !complete;
   const visible = letterAtTime(letter, elapsed, complete);
   const wordCount = visible.reduce((sum, passage) => sum + passage.length, 0);
+  const nextWord = letter[visible.length]?.[0];
+  const previousWord = letter[visible.length - 1]?.at(-1);
+  // Introduce a name during the music lead or available silence. For a
+  // gapless handoff it appears with the first (still unrevealed) word.
+  const labelTime = visible.length === 0 ? 0 : Math.min(nextWord?.start ?? seconds,
+    Math.max(previousWord?.end ?? 0, (nextWord?.start ?? seconds) - .65));
+  const upcomingSpeaker = !complete && !!nextWord?.speakerName && elapsed >= labelTime;
   const stamp = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
 
   useEffect(() => {
@@ -841,7 +856,7 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
       scrollFrame.current = window.requestAnimationFrame(glide);
     };
     scrollFrame.current = window.requestAnimationFrame(glide);
-  }, [wordCount, introduction, immersive, complete]);
+  }, [wordCount, upcomingSpeaker, introduction, immersive, complete]);
 
   useEffect(() => {
     if (immersive) pauseControl.current?.focus({ preventScroll: true });
@@ -873,14 +888,17 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
       {issue && !immersive && <p role="alert" className="mx-auto max-w-sm px-7 pt-4 text-center text-sm leading-6 text-[#F7F5F2]">{issue}</p>}
       {!introduction && <div ref={scroll} className="keep-living-letter__scroll">
         <article className="keep-living-letter__paper" aria-label="Written message">
-          {!visible.length && immersive && letter.length > 0 && <span ref={pen} className="keep-living-letter__pen" aria-hidden="true" />}
-          {visible.map((passage, i) => {
-            const current = i === visible.length - 1;
-            const last = passage[passage.length - 1]!;
+          {!visible.length && !upcomingSpeaker && immersive && letter.length > 0 && <span ref={pen} className="keep-living-letter__pen" aria-hidden="true" />}
+          {letter.slice(0, visible.length + Number(upcomingSpeaker)).map((group, i) => {
+            const passage = visible[i] ?? [];
+            const speakerName = group[0]?.speakerName;
+            const current = !upcomingSpeaker && i === visible.length - 1;
+            const labelOnly = passage.length === 0;
+            const last = passage[passage.length - 1];
             const lastIndex = passage.length - 1;
-            const reveal = complete ? 1 : letterWordRevealAtTime(last, elapsed);
+            const reveal = complete || !last ? 1 : letterWordRevealAtTime(last, elapsed);
             const words = settledWords[i]?.slice(0, current ? lastIndex : passage.length) ?? [];
-            if (current) words.push(
+            if (current && last) words.push(
               <Fragment key={lastIndex}>{lastIndex > 0 ? " " : ""}
                 <span className="keep-living-letter__word">
                   <span className="keep-living-letter__ink"
@@ -890,7 +908,10 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
                 </span>
               </Fragment>
             );
-            return <p key={i} className="keep-living-letter__paragraph">{words}</p>;
+            return <Fragment key={i}>
+              {speakerName && <div className="keep-living-letter__speaker">{speakerName}{labelOnly && <span ref={pen} className="keep-living-letter__anchor" aria-hidden="true" />}</div>}
+              {!labelOnly && <p className="keep-living-letter__paragraph">{words}</p>}
+            </Fragment>;
           })}
         </article>
       </div>}

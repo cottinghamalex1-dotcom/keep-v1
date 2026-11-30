@@ -56,6 +56,14 @@
   padding: 27dvh clamp(26px, 8vw, 49px) 42dvh;
   overflow-wrap: anywhere;
 }
+.keep-living-letter__speaker {
+  margin: 0 0 10px;
+  color: #D7C5AF;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
 .keep-living-letter__paragraph {
   margin: 0 0 1.25em;
   font-family: var(--font-display), Georgia, serif;
