@@ -21,7 +21,7 @@
   padding: 40px 0 12px;
 }
 .keep-return-cover__dedication {
-  padding: 10px 0 clamp(40px, 8vh, 72px);
+  padding: 10px 0 clamp(32px, 6vh, 50px);
   text-align: center;
 }
 .keep-return-cover__dedication h1 {
@@ -33,13 +33,6 @@
   text-wrap: balance;
 }
 .keep-return-cover__dedication h1 span { font-style: italic; }
-.keep-return-cover__dedication p {
-  margin-top: 17px;
-  color: #766557;
-  font-family: var(--font-display), Georgia, serif;
-  font-size: 19px;
-  font-style: italic;
-}
 /* Reuse the homepage's signature dark, inset-framed luxury surface.
    Only the composition and play affordance are specific to the recipient. */
 .keep-return-cover__watch {

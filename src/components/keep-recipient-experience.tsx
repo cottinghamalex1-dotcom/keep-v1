@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
 import { KeepReturnCover } from "@/components/keep-return-cover";
+import type { KeepCoverDetails } from "@/components/keep-cover-details";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
@@ -29,6 +30,8 @@ type Props = {
   from: string;
   year: string;
   subtitle?: string | undefined;
+  /** Authored physical-card identity, shown only on the recipient landing covers. */
+  coverDetails?: KeepCoverDetails | undefined;
   openingMessage?: string | undefined;
   closingLine?: string | undefined;
   media?: PlayerMedia[] | undefined;
@@ -87,6 +90,7 @@ export function KeepRecipientExperience({
   from,
   year,
   subtitle,
+  coverDetails,
   openingMessage,
   closingLine,
   media,
@@ -123,6 +127,8 @@ export function KeepRecipientExperience({
   onRefreshMedia,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
+  const identity: KeepCoverDetails = coverDetails ?? { from, date: year, occasion: subtitle };
+  const coverName = identity.recipient?.trim() || name;
   const onlineAvailable = !!audioUrl && !!media?.length;
   const [useSavedFilm,setUseSavedFilm] = useState(false);
   const renderedVideoUrl = !preferOnline || !onlineAvailable || useSavedFilm ? savedFilmUrl : undefined;
@@ -638,7 +644,7 @@ export function KeepRecipientExperience({
         onPlaybackError={preferOnline ? onlinePlaybackFailed : undefined}
         onOpeningFrameReady={() => { setOpeningFrameReady(true); }}
         onPlaybackStarted={reportExperience} />}
-      {publicCover && stage === "choose" && <KeepReturnCover name={name} from={from} year={year}
+      {publicCover && stage === "choose" && <KeepReturnCover name={coverName} details={identity}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}
         onSavedFilm={preferOnline && onlineAvailable && savedFilmUrl ? watchSavedFilm : undefined}
@@ -653,7 +659,7 @@ export function KeepRecipientExperience({
         style={cinematicState ? { opacity: openingSeeking && retainedOpening ? 1 : openingFrame.coverOpacity, pointerEvents: "none", visibility: retainedOpening && !cinematicActive ? "hidden" : "visible" } : undefined}
         className={`absolute inset-0 z-[70] ${cinematicState ? "" : "transition-opacity duration-[850ms] ease-in-out motion-reduce:duration-0"} ${watching && openingFrameReady && !cinematicActive ? "pointer-events-none opacity-0" : "opacity-100"}`}>
         <KeepFirstPlayReveal
-          name={name} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
+          name={publicCover && !watching ? coverName : name} details={publicCover && !watching ? identity : undefined} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
           cinematic={cinematicState}
           visualStyle={style}
           camera={coverCamera}

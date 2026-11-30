@@ -2,6 +2,7 @@ import { KeepRecipientExperience } from "@/components/keep-recipient-experience"
 import { coverPhotos, selectedKeepCover } from "@/lib/keep-cover-photo";
 import { recipientVoiceMix } from "@/lib/keep-voice-profiles";
 import { authoredKeepSender } from "../../supabase/functions/keep-publish/sender";
+import { engravingValues } from "@/lib/keep-card-engraving";
 import type { PublishedProject } from "@/lib/keep-publish";
 
 /** Recipients and contributors see the same authored Keep. Only the recipient
@@ -10,7 +11,18 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
   const cover = selectedKeepCover(coverPhotos(project.memories), project.coverPhotoId);
   const readMedia=project.readMemoryOrder.map(id=>project.memories.find(m=>m.id===id)).filter((m):m is PublishedProject['memories'][number]=>!!m);
   for(const m of project.memories) if(!readMedia.some(x=>x.id===m.id))readMedia.push(m);
-  return <KeepRecipientExperience key={experienceKey} name={project.recipientName} from={authoredKeepSender(project)} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
+  const sender = authoredKeepSender(project);
+  const card = engravingValues(project.cardEngraving, project.cardEngravingLayout);
+  const cardRecipient = card.to.trim().replace(/^TO\s+/i, "").trim();
+  const coverDetails = {
+    // Keep the creator's natural name casing unless the card uses a different addressee.
+    recipient: cardRecipient && cardRecipient.toLowerCase() !== project.recipientName.trim().toLowerCase() ? cardRecipient : project.recipientName,
+    title: card.title,
+    occasion: project.occasion,
+    from: card.from.trim().replace(/^FROM(?:\s+|$)/i, "").trim() || sender,
+    date: card.date,
+  };
+  return <KeepRecipientExperience coverDetails={coverDetails} key={experienceKey} name={project.recipientName} from={sender} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
     paragraphSpeakers={project.voiceMode === 'together' ? project.paragraphSpeakers : undefined}
     speakerHandoffs={project.voiceMode === 'together' ? project.speakerHandoffs : undefined}
     coverPhotoUrl={cover?.url} coverPhotoIndex={cover ? project.memories.findIndex(moment => moment.id === cover.id) : undefined} subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} preferOnline onRefreshMedia={onRefreshMedia} audioDuration={project.voiceDuration}

@@ -1,11 +1,11 @@
 import { useId, useState } from "react";
 import { ArrowRight, AudioLines, Feather, Images, Play } from "lucide-react";
+import { KeepCoverDetails, type KeepCoverDetails as CoverDetails } from "./keep-cover-details";
 import "./keep-return-cover.css";
 
 type Props = {
   name: string;
-  from: string;
-  year: string;
+  details: CoverDetails;
   onWatch: () => void;
   onListen: () => void;
   onRead: () => void;
@@ -18,8 +18,7 @@ type Props = {
 
 /** A personal letter cover, not a navigation menu. The film is always the
  * primary invitation, with quieter, editorial ways to revisit the gift. */
-export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue, onRefreshMedia }: Props) {
-  const author = from.trim();
+export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue, onRefreshMedia }: Props) {
   const recipient = name.trim() || "You";
   const id = useId();
   const [failedPhoto, setFailedPhoto] = useState<string>();
@@ -30,8 +29,7 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
       <div className="keep-return-cover__body">
         <div className="keep-return-cover__dedication">
           <h1>For <span>{recipient}.</span></h1>
-          {author && <p>With love, {author}</p>}
-          {!author && year && <p>{year}</p>}
+          <KeepCoverDetails {...details} />
         </div>
         <button type="button" className="keep-home-create-cta keep-return-cover__watch" onClick={onWatch}
           aria-label="Experience your Keep — Watch, Listen & Read">

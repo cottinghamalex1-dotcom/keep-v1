@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { cinematicOpeningFrame, type OpeningCoverCamera } from "@/lib/keep-cinematic-opening";
 import { ArrowLeft, LoaderCircle, Play } from "lucide-react";
+import { KeepCoverDetails, type KeepCoverDetails as CoverDetails } from "./keep-cover-details";
 import "./keep-first-play-reveal.css";
 
 type Props = {
   name: string;
+  details?: CoverDetails | undefined;
   coverPhotoUrl?: string | undefined;
   onOpen: () => void;
   opening?: boolean;
@@ -22,6 +24,7 @@ type Props = {
  */
 export function KeepFirstPlayReveal({
   name,
+  details,
   coverPhotoUrl,
   onOpen,
   opening = false,
@@ -74,6 +77,7 @@ export function KeepFirstPlayReveal({
       <div className="keep-first-play__center">
         <p className="keep-first-play__eyebrow" style={frame ? { opacity: frame.eyebrowOpacity } : undefined}>A KEEP FOR</p>
         <h1 className="keep-first-play__name" style={frame ? { opacity: frame.nameOpacity, transform: `translateY(${-17.5 * frame.nameLift}dvh) scale(${1 - .42 * frame.nameLift})` } : undefined}>{recipient}</h1>
+        {!active && !opening && details && <KeepCoverDetails {...details} />}
       </div>
 
       {frame && frame.words.length > 0 && (

@@ -46,6 +46,49 @@ describe("personal Keep cover on repeat visits", () => {
     expect(screen.getByRole("button", { name: "Hear their words" })).toBeEnabled();
   });
 
+  it("identifies a published Keep by the saved card title, addressee, sender, occasion and date before and after playback", () => {
+    const project = { ...newProject(), recipientName: "Hannah", occasion: "Anniversary",
+      cardEngraving: ["TO HANNAH", "FROM ALEX", "DEC 1 2026"],
+      cardEngravingLayout: { title: "Our next chapter", order: ["title", "to", "from", "date"] },
+      memories: [], voiceDuration: 0, messageParagraphs: ["You are so loved."] } as PublishedProject;
+    const { unmount } = render(<KeepPublishedExperience project={project} experienceKey="anniversary" onFirstExperience={vi.fn()} />);
+    for (const detail of ["Our next chapter", "Anniversary", "From ALEX", "DEC 1 2026"])
+      expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hannah" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    for (const detail of ["Our next chapter", "Anniversary", "From ALEX", "DEC 1 2026"])
+      expect(screen.getByText(detail)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "For Hannah." })).toBeInTheDocument();
+    unmount();
+    const { cardEngravingLayout: _layout, ...legacyProject } = project;
+    render(<KeepPublishedExperience project={{...legacyProject, occasion: "Birthday"}} experienceKey="birthday" recipientPreview />);
+    expect(screen.getByText("Birthday")).toBeInTheDocument();
+    expect(screen.queryByText("Our next chapter")).not.toBeInTheDocument();
+  });
+
+  it("uses a saved occasion for older cards and never invents missing names or dates", () => {
+    const project = { ...newProject(), recipientName: "Hannah", occasion: "Thank you", memories: [],
+      voiceDuration: 0, messageParagraphs: ["You are so loved."] } as PublishedProject;
+    render(<KeepPublishedExperience project={project} experienceKey="old-keep" recipientPreview />);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    expect(screen.getByText("Thank you")).toBeInTheDocument();
+    expect(screen.queryByText(/^From /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/2026/)).not.toBeInTheDocument();
+  });
+
+  it("prefers the card's addressee and sender, with contributor names as a fallback", () => {
+    const project = { ...newProject(), recipientName: "Diane", occasion: "Birthday", voiceMode: "together",
+      contributors: [{id: "a", name: "Alex"}, {id: "h", name: "Hannah"}],
+      cardEngraving: ["Nanny", "The grandkids", "NOV 2026"], memories: [],
+      voiceDuration: 0, messageParagraphs: ["You are so loved."] } as PublishedProject;
+    const { rerender } = render(<KeepPublishedExperience project={project} experienceKey="card-recipient" recipientPreview />);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    expect(screen.getByRole("heading", {name: "For Nanny."})).toBeInTheDocument();
+    expect(screen.getByText("From The grandkids")).toBeInTheDocument();
+    rerender(<KeepPublishedExperience project={{...project, cardEngraving: ["Nanny", "", "NOV 2026"]}} experienceKey="card-recipient" recipientPreview />);
+    expect(screen.getByText("From Alex & Hannah")).toBeInTheDocument();
+  });
+
   it("uses the personal cover on every revisit, never autoplays again, and starts the film in one tap", async () => {
     const play = vi.mocked(HTMLMediaElement.prototype.play);
     const first = render(<KeepRecipientExperience {...props} />);
@@ -55,7 +98,8 @@ describe("personal Keep cover on repeat visits", () => {
     play.mockClear();
     play.mockResolvedValue(undefined);
     const { container } = render(<KeepRecipientExperience {...props} />);
-    expect(screen.getByText("With love, Alex")).toBeInTheDocument();
+    expect(screen.getByText("From Alex")).toBeInTheDocument();
+    expect(screen.getByText("2026")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
     expect(play).not.toHaveBeenCalled();
     const video = container.querySelector("video")!;
