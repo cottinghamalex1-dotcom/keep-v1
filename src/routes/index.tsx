@@ -73,7 +73,7 @@ import { relationshipGroups, chosenKeepRecipientRelationship } from "@/lib/keep-
 import { checkKeepVideo, KEEP_VIDEO_MAX_BYTES, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, readKeepVideoDuration } from "@/lib/keep-video-upload";
 import { compressKeepVideo, keepCompressedSizeText, shouldCompressKeepVideo } from "@/lib/keep-video-compression";
 import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from "@/lib/keep-photo-optimization";
-import { countKeepWords, estimateKeepSeconds, formatKeepTime, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
+import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings } from "@/lib/keep-media-store";
@@ -1217,7 +1217,6 @@ function KeepApp() {
   // Narration-first photo guidance: use the real voice recording when available,
   // otherwise estimate speaking time from the current message at a brisk reading pace.
   const narrationWordCount = countKeepWords(project.messageParagraphs.join(" "));
-  const intendedSpeakingTime = formatKeepTime(estimateKeepSeconds(narrationWordCount));
   const estimatedNarrationSec = narrationWordCount ? estimateKeepSeconds(narrationWordCount) : 0;
   const recordedNarrationSec = rec && !rec.demo && rec.durationSec > 0 ? rec.durationSec : 0;
   const guidanceSeconds = recordedNarrationSec || estimatedNarrationSec;
@@ -2462,9 +2461,9 @@ function KeepApp() {
       <section role="dialog" aria-modal="true" aria-labelledby="record-tips-title" aria-describedby="record-tips-intro" className="flex max-h-[calc(100dvh-32px)] w-full max-w-[440px] flex-col overflow-hidden rounded-[22px] border border-[#E6DED3] bg-[#F7F5F2] text-[#0B0B0B] shadow-[0_24px_80px_rgba(0,0,0,.35)]">
         <div className="min-h-0 overflow-y-auto px-7 pt-7 sm:px-9 sm:pt-9">
           <div className="mb-6 flex size-11 items-center justify-center rounded-full border border-[#D8C5AC] bg-[#EAE1D7]"><Mic className="size-5 text-[#6A5849]" strokeWidth={1.65} /></div>
-          <h2 id="record-tips-title" className="font-display text-[clamp(35px,9vw,44px)] leading-[1.04] tracking-[-.035em]">Before you record.</h2>
+          <p className="mb-2 text-[10px] font-semibold uppercase tracking-[.16em] text-[#806B57]">Next step · Recording</p>
+          <h2 id="record-tips-title" className="font-display text-[clamp(35px,9vw,44px)] leading-[1.04] tracking-[-.035em]">{isTogether ? "Time to capture your voices." : "Time to capture your voice."}</h2>
           <p id="record-tips-intro" className="mt-4 max-w-[34ch] text-[14px] leading-6 text-[#746E67]">{isTogether ? "Each person records their own section. Pass the phone around, and Keep will combine your voices." : "It doesn't need to sound perfect. It just needs to sound like you."}</p>
-          <p className="mt-3 text-[12px] leading-5 text-[#746E67]">Your message is about {intendedSpeakingTime} when read naturally. {isTogether ? "For all voices combined, " : ""}{KEEP_TARGET_LENGTH} for the finished Keep, including the opening and ending, is a great guide, not a rule.</p>
           <div className="mt-7 divide-y divide-[#DDD5CB] border-y border-[#DDD5CB]">
             {([
               ["Find a quiet space", "Silence notifications and keep your phone about 6–12 inches away."],
