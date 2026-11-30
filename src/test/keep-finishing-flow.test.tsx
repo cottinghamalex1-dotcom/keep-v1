@@ -66,12 +66,14 @@ describe("restored finishing touches", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build My Keep" }));
     expect(build).not.toHaveBeenCalled();
   });
-  it("mounts finishing choices unconditionally at the shared route and retains every editor tool", () => {
+  it("mounts finishing choices unconditionally at the shared route and retains the regular editing tools without a selfie tab", () => {
     const route = readFileSync("src/routes/index.tsx", "utf8");
     expect(route).toContain('screen === "storyStyle" && <>{top()}<KeepFinishingChoices');
     expect(route).not.toMatch(/KeepCreativeChoices|KeepCreativeLevelSelector|KeepCreativeReady|currentCreativeLevel|curatedCreativeSettings/);
     const tools = route.slice(route.indexOf('<nav className="keep-studio-tools keep-studio-tools--full"'));
-    for (const label of ["Photos", "Captions", "Music", "Voice", "Style", "Selfie", "Words"]) expect(tools).toContain('label: "' + label + '"');
+    for (const label of ["Photos", "Captions", "Music", "Voice", "Style", "Words"]) expect(tools).toContain('label: "' + label + '"');
+    expect(tools).not.toContain('label: "Selfie"');
+    expect(route).not.toMatch(/KeepSelfieEditor|recordSelfieFromEditor|setEditorPanel\("Selfie"\)/);
     expect(newProject().creativeLevel).toBeUndefined();
   });
 });

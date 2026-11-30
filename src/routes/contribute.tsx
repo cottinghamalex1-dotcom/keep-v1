@@ -262,7 +262,7 @@ export function KeepRemoteContributor() {
         {pending.length>0?<ArrowRight className="size-[17px]"/>:<Check className="size-[17px]"/>}
       </span>
     </button>
-    <KeepSelfieBackup open={selfieBackupOpen} momentCount={0}
+    <KeepSelfieBackup open={selfieBackupOpen} momentCount={invite.mediaCount??0}
       onClose={()=>setSelfieBackupOpen(false)} onVoice={()=>beginRecording(false)} onSelfie={()=>beginRecording(true)}/>
   </main>;
   if(!pending.length)return <main className="flex min-h-dvh flex-col items-center justify-center bg-[#F7F5F2] px-7 text-center text-[#30271F]">

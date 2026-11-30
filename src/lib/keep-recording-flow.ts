@@ -14,11 +14,11 @@ export function nextAfterMessage(project: KeepProject, returningToEditor: boolea
   return returningToEditor || hasSavedVoice(project) ? "recordPrep" : "memories";
 }
 
-/** The suggestion is a guide, not a required minimum. Only offer the backup once they choose to continue. */
-export function nextAfterMedia(project: KeepProject, momentCount: number, suggestedMinimum: number): "storyStyle" | "recordPrep" | "offerSelfie" {
+/** Only offer a camera backup after the creator continues with no personal media. */
+export function nextAfterMedia(project: KeepProject, momentCount: number): "storyStyle" | "recordPrep" | "offerSelfie" {
   if (project.finalVoiceRecording || usesRemoteRecording(project)) return "storyStyle";
   if (hasSavedVoice(project)) return "recordPrep";
-  return momentCount < Math.max(1, suggestedMinimum) ? "offerSelfie" : "recordPrep";
+  return momentCount === 0 ? "offerSelfie" : "recordPrep";
 }
 
 export function nextAfterVoice(project: KeepProject): "storyStyle" | "memories" {

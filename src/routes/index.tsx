@@ -39,7 +39,6 @@ import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
-import { KeepSelfieEditor } from "@/components/keep-selfie-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { hasSavedVoice, nextAfterMessage, nextAfterMedia, nextAfterVoice, resumeKeepRecordingFlow, usesRemoteRecording } from "@/lib/keep-recording-flow";
 import { composeSelfieStory, withoutSelfieScenes } from "@/lib/keep-selfie-story";
@@ -58,7 +57,7 @@ import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { KeepPlayer, memoryImages, memoryLabels } from "@/components/keep-player";
@@ -94,7 +93,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "home" | "you" | "detail" | "recipient" | "occasion" | "voices" | "intent" | "collaboration" | "path" | "interview" | "summary" | "messageGenerating" | "write" | "message" | "recordPrep" | "record" | "groupRecord" | "remoteInvite" | "recorded" | "memories" | "framing" | "storyStyle" | "generating" | "editor" | "preview" | "recipientReveal" | "recipientPreview" | "giveReady" | "card" | "success";
-type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Selfie" | "Words";
+type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Words";
 const creationScreens: Screen[] = ["recipient", "occasion", "voices", "intent", "collaboration", "path", "interview", "summary", "messageGenerating", "write", "message", "recordPrep", "record", "groupRecord", "remoteInvite", "recorded", "memories", "framing", "storyStyle", "generating", "editor", "preview", "recipientPreview", "card", "success"];
 const resumeScreen = (s: string): Screen => resumeKeepCreationStage(s) as Screen;
 
@@ -224,7 +223,8 @@ function KeepApp() {
   const setGroupPartIndex=(index:number)=>setProject(p=>({...p,groupPartIndex:index}));
   const [recordRestartNonce,setRecordRestartNonce]=useState(0);
   const [selfieBackupOpen, setSelfieBackupOpen] = useState(false);
-  const selfieSelected = project.recordingVisualMode === "selfie";
+  const personalMedia = (project.selfieBaseMedia?.length?project.selfieBaseMedia:project.memories).filter((m) => m.source !== "text" && !m.isSelfie);
+  const selfieSelected = project.recordingVisualMode === "selfie" && personalMedia.length === 0;
   const [groupBusy, setGroupBusy] = useState(false);
   const [frame, setFrame] = useState(0);
   const [editorPlaying, setEditorPlaying] = useState(false);
@@ -472,7 +472,7 @@ function KeepApp() {
       void recorder.prepareSelfie();
     }
   }, [screen, selfieSelected, recorder.supported, recorder.prepareSelfie, groupPartIndex]);
-  useEffect(() => { if (screen !== "memories" && screen !== "framing") setSelfieBackupOpen(false); }, [screen]);
+  useEffect(() => { if (screen !== "memories" || personalMedia.length > 0) setSelfieBackupOpen(false); }, [screen, personalMedia.length]);
   useEffect(() => { if (screen !== "write" && screen !== "intent" && dictationRef.current) { dictationRef.current.stop(); dictationRef.current = null; setDictating(false); } }, [screen]);
   useEffect(() => {
     if (screen === "editor" && returnToEditorAfterRecording) setReturnToEditorAfterRecording(false);
@@ -1250,7 +1250,6 @@ function KeepApp() {
   };
   // ---- Memories ----
   const [styleTouched, setStyleTouched] = useState(false);
-  const personalMedia = (project.selfieBaseMedia?.length?project.selfieBaseMedia:project.memories).filter((m) => m.source !== "text" && !m.isSelfie);
   const photoCount = personalMedia.filter(m => m.kind === "image").length;
   const videoCount = personalMedia.filter(m => m.kind === "video").length;
   // Narration-first photo guidance: use the real voice recording when available,
@@ -1538,21 +1537,9 @@ function KeepApp() {
       throw error;
     }
   };
-  // The only explicit retake route lives in the editor, never in photo selection.
-  const recordSelfieFromEditor = () => {
-    if (usesRemoteRecording(project)) {
-      toast.info("Remote contributors can add selfie video from their private invitation.");
-      go("remoteInvite"); return;
-    }
-    if (hasSavedVoice(project) && !window.confirm("Recording a new synced selfie will replace your current narration. Continue?")) return;
-    setReturnToEditorAfterRecording(true);
-    patch({ recordingVisualMode: "selfie" });
-    setGroupPartIndex(0);
-    go(isTogether ? "groupRecord" : "record");
-  };
   const continueToRecording = (mode: "photos" | "selfie") => {
     setSelfieBackupOpen(false);
-    patch({ recordingVisualMode: mode });
+    patch({ recordingVisualMode: personalMedia.length ? "photos" : mode });
     go("recordPrep");
   };
   const beginFramingReview = (origin: NonNullable<KeepProject["framingReviewOrigin"]>) => {
@@ -1562,7 +1549,7 @@ function KeepApp() {
     go("framing");
   };
   const completeMediaReview = () => {
-    const next = nextAfterMedia(project, personalMedia.length, minRecommendedMoments);
+    const next = nextAfterMedia(project, personalMedia.length);
     if (next === "offerSelfie") setSelfieBackupOpen(true);
     else if (next === "recordPrep") continueToRecording(hasSavedVoice(project) ? project.recordingVisualMode ?? "photos" : "photos");
     else { setStyleTouched(false); go("storyStyle"); }
@@ -1595,13 +1582,13 @@ function KeepApp() {
   const removeMemory = (i: number) => {
     const item = (frames.length ? frames : shown)[i];
     if (!item) return;
-    if (item.isSelfie) { setEditorPanel("Selfie"); toast.info("Edit or hide the selfie in the Selfie Video controls."); return; }
+    if (item.isSelfie) return;
     removeMomentById(item.id);
   };
   const moveMemory = (from: number, to: number) => {
     const list = [...(frames.length ? frames : shown)];
     if (to < 0 || to >= list.length || from === to) return;
-    if(list[from]?.isSelfie||list[to]?.isSelfie){toast.info("Use Selfie Video to arrange the opening and closing moments.");return;}
+    if(list[from]?.isSelfie||list[to]?.isSelfie)return;
     const [m] = list.splice(from, 1);
     if (!m) return;
     list.splice(to, 0, m);
@@ -1622,7 +1609,7 @@ function KeepApp() {
   const duplicateMoment = async (index:number, firstDuration?:number, secondDuration?:number) => {
     const item = shown[index];
     if (!item) return;
-    if(item.isSelfie){setEditorPanel("Selfie");toast.info("Use the Selfie Video editor to change selfie footage.");return;}
+    if(item.isSelfie)return;
     const id = newId("media");
     let persisted = item.persisted;
     let url = item.url;
@@ -2756,8 +2743,8 @@ function KeepApp() {
       onTrim={(id, trim) => setProject(previous => updateMomentTrim(previous, id, trim))}
       onComplete={completeFramingReview}
     /></>}
-    {(screen === "memories" || screen === "framing") && <KeepSelfieBackup open={selfieBackupOpen} momentCount={personalMedia.length}
-      onClose={() => { setSelfieBackupOpen(false); if (screen === "framing") back(); }}
+    {screen === "memories" && <KeepSelfieBackup open={selfieBackupOpen} momentCount={personalMedia.length}
+      onClose={() => setSelfieBackupOpen(false)}
       onVoice={() => continueToRecording("photos")}
       onSelfie={() => continueToRecording("selfie")} />}
     {screen === "storyStyle" && <>{top()}<KeepFinishingChoices
@@ -2952,26 +2939,6 @@ function KeepApp() {
         onRemove={() => removeMemory(frame % shown.length)}
       />}
 
-      {editorPanel === "Selfie" && <KeepSelfieEditor
-        takes={project.selfieVideos??[]}
-        settings={project}
-        hasOtherMoments={(project.selfieBaseMedia?.length?project.selfieBaseMedia:withoutSelfieScenes(project.memories)).filter(item=>item.source!=="text").length>0}
-        onClose={()=>{setEditorExpanded(false);setEditorPanel(null);}}
-        onChange={updates=>setProject(old=>({...old,...updates,
-          memories:composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],
-            old.finalVoiceRecording?.durationSec??150,{...old,...updates})}))}
-        onRecord={recordSelfieFromEditor}
-        onRemove={id=>{
-          if(!window.confirm("Remove this selfie video from your Keep? The voice recording stays unchanged."))return;
-          setProject(old=>{
-            const selfies=(old.selfieVideos??[]).filter(item=>item.id!==id);
-            return {...old,selfieVideos:selfies,
-              memories:composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),selfies,
-                old.finalVoiceRecording?.durationSec??150,old)};
-          });
-        }}
-      />}
-
       {editorPanel === "Voice" && <KeepVoiceEditor
         advanced
         hasVoice={!!rec?.audioUrl && !rec.demo}
@@ -3001,11 +2968,11 @@ function KeepApp() {
       </section>}
       </div>
       <nav className="keep-studio-tools keep-studio-tools--full" aria-label="Editing tools">
-        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
+        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
           stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false);
           // The caption and photo fields must not jump to another scene
           // mid-edit when the narration advances in the background.
-          if (panel === "Captions" || panel === "Memories" || panel === "Selfie" || panel === "Words") {
+          if (panel === "Captions" || panel === "Memories" || panel === "Words") {
             setEditorPlaying(false);
             editorAudioRef.current?.pause();
           }
