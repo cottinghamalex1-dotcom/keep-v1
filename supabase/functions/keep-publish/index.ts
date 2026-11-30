@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { manifestSchema, ownedPaths, publishedCoverPhotoId } from './schema.ts';
+import { authoredKeepSender, accountSenderFirstName } from './sender.ts';
 import {renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS} from './revision.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
 const admin=createClient(endpoint,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
@@ -7,6 +8,19 @@ const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'au
 const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}});
 const fail=(message:string,status=400)=>reply({error:message},status);
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+// Only look up the owner of a verified Keep (or the authenticated publisher).
+// Only the first-name attribution is returned; never profile or account details.
+async function accountSender(ownerId: string, metadata?: unknown) {
+  try {
+    const {data} = await admin.from('keep_profiles').select('display_name').eq('user_id',ownerId).maybeSingle();
+    const name = accountSenderFirstName(data?.display_name, metadata);
+    if (name || metadata) return name;
+    const {data:account} = await admin.auth.admin.getUserById(ownerId);
+    return accountSenderFirstName(undefined, account.user?.user_metadata);
+  } catch {
+    return accountSenderFirstName(undefined, metadata);
+  }
+}
 Deno.serve(async(req:Request)=>{
   if(req.method==='OPTIONS') return new Response(null,{headers:cors});
   if(req.method!=='POST') return fail('Method not allowed',405);
@@ -21,6 +35,9 @@ Deno.serve(async(req:Request)=>{
       const parsed=manifestSchema.safeParse(keep.published_project);
       if(!parsed.success) return fail('This Keep needs to be published again by its creator.',409);
       const project=parsed.data;
+      // Resolve older Keeps with an empty engraving without changing the saved
+      // manifest, film revision, recipient link or the physical card.
+      const senderName = authoredKeepSender(project) || await accountSender(keep.owner_id);
       const paths=ownedPaths(project,keep.owner_id,keep.id);
       const {data:signed,error:signError}=await admin.storage.from('keep-media').createSignedUrls(paths,86400);
       if(signError||!signed||signed.some(s=>s.error||!s.signedUrl)) return fail('A memory could not load. Please try again.',503);
@@ -48,7 +65,7 @@ Deno.serve(async(req:Request)=>{
       } catch { /* An unavailable archive must not block online playback. */ }
       // The cover is resolved from the same owner-selected ID as the library
       // thumbnails. It is not part of the immutable film revision above.
-      return reply({project:{...settings,coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
+      return reply({project:{...settings,...(senderName ? {senderName} : {}),coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
     }
     if(body.action!=='publish') return fail('Unknown action',404);
     const auth=req.headers.get('Authorization');
@@ -60,6 +77,12 @@ Deno.serve(async(req:Request)=>{
     const parsed=manifestSchema.safeParse(body.project);
     if(!parsed.success) return fail('Some Keep details are missing or invalid. Return to the editor and try again.');
     const project=parsed.data;
+    // Snapshot the default signature for new publications. An explicit sender
+    // or contributor selection always takes precedence over the account name.
+    if (!authoredKeepSender(project)) {
+      const senderName = await accountSender(user.id, user.user_metadata);
+      if (senderName) project.senderName = senderName;
+    }
     let paths:string[];try {paths=ownedPaths(project,user.id,body.keepId);} catch{return fail('These memories do not belong to this Keep.',403);}
     // Paid enforcement is enabled only when the Stripe checkout rollout has passed testing.
     if (Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT') === 'true') {
