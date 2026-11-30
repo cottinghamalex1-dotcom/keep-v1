@@ -6,10 +6,13 @@ export function getKeepEntryIntent(search: string) {
   const editId = params.get("edit") || null;
   const resumeRequested = params.get("resume") === "1" || !!editId;
   const createRequested = params.get("create") === "1";
+  const collaborationFinishRequested = !!editId && params.get("collaboration") === "finish";
+  const finalTouchesRequested = !!editId && params.get("final") === "1";
   return {
     editId,
-    collaborationFinishRequested: !!editId && params.get("collaboration") === "finish",
-    finalTouchesRequested: !!editId && params.get("final") === "1",
+    collaborationFinishRequested,
+    finalTouchesRequested,
+    editorRequested: !!editId && !collaborationFinishRequested && !finalTouchesRequested,
     resumeRequested,
     createRequested,
     // Do not restore photos, voice or cloud drafts just to open Home.

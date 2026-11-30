@@ -340,7 +340,7 @@ function KeepApp() {
   useEffect(() => {
     let cancelled = false;
     const initialize = async () => {
-      const { editId, collaborationFinishRequested, finalTouchesRequested, resumeRequested, createRequested, redirectToDashboard } = getKeepEntryIntent(window.location.search);
+      const { editId, collaborationFinishRequested, finalTouchesRequested, editorRequested, resumeRequested, createRequested, redirectToDashboard } = getKeepEntryIntent(window.location.search);
       // A normal home visit should not restore a personal draft or show film-loading copy.
       if (redirectToDashboard) {
         window.location.replace("/app");
@@ -442,7 +442,12 @@ function KeepApp() {
       }
       if (resumeRequested) {
         if (!next?.active) { setResumeError("There isn't a saved draft to continue yet."); return; }
-        const stage = resumeKeepRecordingFlow(next, finalTouchesRequested) as Screen;
+        const stage = resumeKeepRecordingFlow(next, finalTouchesRequested, editorRequested) as Screen;
+        // Open the editor on an explicit Edit click, then let refreshes resume
+        // the current checkpoint (including an interrupted final save).
+        if (editorRequested && stage === "editor" && next.publicationToken && next.publicationId) {
+          window.history.replaceState(null, "", keepResumePath(next.publicationId));
+        }
         setHistory(stage === "card" && finalTouchesRequested ? ["editor"] : []);
         setScreen(creationScreens.includes(stage) ? stage : "recipient");
         setHydrated(true);

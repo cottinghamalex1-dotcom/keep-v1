@@ -36,7 +36,7 @@ describe("the main entry point", () => {
       resumeRequested: true, createRequested: false, redirectToDashboard: false,
     });
     expect(getKeepEntryIntent("?edit=existing-keep")).toMatchObject({
-      editId: "existing-keep", resumeRequested: true, redirectToDashboard: false,
+      editId: "existing-keep", editorRequested: true, resumeRequested: true, redirectToDashboard: false,
     });
     expect(getKeepEntryIntent("?create=1")).toMatchObject({
       createRequested: true, resumeRequested: false, redirectToDashboard: false,
@@ -47,7 +47,9 @@ describe("the main entry point", () => {
 
 it("only requests the final-touches page for a selected saved Keep", () => {
   expect(keepFinalTouchesPath("existing-id")).toBe("/?edit=existing-id&final=1");
-  expect(getKeepEntryIntent("?edit=existing-id&final=1")).toMatchObject({ editId: "existing-id", finalTouchesRequested: true, resumeRequested: true });
+  expect(getKeepEntryIntent("?edit=existing-id&final=1")).toMatchObject({ editId: "existing-id", finalTouchesRequested: true, editorRequested: false, resumeRequested: true });
   expect(getKeepEntryIntent("?edit=existing-id").finalTouchesRequested).toBe(false);
+  expect(getKeepEntryIntent("?edit=existing-id&collaboration=finish").editorRequested).toBe(false);
+  expect(getKeepEntryIntent("?resume=1&local=existing-id").editorRequested).toBe(false);
   expect(getKeepEntryIntent("?final=1").redirectToDashboard).toBe(true);
 });

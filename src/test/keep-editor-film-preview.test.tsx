@@ -14,6 +14,7 @@ vi.mock("@/lib/keep-cloud", async (importOriginal) => ({
 vi.mock("@/hooks/use-keep-autosave", () => ({
   useKeepAutosave: () => ({ status: "saved", retry: vi.fn(), flush: vi.fn() }),
 }));
+vi.mock("@/components/keep-notification-settings", () => ({ KeepNotificationSettingsPanel: () => null }));
 vi.mock("@/components/keep-player", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/keep-player")>();
   return {
@@ -47,6 +48,46 @@ describe("shared creator film preview", () => {
     ["Together", "together", "in_person"],
     ["Remote", "together", "remote"],
   ] as const;
+
+  it.each(modes)("%s published Keep opens editing tools before final touches and can navigate back", async (_, voiceMode, voiceRecordingLocation) => {
+    const together = voiceMode === "together";
+    const project: KeepProject = {
+      ...newProject(),
+      active: true, draftOwnerId: "creator", publicationId: "test-keep", publicationToken: "same-link",
+      stage: "finalizing", recipientName: "Mom", voiceMode, voiceRecordingLocation,
+      creativePrepared: true, openingMessage: "For everything you do.", closingLine: "We love you.",
+      cardEngraving: ["MOM", "FROM US", "2026"],
+      messageParagraphs: together ? ["Thank you.", "You mean so much."] : ["Thank you."],
+      ...(together ? {
+        contributors: [{ id: "a", name: "Alex" }, { id: "b", name: "Hannah" }],
+        paragraphSpeakers: ["a", "b"],
+        voiceParts: [
+          { paragraphIndex: 0, contributorId: "a", textFingerprint: "Thank you.", audioId: "voice-a", durationSec: 5 },
+          { paragraphIndex: 1, contributorId: "b", textFingerprint: "You mean so much.", audioId: "voice-b", durationSec: 5 },
+        ],
+        groupVoiceSignature: "a::Thank you.::voice-a\nb::You mean so much.::voice-b",
+      } : {}),
+      memories: [{ id: "photo", kind: "image", source: "upload", url: "/mom.jpg", displayDurationSec: 10 }],
+      finalVoiceRecording: { audioId: "voice", audioUrl: "/voice.wav", durationSec: 10, demo: false },
+      captionStyle: "None", musicMood: "Intentional",
+      captionCues: [{ text: "Thank you.", start: 0, end: 10 }],
+      captionTranscript: "Thank you.",
+    };
+    loadEditableKeep.mockResolvedValue(project);
+    const Creator = Route.options.component!;
+    render(<Creator />);
+
+    const tools = await screen.findByRole("navigation", { name: "Editing tools" });
+    expect(tools).toBeInTheDocument();
+    expect(window.location.search).toBe("?resume=1&local=test-keep");
+    expect(screen.queryByRole("textbox", { name: "Custom opening message" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Final touches" }));
+    expect(screen.getByRole("textbox", { name: "Custom opening message" })).toHaveValue(project.openingMessage);
+    expect(screen.getByRole("textbox", { name: "Your closing line" })).toHaveValue(project.closingLine);
+    expect(screen.getByRole("button", { name: "Save changes & continue" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+    expect(screen.getByRole("navigation", { name: "Editing tools" })).toBeInTheDocument();
+  });
 
   it.each(modes)("%s opens the current film directly, replays it, and returns to the editor", async (_, voiceMode, voiceRecordingLocation) => {
     const project: KeepProject = {

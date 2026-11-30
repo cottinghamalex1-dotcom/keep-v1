@@ -27,9 +27,13 @@ export function nextAfterVoice(project: KeepProject): "storyStyle" | "memories" 
 }
 
 /** Uploaded photos are no longer proof that narration or story creation is finished. */
-export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesRequested = false): string {
+export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesRequested = false, editorRequested = false): string {
   // Only saved, fully restored Keeps can enter final touches from checkout.
   if (finalTouchesRequested && project.publicationToken && !project.restoreIncomplete && project.finalVoiceRecording && project.memories.length) return "card";
+  // Explicit Edit on a published Keep starts with its full film settings,
+  // not the final touches checkpoint left behind by the last publication.
+  // Preserve ordinary draft resumes and unfinished recording checkpoints.
+  if (editorRequested && project.publicationToken && project.finalVoiceRecording && project.memories.length) return "editor";
   const stage = resumeKeepCreationStage(project.stage || "recipient");
   if(stage==="collaboration")return stage;
   if(stage==="card"||stage==="finalizing")return "card";

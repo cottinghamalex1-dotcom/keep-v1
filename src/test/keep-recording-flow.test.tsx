@@ -118,3 +118,16 @@ it("opens final touches directly only for successfully restored published Keeps"
   expect(resumeKeepRecordingFlow({ ...finished, publicationToken: "" }, true)).toBe("editor");
   expect(resumeKeepRecordingFlow({ ...finished, restoreIncomplete: true }, true)).toBe("editor");
 });
+
+it("opens published Keeps in the full editor regardless of their last final touches checkpoint", () => {
+  const finished = draft({ publicationId: "existing-id", publicationToken: "same-link", memories: [photo], finalVoiceRecording: voice });
+  for (const stage of ["card", "finalizing", "success", "editor"]) {
+    expect(resumeKeepRecordingFlow({ ...finished, stage }, false, true)).toBe("editor");
+  }
+  const finalTouches = { ...finished, stage: "card" };
+  expect(resumeKeepRecordingFlow(finalTouches)).toBe("card");
+  expect(resumeKeepRecordingFlow(finalTouches, true)).toBe("card");
+  expect(resumeKeepRecordingFlow({ ...finalTouches, publicationToken: undefined }, false, true)).toBe("card");
+  expect(resumeKeepRecordingFlow({ ...finished, stage: "record", finalVoiceRecording: null, recordingVisualMode: "photos" }, false, true)).toBe("record");
+  expect(resumeKeepRecordingFlow({ ...finalTouches, restoreIncomplete: true }, false, true)).toBe("editor");
+});
