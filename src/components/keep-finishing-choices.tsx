@@ -17,6 +17,7 @@ type Props = {
   musicSampling: string;
   voiceSampling: VoiceTone | null;
   hasVoice: boolean;
+  disabled?: boolean;
   onCaption: (value: string) => void;
   onMusic: (value: string) => void;
   onSample: (value: string) => void;
@@ -54,7 +55,7 @@ function CaptionChoice({ name, note, chosen, onSelect }: { name: string; note: s
   </button>;
 }
 
-export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, musicSampling, voiceSampling, hasVoice, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
+export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, musicSampling, voiceSampling, hasVoice, disabled, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
   const [moreCaptions, setMoreCaptions] = useState(false);
   const [moreTracks, setMoreTracks] = useState(false);
   const [moreLooks, setMoreLooks] = useState(false);
@@ -142,7 +143,7 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
     </section>
 
     <div className="mt-9 border-t border-border pt-7">
-      <button type="button" className="keep-home-create-cta keep-build-action group relative flex min-h-[68px] w-full items-center justify-center overflow-hidden rounded-[18px] px-4 py-3 text-[#FFFAF3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#AD9275]" onClick={onCreate}>
+      <button type="button" className="keep-home-create-cta keep-build-action group relative flex min-h-[68px] w-full items-center justify-center overflow-hidden rounded-[18px] px-4 py-3 text-[#FFFAF3] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#AD9275] disabled:cursor-not-allowed disabled:opacity-50" onClick={onCreate} disabled={disabled}>
         <span className="relative z-10 flex items-center justify-center gap-3">
           <span className="font-display text-[22px] font-normal tracking-[-.025em]">Build My Keep</span>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-[#B9A58B] bg-white/[.06] transition-colors group-hover:bg-white/[.13]" aria-hidden="true"><ArrowRight className="size-[18px]" strokeWidth={1.6} /></span>

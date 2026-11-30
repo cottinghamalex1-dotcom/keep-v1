@@ -1,6 +1,7 @@
-import type { MediaItem } from './keep-project';
+import type { KeepProject, MediaItem } from './keep-project';
 import { selectedVideoLength } from '../../supabase/functions/keep-render/video-window';
 import { defaultMotionAt } from './keep-film-timing';
+import { composeSelfieStory } from './keep-selfie-story';
 
 export type CreationStyle = 'memories' | 'words';
 export const recommendedStyle = (count: number, seconds: number): CreationStyle => count >= Math.max(5, Math.ceil(seconds / 16)) ? 'memories' : 'words';
@@ -64,4 +65,22 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
     }
   }
   return result;
+}
+
+// Assemble the timeline, not the creator's selected finishes. Returning to
+// this step in an older draft must not reset manual timing or audio choices.
+export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[], chosenStyle: CreationStyle): Partial<KeepProject> {
+  if (project.creativePrepared && project.memories.length) return {};
+  const duration = project.finalVoiceRecording?.durationSec ?? 150;
+  const selfieTakes = project.selfieVideos ?? [];
+  const base = selfieTakes.length && !personalMedia.length ? []
+    : chosenStyle === 'memories' && personalMedia.length
+      ? spreadMemories(personalMedia, duration)
+      : arrangeWords(personalMedia, project.messageParagraphs, duration);
+  return {
+    memories: composeSelfieStory(base, selfieTakes, duration, project),
+    selfieBaseMedia: base,
+    creationStyle: chosenStyle,
+    creativePrepared: true,
+  };
 }
