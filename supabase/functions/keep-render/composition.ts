@@ -77,7 +77,8 @@ export function motionFor(item: FilmMoment, index: number) {
 
 export const KEEP_OPENING_PHOTO_FADE_SECONDS = 1.5;
 export const KEEP_MUSIC_LEAD_SECONDS = 2.8;
-export const KEEP_MUSIC_TAIL_SECONDS = 4.5;
+export const KEEP_MUSIC_TAIL_SECONDS = 6.5;
+export const LEGACY_KEEP_MUSIC_TAIL_SECONDS = 4.5;
 
 export function musicEnvelope(introSeconds: number, voiceDuration: number, fadeInSeconds = 2.5, fadeOutSeconds = 3) {
   const intro = Math.max(0, introSeconds);
@@ -154,6 +155,9 @@ export function captionAtTime(cues: FilmCaptionCue[], time: number, narrationDur
  * preview; the renderer uses the same coordinates at 1080 × 1920. */
 export const FILM_WIDTH = 1080;
 export const FILM_HEIGHT = 1920;
+export const FILM_WORDMARK_WIDTH = 216;
+export const FILM_WORDMARK_HEIGHT = 92;
+export const FILM_WORDMARK_TOP = 96;
 export const FILM_BACKGROUND = "#171311";
 export const PHOTO_SHADE_STOPS = [[0, 0.36], [0.28, 0], [0.53, 0], [1, 0.76]] as const;
 export const FILM_FONTS = {
@@ -360,14 +364,16 @@ export function filmCardLayout(mode:"opening"|"closing",name:string,message:stri
     }
   } else {
     const closeHeight=Math.max(150,lines(text,15)*140);
-    const senderHeight=sender?Math.max(70,lines("With love, "+sender,34)*45):0;
-    const total=34+84+closeHeight+96+3+(sender?72+senderHeight:0);
+    // The closing sentiment already addresses the recipient. Remove the
+    // repeated FOR label and divider, then use a quiet handwritten-style
+    // serif sign-off instead of the former uppercase tracking.
+    const signature=sender.trim()?sender.trim().split(" ").map(word=>word===word.toUpperCase()?word.charAt(0)+word.slice(1).toLowerCase():word).join(" "):"";
+    const senderHeight=signature?Math.max(74,lines("With love, "+signature,34)*54):0;
+    const total=closeHeight+(signature?94+senderHeight:0);
     let y=(FILM_HEIGHT-total)/2;
-    addText("FOR "+recipient,y,34,920,"sans",30,"#B8A38F",7.8,1,600);
-    y+=118;
     addText(text,y,closeHeight,900,"italic",117,"#F5EDE5",-3.7,1.13);
-    y+=closeHeight+96;line(y,132);y+=75;
-    if(sender)addText("With love, "+sender,y,senderHeight,900,"sans",36,"#D4C4B3",4.7);
+    y+=closeHeight+94;
+    if(signature)addText("With love, "+signature,y,senderHeight,900,"italic",49,"#D4C4B3",0.2,1.2);
   }
   // Preserve all wording of unusually long names/dedications instead of
   // overflowing the screen. Scale the entire card around its center.

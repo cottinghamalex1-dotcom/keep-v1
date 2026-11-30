@@ -2,8 +2,11 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { buildShotstackEdit, filmDuration, type ShotstackSources, type RenderProject } from "./shotstack.ts";
 import { inspectStill, probeDimensions, type MediaDimensions } from "./media-metadata.ts";
 import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revision.ts";
-import { captionLayout } from "./composition.ts";
-import { verifyCaptionFont } from "./caption-font-preflight.ts";
+import { captionLayout, FILM_HEIGHT } from "./composition.ts";
+import { loadVerifiedCaptionFont } from "./caption-font-preflight.ts";
+import opentype from "npm:opentype.js@1.3.4";
+import {initWasm, Resvg} from "npm:@resvg/resvg-wasm@2.6.2";
+import { captionOutline, captionTexts, type CaptionOutlineFont, type CaptionAsset, type CaptionFrame } from "./caption-outlines.ts";
 import { soundtrackPath, soundtrackDuration, soundtrackDurationMatches } from "./soundtrack.ts";
 import { verifyProject, verifyNarration, verifyVideoSource, verifyComposition, verifyProviderDuration,
   verifyFinishedMedia, assertFilmSize, contentLength, verifyStoredBytes, MAX_MP4_BYTES } from "./quality.ts";
@@ -44,9 +47,25 @@ const providerCall = async (path: string, init: RequestInit = {}) => {
   }
   return await result.json();
 };
+// The exact pinned renderer binary is independently verified before use. Only
+// the public package is fetched; the creator's captions remain in this worker.
+let rasterizer:Promise<void>|undefined;
+function prepareRasterizer() {
+  return rasterizer ??= (async()=>{
+    const result=await fetch("https://cdn.jsdelivr.net/npm/@resvg/resvg-wasm@2.6.2/index_bg.wasm",{signal:AbortSignal.timeout(10000)});
+    if(!result.ok)throw new Error("Caption artwork renderer unavailable.");
+    const bytes=await result.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+    if(hash!=="22bf6e9f9a100d972da0411a69c5ba504367fc1fa87b3b64e3f35e53926d2d70")throw new Error("Caption artwork renderer verification failed.");
+    await initWasm(bytes);
+  })().catch(error=>{rasterizer=undefined;throw error;});
+}
+const captionPath=(prefix:string,revision:string,index:number)=>prefix+"caption-artwork/"+revision+"/"+index+".png";
+const usableFrames=(value:unknown,count:number):value is CaptionFrame[]=>Array.isArray(value)&&value.length===count&&value.every(frame=>
+  frame && Number.isInteger(frame.height)&&Number.isInteger(frame.y)&&frame.height>0&&frame.y>=0&&frame.y+frame.height<=FILM_HEIGHT);
 type Job = { id: string; status: string; provider_render_id: string | null; revision_hash: string;
   expected_duration_seconds: number; render_path: string | null; error_message: string | null };
-const publicStatus = (job: Job) => ({ id: job.id, status: job.status, hasProviderRender: !!job.provider_render_id, error: job.error_message ?? undefined });
+const publicStatus = (job: Job) => ({ id: job.id, status: job.status, captionPreparation:true, hasProviderRender: !!job.provider_render_id, error: job.error_message ?? undefined });
 /** Only the authenticated creator may receive this short-lived private test URL. */
 async function ownerStatus(job: Job, keepId: string, auth: string) {
   if (job.status !== "ready" || !job.render_path) return publicStatus(job);
@@ -106,6 +125,40 @@ Deno.serve(async (req: Request) => {
   if (paths.length < 2 || paths.some(p => !p.startsWith(prefix) || !/^[-a-zA-Z0-9/]+$/.test(p)))
     return fail("The Keep sources could not be validated.", 403);
   let revision = await renderRevisionHash(project);
+  // Each batch is intentionally small: hosted Edge Workers have a bounded CPU
+  // budget. Preparing artwork never starts or charges for a video render.
+  if(request.action==="prepare-captions") {
+    const renderProject=project as unknown as RenderProject;
+    try {
+      if(request.captionRevision && request.captionRevision!==revision)return fail("Your Keep changed during preparation. Try again.",409);
+      if(renderProject.captionStyle==="None")return reply({revision,frames:[],nextCursor:null});
+      verifyProject(renderProject);
+      const texts=captionTexts(renderProject.captionCues,renderProject.voiceDuration);
+      const cursor=Number(request.cursor??0);
+      if(!Number.isSafeInteger(cursor)||cursor<0||cursor>=texts.length)return fail("Invalid caption batch.");
+      const layout=captionLayout(renderProject.captionStyle,renderProject.captionPosition??"bottom",renderProject.captionLines??2,renderProject.captionSize);
+      const bytes=await loadVerifiedCaptionFont(layout.fontFace);
+      if(!bytes)return fail("Keep could not verify the selected caption font. Your edits are saved.",503);
+      await prepareRasterizer();
+      const font=opentype.parse(bytes) as CaptionOutlineFont;
+      const frames:CaptionFrame[]=[];
+      const batch=texts.slice(cursor,cursor+6);
+      for(const [i,text] of batch.entries()){
+        const frame=captionOutline(text,layout,font);
+        const renderer=new Resvg(frame.svg,{font:{loadSystemFonts:false}});
+        const image=renderer.render();
+        let png:Uint8Array;
+        try {png=image.asPng().slice();} finally {image.free();renderer.free();}
+        const {error}=await admin.storage.from("keep-media").upload(captionPath(prefix,revision,cursor+i),png,{contentType:"image/png",upsert:true});
+        if(error)throw new Error("Keep could not save the caption artwork. Please try again.");
+        frames.push({height:frame.height,y:frame.y});
+      }
+      return reply({revision,frames,nextCursor:cursor+batch.length<texts.length?cursor+batch.length:null});
+    }catch(error){
+      return fail(error instanceof Error && error.message.startsWith("The selected caption font")?error.message:
+        "Keep could not prepare the caption artwork. Your edits are saved; no video was submitted.",503);
+    }
+  }
   const findJob = (hash: string) => admin.from("keep_render_jobs").select("*")
     .eq("keep_id", keepId).eq("owner_id", owner).eq("revision_hash", hash).maybeSingle();
   let {data: found} = await findJob(revision);
@@ -126,7 +179,7 @@ Deno.serve(async (req: Request) => {
   }
   const job = found as Job | null;
   if (request.action === "status") {
-    if (!job) return reply({ status: "not_started" });
+    if (!job) return reply({ status: "not_started", captionPreparation:true });
     if (job.status === "ready" || job.status === "failed" || !job.provider_render_id)
       return reply(await ownerStatus(job, keepId, auth));
     try {
@@ -262,10 +315,21 @@ Deno.serve(async (req: Request) => {
   const renderProject=project as unknown as RenderProject;
   try { verifyProject(renderProject); }
   catch (error) { return fail(error instanceof Error ? error.message : "The Keep timeline is incomplete.", 409); }
-  // Check before creating/resetting a job or submitting anything to Shotstack.
-  if (renderProject.captionStyle !== "None" && cues.length &&
-      !await verifyCaptionFont(captionLayout(renderProject.captionStyle).fontFace))
-    return fail("Keep could not verify the selected caption font. Your edits are saved. Try rendering again shortly; no video was submitted.", 503);
+  // The prepared artwork must belong to this exact published revision.
+  // No browser-controlled storage path or remote URL is accepted.
+  let captionAssets:Record<string,CaptionAsset>|undefined;
+  if(renderProject.captionStyle!=="None"){
+    const texts=captionTexts(renderProject.captionCues,renderProject.voiceDuration);
+    if(request.captionRevision!==revision || !usableFrames(request.captionFrames,texts.length))
+      return fail("Prepare your caption artwork first. Reload this page and try again. No video was submitted.",409);
+    const frames=request.captionFrames;
+    const paths=texts.map((_,i)=>captionPath(prefix,revision,i));
+    const {data,error}=await admin.storage.from("keep-media").createSignedUrls(paths,14400);
+    if(error || !data || data.length!==paths.length || data.some(item=>!item.signedUrl))
+      return fail("The caption artwork is incomplete. Retry preparing your film. No video was submitted.",409);
+    const urls=new Map(data.map(item=>[item.path,item.signedUrl]));
+    captionAssets=Object.fromEntries(texts.map((text,i)=>[text,{...frames[i],url:urls.get(paths[i])!}]));
+  }
   const expected=filmDuration(renderProject);
   // Only reset a failed job after the nonbillable project validation. The
   // compare-and-set prevents two concurrent retries creating duplicate renders.
@@ -345,9 +409,12 @@ Deno.serve(async (req: Request) => {
         throw new Error("Keep could not verify the saved voice recording. Please retry; no video was submitted.");
       }
     }
+    if(captionAssets) sources.captionAssets=captionAssets;
     const edit = buildShotstackEdit(renderProject, sources);
     verifyComposition(renderProject, sources, edit);
-    const result = await providerCall("/render", { method: "POST", body: JSON.stringify(edit) });
+    const body=JSON.stringify(edit);
+    if(new TextEncoder().encode(body).byteLength>390*1024)throw new Error("Keep could not verify the film request size. Try shortening the story or removing repeated clips. No render was submitted.");
+    const result = await providerCall("/render", { method: "POST", body });
     if (!uuid(result?.response?.id)) throw new Error("The provider did not create a render job.");
     await admin.from("keep_render_jobs").update({
       status: "rendering", provider_render_id: result.response.id, updated_at: new Date().toISOString(),

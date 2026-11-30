@@ -9,6 +9,6 @@ it("accepts compact videos appropriate for personal Keeps", () => {
 });
 it("gives specific guidance when a video is too long or large", () => {
   expect(checkKeepVideo(8 * 1024 * 1024, KEEP_VIDEO_MAX_SECONDS + 1)).toMatch(/90 seconds/i);
-  expect(checkKeepVideo(KEEP_VIDEO_MAX_BYTES + 1, 8)).toMatch(/40 MB/i);
+  expect(checkKeepVideo(KEEP_VIDEO_MAX_BYTES + 1, 8)).toMatch(/100 MB/i);
   expect(checkKeepVideo(4 * 1024 * 1024, Number.NaN)).toMatch(/length/i);
 });

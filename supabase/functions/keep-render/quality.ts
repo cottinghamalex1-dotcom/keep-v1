@@ -79,6 +79,14 @@ export function verifyComposition(project: RenderProject, sources: ShotstackSour
   if (!covers(visuals, intro - KEEP_OPENING_PHOTO_FADE_SECONDS, duration) ||
       [...visualUrls].some(url => !visuals.some(c => c.asset["src"] === url)))
     invalid("every photo and video on the timeline. No render was submitted.");
+  const values=(value:unknown):number[]=>typeof value==="number"?[value]:Array.isArray(value)?value.flatMap(t=>[Number(t.from),Number(t.to)]):[0];
+  for(const clip of visuals) {
+    const scales=values(clip.scale), xs=values(clip.offset?.x), ys=values(clip.offset?.y);
+    if(clip.asset["crop"] || !clip.width || !clip.height || scales.length!==xs.length || scales.length!==ys.length ||
+      scales.some((scale,i)=>clip.width!*scale+3 < FILM_WIDTH*(1+2*Math.abs(xs[i]!)) ||
+        clip.height!*scale+3 < FILM_HEIGHT*(1+2*Math.abs(ys[i]!))))
+      invalid("the full-frame photo and video coverage. No render was submitted.");
+  }
   for (const [index, moment] of project.memories.entries()) {
     const start = intro + (index ? sceneBoundary(project.memories,index-1,project.voiceDuration) : 0);
     const finish = intro + sceneBoundary(project.memories,index,project.voiceDuration);
@@ -92,12 +100,12 @@ export function verifyComposition(project: RenderProject, sources: ShotstackSour
     invalid("the soundtrack timeline. No render was submitted.");
   if (project.captionStyle !== "None") {
     const intervals = captionDisplayIntervals(project.captionCues,project.voiceDuration).filter(c=>c.end-c.start>=0.034);
-    const textClips = clips.filter(c=>c.asset["type"]==="rich-text");
-    if (!intervals.length || intervals.some(cue=>!textClips.some(c=>c.asset["text"]===cue.text &&
+    const textClips = clips.filter(c=>sources.captionAssets?c.asset["type"]==="image":c.asset["type"]==="rich-text");
+    if (!intervals.length || intervals.some(cue=>!textClips.some(c=>(sources.captionAssets?c.asset["src"]===sources.captionAssets[cue.text]?.url:c.asset["text"]===cue.text) &&
         Math.abs(c.start-intro-cue.start)<0.003 && Math.abs(end(c)-intro-cue.end)<0.004)))
       invalid("the rendered captions. Re-sync captions before rendering.");
   }
-  if (edit.output.format !== "mp4" || edit.output.size.width !== FILM_WIDTH || edit.output.size.height !== FILM_HEIGHT || edit.output.fps !== 30)
+  if (edit.output.format !== "mp4" || edit.output.size.width !== FILM_WIDTH || edit.output.size.height !== FILM_HEIGHT || edit.output.fps !== 30 || edit.output.quality !== "veryhigh")
     invalid("the 1080p export settings. No render was submitted.");
 }
 

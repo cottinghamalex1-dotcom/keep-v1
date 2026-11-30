@@ -249,3 +249,8 @@
   }
   .keep-first-play__dedication span { opacity: 1 !important; }
 }
+
+/* The identical brand asset and normalized geometry as the film export. */
+.keep-first-play--photo .keep-first-play__header { animation: none; }
+.keep-first-play__wordmark-plane { pointer-events: none; z-index: 2; }
+.keep-first-play__wordmark-plane img { position: absolute; width: 20%; height: auto; top: 5%; left: 40%; }

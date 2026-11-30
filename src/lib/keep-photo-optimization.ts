@@ -2,15 +2,15 @@
  * Quality-first, on-device optimization of photos for a recipient's film.
  *
  * Originals remain in Keep's local/cloud draft. An optional, individually
- * evaluated derivative is used for editor playback and publication.
+ * evaluated derivative is used for editor playback or compatible-format conversion.
  *
  * No strict 350 KB cap: rich images may need substantially more data.
  */
-export const KEEP_PHOTO_LONG_EDGE = 2560;
-export const KEEP_PHOTO_ZOOM_LONG_EDGE = 3072;
+export const KEEP_PHOTO_LONG_EDGE = 3840;
+export const KEEP_PHOTO_ZOOM_LONG_EDGE = 4608;
 export const KEEP_PHOTO_MIN_SOURCE_BYTES = 400 * 1024;
 export const KEEP_PHOTO_MIN_SAVINGS = 0.12;
-export const KEEP_PHOTO_QUALITY_LEVELS = [0.85, 0.89, 0.93, 0.96] as const;
+export const KEEP_PHOTO_QUALITY_LEVELS = [0.92, 0.95, 0.97, 0.98] as const;
 
 export const keepOptimizedPhotoId = (originalId: string) => originalId + ":optimized-photo-v1";
 

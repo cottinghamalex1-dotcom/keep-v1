@@ -187,7 +187,7 @@ describe("Private Keep details", () => {
       samples: 0,
     });
     expect(savedKeepCounts({})).toBeUndefined();
-    expect(savedKeepFilmSeconds({ voiceDuration: 90, openingMessage: "" })).toBe(102);
+    expect(savedKeepFilmSeconds({ voiceDuration: 90, openingMessage: "" })).toBe(104);
     expect(savedKeepFilmSeconds({})).toBeUndefined();
   });
 

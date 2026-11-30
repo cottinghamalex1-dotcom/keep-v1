@@ -1,12 +1,13 @@
-/** Short videos are recommended; larger clips are compressed on-device when supported. */
+/** Short videos are recommended; original clips are preserved without automatic transcoding. */
 export const KEEP_VIDEO_RECOMMENDED_SECONDS = 10;
 export const KEEP_VIDEO_MAX_SECONDS = 90;
-export const KEEP_VIDEO_MAX_SOURCE_BYTES = 350 * 1024 * 1024;
-export const KEEP_VIDEO_MAX_BYTES = 40 * 1024 * 1024;
+export const KEEP_VIDEO_MAX_SOURCE_BYTES = 100 * 1024 * 1024;
+export const KEEP_VIDEO_MAX_BYTES = KEEP_VIDEO_MAX_SOURCE_BYTES;
+export const KEEP_REMOTE_VIDEO_MAX_BYTES = 40 * 1024 * 1024;
 
-export function checkKeepVideo(sizeBytes: number, durationSeconds: number): string | null {
+export function checkKeepVideo(sizeBytes: number, durationSeconds: number, maxBytes = KEEP_VIDEO_MAX_BYTES): string | null {
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "This video appears to be empty.";
-  if (sizeBytes > KEEP_VIDEO_MAX_BYTES) return "This video is still over 40 MB after compression. Trim it or export at 720p, then try again.";
+  if (sizeBytes > maxBytes) return `This video exceeds ${Math.round(maxBytes / 1024 / 1024)} MB. Trim the clip without reducing its resolution, then try again.`;
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return "Couldn't read this video's length. Try a short MP4 or MOV clip.";
   if (durationSeconds > KEEP_VIDEO_MAX_SECONDS + 0.5) return "This video is longer than 90 seconds. Trim it to a shorter moment in Photos and try again.";
   return null;

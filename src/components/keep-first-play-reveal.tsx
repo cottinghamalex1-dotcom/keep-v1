@@ -62,9 +62,12 @@ export function KeepFirstPlayReveal({
           <div className="keep-first-play__scrim" style={frame ? { opacity: frame.veil } : undefined} />
         </div>
       )}
-      <header className="keep-first-play__header" style={frame ? { opacity: frame.invitationOpacity } : undefined}>
-        <span className="keep-wordmark keep-first-play__wordmark">Keep</span>
+      <header className="keep-first-play__header">
+        <span className="keep-wordmark keep-first-play__wordmark" style={matchRenderedFrame ? {visibility:"hidden"} : undefined}>Keep</span>
       </header>
+      {matchRenderedFrame && <div className="keep-first-play__wordmark-plane keep-rendered-portrait-frame">
+        <img src="/brand/keep-film-wordmark.png" alt="Keep" />
+      </div>}
 
       <div className="keep-first-play__center">
         <p className="keep-first-play__eyebrow" style={frame ? { opacity: frame.eyebrowOpacity } : undefined}>A KEEP FOR</p>

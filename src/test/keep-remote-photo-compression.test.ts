@@ -12,15 +12,13 @@ beforeEach(() => {
 });
 
 describe("remote contributor photo upload optimization", () => {
-  it("optimizes an ordinary 2 MB photo before its secure upload", async () => {
+  it("keeps an ordinary 2 MB photo unchanged before its secure upload", async () => {
     const original = new File([new Uint8Array(2_000_000)], "family.jpeg", { type: "image/jpeg" });
     const smaller = new Blob([new Uint8Array(350_000)], { type: "image/webp" });
     vi.mocked(optimizeKeepPhoto).mockResolvedValue(smaller);
     const prepared = await prepareRemotePhoto(original);
-    expect(optimizeKeepPhoto).toHaveBeenCalledWith(original, { name: "family.jpeg" });
-    expect(prepared.name).toBe("family.webp");
-    expect(prepared.type).toBe("image/webp");
-    expect(prepared.size).toBe(350_000);
+    expect(optimizeKeepPhoto).not.toHaveBeenCalled();
+    expect(prepared).toBe(original);
     expect(original.size).toBe(2_000_000);
   });
 

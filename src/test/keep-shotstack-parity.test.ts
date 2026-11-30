@@ -76,14 +76,14 @@ describe("editor to MP4 composition parity",()=>{
   it("selects the actual authored object-cover crop and interpolates the editor's exact zoom",()=>{
     const project=p(),edit=buildShotstackEdit(project,s());
     const clip=edit.timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.src===s().memoryUrls.one)!;
-    const crop=coverCrop(1600,900,75,20)!;
-    expect(clip.asset.crop).toEqual(crop);
-    expect(crop.left).toBeGreaterThan(crop.right);
+    expect(clip.asset.crop).toBeUndefined();
+    expect(clip.width).toBe(Math.ceil(1920*1600/900));
+    expect(clip.height).toBe(1920);
     const cam=cameraMotion(project.memories[0]!,0);
     const scale=clip.scale as Array<{from:number;to:number}>;
     expect(scale[0]!.from).toBeCloseTo(cam.from,3);
     expect(scale.at(-1)!.to).toBeCloseTo(cam.to,3);
-    const geometry=cameraGeometry(project.memories[0]!,0,1080,1920);
+    const geometry=cameraGeometry(project.memories[0]!,0,1600,900);
     expect((clip.offset?.x as Array<{from:number}>)[0]!.from).toBeCloseTo(geometry.from.x,3);
     expect(clip.filters).toContainEqual({type:"saturation",value:1.22});
     expect(clip.filters).toContainEqual({type:"contrast",value:1.06});
@@ -114,7 +114,13 @@ describe("editor to MP4 composition parity",()=>{
       }
     }
     expect(edit.timeline.fonts).toHaveLength(4);
-    expect(edit.output).toMatchObject({format:"mp4",size:{width:1080,height:1920},fps:30,quality:"high"});
+    const logo=clips.find(c=>String(c.asset.src).endsWith("keep-film-wordmark.png"))!;
+    expect(logo).toMatchObject({start:0,width:216,height:92,position:"top",offset:{x:0,y:-0.05}});
+    expect(logo.length).toBeCloseTo(filmDuration(project),3);
+    const closing=filmCardLayout("closing","Dad",project.closingLine!,"ALEX");
+    expect(closing.map(e=>e.text)).toEqual([project.closingLine,"With love, Alex"]);
+    expect(closing[1]!.font).toBe("italic");
+    expect(edit.output).toMatchObject({format:"mp4",size:{width:1080,height:1920},fps:30,quality:"veryhigh"});
     expect(Math.max(...clips.map(c=>c.start+c.length))).toBeCloseTo(filmDuration(project),3);
   });
   it("escapes legacy render reuse without changing the published Keep or deleting the old MP4",async()=>{
@@ -175,7 +181,7 @@ it("locks the same original soundtrack arrangement through caption and visual re
   const base = musicClips(project);
   const edited = musicClips({...project,captionCues:[],captionStyle:"None",visualStyle:"Film"});
   expect(edited).toEqual(base);
-  expect(base.map(c=>[c.start,c.length,c.asset.trim])).toEqual([[0,180,0],[180,180,0],[360,52,0]]);
+  expect(base.map(c=>[c.start,c.length,c.asset.trim])).toEqual([[0,180,0],[180,180,0],[360,54,0]]);
   expect(base.every(c => !("speed" in c.asset) && !("playbackRate" in c.asset))).toBe(true);
 });
 
@@ -184,7 +190,7 @@ it.each(["in","out","left","right"] as const)("renders one continuous opening %s
   project.memories[0]!.motion=motion;
   const intro=keepOpeningLeadSeconds(project.openingMessage,true);
   const first=buildShotstackEdit(project,s()).timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.src===s().memoryUrls.one)!;
-  const geometry=cameraGeometry(project.memories[0]!,0,1080,1920);
+  const geometry=cameraGeometry(project.memories[0]!,0,1600,900);
   const revealLength=intro-first.start;
   const sceneLength=sceneBoundary(project.memories,0,project.voiceDuration);
   expect(revealLength).toBeCloseTo(1.5,3);

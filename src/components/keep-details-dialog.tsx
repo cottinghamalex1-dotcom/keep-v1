@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { checkKeepFilmStatus, type RenderResult } from "./keep-film-render";
+import { checkKeepFilmStatus, KeepFilmRender, type RenderResult } from "./keep-film-render";
 import type { KeepLibraryItem } from "./keep-library-card";
 import {
   loadKeepDetails,
@@ -28,6 +28,7 @@ import {
 import { countKeepWords, formatKeepTime } from "@/lib/keep-length";
 import { engravingFieldDetails, engravingLayout, engravingValues } from "@/lib/keep-card-engraving";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
+import { isKeepQualityPreview } from "@/lib/keep-quality-preview";
 import { publicationRequest } from "@/lib/keep-publish";
 import { normalizeCaptionSize } from "../../supabase/functions/keep-render/composition";
 
@@ -531,7 +532,10 @@ function KeepDetailsContent({ keep }: { keep: KeepLibraryItem }) {
           </p>
         </Section>
         <Section title="Finished film">
-          <FilmStatus keep={keep} />
+          {isKeepQualityPreview() && project.musicMood ? <>
+            <p className="keep-details-subtle">Test the improved film in the sandbox. Your existing published video stays untouched.</p>
+            <KeepFilmRender keepId={keep.id} musicMood={project.musicMood} musicMuted={project.audioMix?.musicMuted ?? false}/>
+          </> : <FilmStatus keep={keep} />}
         </Section>
       </div>
     </>

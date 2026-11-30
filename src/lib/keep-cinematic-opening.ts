@@ -1,5 +1,5 @@
 import { keepOpeningLeadSeconds, KEEP_OPENING_PHOTO_FADE_SECONDS } from "@/lib/keep-opening-timing";
-import { cameraMotion, sceneDuration, type FilmMoment } from "../../supabase/functions/keep-render/composition";
+import { cameraMotion, sceneDuration, LEGACY_KEEP_MUSIC_TAIL_SECONDS, type FilmMoment } from "../../supabase/functions/keep-render/composition";
 import { KEEP_MUSIC_TAIL_SECONDS } from "@/lib/keep-audio";
 
 const clamp = (n: number) => Math.max(0, Math.min(1, n));
@@ -10,8 +10,10 @@ const between = (time: number, start: number, end: number) => smooth((time - sta
  * whose music-only lead was shorter. Never shift or skip the spoken audio. */
 export function renderedOpeningLead(message: string | undefined, narration: number, duration: number) {
   const expected = keepOpeningLeadSeconds(message, true);
-  const measured = duration - narration - KEEP_MUSIC_TAIL_SECONDS;
-  return Number.isFinite(measured) && measured >= 2.5 && measured <= 14.1 ? measured : expected;
+  const candidates = [KEEP_MUSIC_TAIL_SECONDS, LEGACY_KEEP_MUSIC_TAIL_SECONDS]
+    .map(tail => duration - narration - tail)
+    .filter(value => Number.isFinite(value) && value >= 2.5 && value <= 14.1);
+  return candidates.sort((a,b)=>Math.abs(a-expected)-Math.abs(b-expected))[0] ?? expected;
 }
 
 /** The original cover moves through three distinct beats. The name survives

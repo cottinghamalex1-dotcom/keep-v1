@@ -83,6 +83,22 @@ describe("finished Keep film recovery", () => {
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).not.toHaveProperty("musicDurationSec");
   });
 
+  it("prepares all caption artwork in bounded batches before requesting a new render",async()=>{
+    const fetchMock=vi.fn()
+      .mockResolvedValueOnce(response({status:"not_started",captionPreparation:true}))
+      .mockResolvedValueOnce(response({revision:"revision-1",frames:[{height:100,y:1100}],nextCursor:1}))
+      .mockResolvedValueOnce(response({revision:"revision-1",frames:[{height:130,y:1000}],nextCursor:null}))
+      .mockResolvedValueOnce(response({status:"rendering",captionPreparation:true}));
+    vi.stubGlobal("fetch",fetchMock);
+    render(<KeepFilmRender keepId="test-keep" musicMood="Unavailable soundtrack" musicMuted />);
+    await flush();
+    fireEvent.click(screen.getByRole("button",{name:"Render my 1080p film"}));
+    await flush();
+    const requests=fetchMock.mock.calls.map(([,init])=>JSON.parse(init.body));
+    expect(requests.map(r=>r.action)).toEqual(["status","prepare-captions","prepare-captions","start"]);
+    expect(requests[2]).toMatchObject({cursor:1,captionRevision:"revision-1"});
+    expect(requests[3]).toMatchObject({captionRevision:"revision-1",captionFrames:[{height:100,y:1100},{height:130,y:1000}]});
+  });
   it("retains the nonbillable recovery option for a job with a provider render", async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(response({
       status:"failed", id:"saved-job", hasProviderRender:true, error:"Could not save the completed film."

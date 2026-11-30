@@ -1,12 +1,13 @@
 import { videoWindow } from "./video-window.ts";
 import {
   FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS, KEEP_OPENING_PHOTO_FADE_SECONDS,
-  captionDisplayIntervals, captionLayout, cameraGeometry, coverCrop,
+  captionDisplayIntervals, captionLayout, cameraGeometry, FILM_WORDMARK_WIDTH, FILM_WORDMARK_HEIGHT, FILM_WORDMARK_TOP,
   keepOpeningLeadSeconds, sceneBoundary, transitionSeconds, visualFilters,
   musicGainPoints, musicBalanceLevel, musicUnderLevel, filmCardLayout, KEEP_VOICE_ATTACK_SECONDS,
   type FilmMoment, type FilmCaptionCue, type CaptionPosition,
 } from "./composition.ts";
 import { soundtrackSegments } from "./soundtrack.ts";
+import type { CaptionAsset } from "./caption-outlines.ts";
 import type { MediaDimensions } from "./media-metadata.ts";
 
 export type RenderProject = {
@@ -21,6 +22,7 @@ export type RenderProject = {
 export type ShotstackSources = {
   voiceUrl: string; musicUrl?: string; musicDurationSec?: number;
   memoryUrls: Record<string,string>; mediaDimensions: Record<string,MediaDimensions>;
+  captionAssets?: Record<string,CaptionAsset>;
 };
 type Tween = {from:number;to:number;start:number;length:number;interpolation?:"linear";easing?:string};
 type Clip = {
@@ -30,7 +32,7 @@ type Clip = {
 };
 export type ShotstackEdit = {
   timeline: {background:string;fonts:Array<{src:string}>;tracks:Array<{clips:Clip[]}>};
-  output:{format:"mp4";size:{width:1080;height:1920};fps:30;quality:"high";destinations:[{provider:"shotstack";exclude:true}]};
+  output:{format:"mp4";size:{width:1080;height:1920};fps:30;quality:"veryhigh";destinations:[{provider:"shotstack";exclude:true}]};
 };
 const origin="https://keep-v1.vercel.app";
 const round=(v:number)=>Math.round(v*1000)/1000;
@@ -127,10 +129,12 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     const end=next?activeEnd+fadeOut:filmEnd;
     const length=end-start;
     const dimensions=sources.mediaDimensions[moment.storagePath];
-    const crop=dimensions?coverCrop(dimensions.width,dimensions.height,moment.focusX??50,moment.focusY??50):undefined;
-    // Once the object-cover crop is selected, the visible portrait box has
-    // exactly the same transform origin/extent as in CSS.
-    const cam=cameraGeometry(moment,index,FILM_WIDTH,FILM_HEIGHT);
+    // Never pre-crop a rotated source using provider-dependent normalized
+    // asset crop coordinates. Size a full-aspect surface and pan the source
+    // across the viewport, guaranteeing complete coverage at both endpoints.
+    const cam=cameraGeometry(moment,index,dimensions?.width??FILM_WIDTH,dimensions?.height??FILM_HEIGHT);
+    const surfaceRatio=Math.min(1,3840/cam.width,2160/cam.height);
+    const surfaceWidth=Math.ceil(cam.width*surfaceRatio),surfaceHeight=Math.ceil(cam.height*surfaceRatio);
     const activeOffset=activeStart-start,activeLength=activeEnd-activeStart;
     // One continuous first-photo camera tween from the visible reveal to
     // the end of the scene. No extra keyframe at voice onset (the audio
@@ -159,10 +163,10 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     const uri=source(sources.memoryUrls[moment.storagePath],"memory");
     const filters=visualFilters(project.visualStyle);
     const clip=(at:number,span:number,trim?:number,hold=false):Clip=>({
-      asset:moment.kind==="video"?{type:"video",src:uri,trim:trim??0,volume:0,transcode:true,...(hold?{speed:0}:{}),...(crop?{crop}:{})}:
-        {type:"image",src:uri,...(crop?{crop}:{})},
-      start:round(start+at),length:round(span),width:FILM_WIDTH,height:FILM_HEIGHT,fit:"crop",
-      scale:motion(cam.from.scale,cam.to.scale,at,span),
+      asset:moment.kind==="video"?{type:"video",src:uri,trim:trim??0,volume:0,transcode:false,...(hold?{speed:0}:{})}:
+        {type:"image",src:uri},
+      start:round(start+at),length:round(span),width:surfaceWidth,height:surfaceHeight,fit:"crop",position:"center",
+      scale:motion(cam.from.scale/surfaceRatio,cam.to.scale/surfaceRatio,at,span),
       offset:{x:motion(cam.from.x,cam.to.x,at,span),y:motion(cam.from.y,cam.to.y,at,span)},
       opacity:opacity(at,span),...(filters.length?{filters}:{}),
     });
@@ -202,7 +206,13 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     }
   }
   const layout=captionLayout(project.captionStyle,project.captionPosition??"bottom",project.captionLines??2,project.captionSize);
-  const captions=project.captionStyle==="None"?[]:captionDisplayIntervals(project.captionCues??[],project.voiceDuration).map(c=>{
+  const captions=project.captionStyle==="None"?[]:captionDisplayIntervals(project.captionCues??[],project.voiceDuration).filter(c=>c.end-c.start>=.033).map(c=>{
+    const frame=sources.captionAssets?.[c.text];
+    if(sources.captionAssets) {
+      if(!frame)throw new Error("A caption artwork file is missing.");
+      return {asset:{type:"image",src:source(frame.url,"caption")},start:round(intro+c.start),length:round(c.end-c.start),
+        width:FILM_WIDTH,height:frame.height,fit:"none",position:"center",offset:{x:0,y:round(.5-(frame.y+frame.height/2)/FILM_HEIGHT)}} as Clip;
+    }
     const position=layout.align==="middle"?"center":layout.align;
     const offsetY=layout.align==="top"?-layout.top:layout.align==="bottom"?1-layout.top:0;
     return richText(c.text,intro+c.start,c.end-c.start,{font:layout.fontFace,
@@ -211,13 +221,13 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
       width:Math.round(FILM_WIDTH*layout.width),height:Math.round(FILM_HEIGHT*0.72),position,align:layout.align,offsetY,shadow:true});
   }).filter(c=>c.length>=0.033);
   const card=cards(project,intro,voiceEnd,filmEnd);
-  const logo=image(origin+"/brand/keep-film-wordmark.png",0,voiceEnd,312,133,"top",{x:0,y:-0.035});
+  const logo=image(origin+"/brand/keep-film-wordmark.png",0,filmEnd,FILM_WORDMARK_WIDTH,FILM_WORDMARK_HEIGHT,"top",{x:0,y:-FILM_WORDMARK_TOP/FILM_HEIGHT});
   const shade=image(origin+"/brand/keep-film-shade.png",intro-KEEP_OPENING_PHOTO_FADE_SECONDS,filmEnd-(intro-KEEP_OPENING_PHOTO_FADE_SECONDS),FILM_WIDTH,FILM_HEIGHT);
   // Every independent text block has its own track; never overlap two
   // captions on one track or fade text between words.
   const tracks:Array<{clips:Clip[]}>= [
-    ...card.closing.map(clip=>({clips:[clip]})),{clips:[card.closingBackground]},
-    {clips:[logo]}, ...card.opening.map(clip=>({clips:[clip]})),{clips:[card.openingBackground]},
+    {clips:[logo]}, ...card.closing.map(clip=>({clips:[clip]})),{clips:[card.closingBackground]},
+    ...card.opening.map(clip=>({clips:[clip]})),{clips:[card.openingBackground]},
     {clips:captions},{clips:[shade]},{clips:images[1]!},{clips:images[0]!},
   ];
   if(!project.audioMix?.voiceMuted){
@@ -248,7 +258,7 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
     });
     tracks.push({clips});
   }
-  return {timeline:{background:FILM_BACKGROUND,fonts:captions.length?[...fonts,{src:captionFontUrl(layout.fontFace)}]:fonts,tracks:tracks.filter(t=>t.clips.length)},output:{
-    format:"mp4",size:{width:1080,height:1920},fps:30,quality:"high",destinations:[{provider:"shotstack",exclude:true}],
+  return {timeline:{background:FILM_BACKGROUND,fonts:captions.length&&!sources.captionAssets?[...fonts,{src:captionFontUrl(layout.fontFace)}]:fonts,tracks:tracks.filter(t=>t.clips.length)},output:{
+    format:"mp4",size:{width:1080,height:1920},fps:30,quality:"veryhigh",destinations:[{provider:"shotstack",exclude:true}],
   }};
 }
