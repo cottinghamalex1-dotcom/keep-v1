@@ -12,17 +12,47 @@
   background: var(--letter-ivory);
   color: #28221E;
 }
+/* Warm ink gives the invitation its own atmosphere. The overlay dissolves
+   into the original ivory letter on the same tap that starts narration. */
+.keep-living-letter::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 50% 52%, #393027 0%, #211d19 34%, #151310 69%, #11100f 100%);
+  opacity: 0;
+  transition: opacity .8s ease;
+}
+.keep-living-letter--intro::before { opacity: 1; }
 .keep-living-letter__header {
   position: absolute;
   inset: 0 0 auto;
-  /* The centered intro play area spans the screen; keep Back above it. */
+  /* The logo stays in exactly the same place through the color transition. */
   z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: max(16px, env(safe-area-inset-top)) 24px 12px;
-  background: linear-gradient(var(--letter-ivory) calc(100% - 12px), transparent);
+  isolation: isolate;
 }
+.keep-living-letter__header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(var(--letter-ivory) calc(100% - 12px), transparent);
+  opacity: 1;
+  transition: opacity .8s ease;
+}
+.keep-living-letter--intro .keep-living-letter__header::before { opacity: 0; }
+.keep-living-letter__header .keep-wordmark {
+  color: #28221e;
+  transition: color .8s ease;
+}
+.keep-living-letter--intro .keep-wordmark { color: #f7f5f2; }
 .keep-living-letter__back {
   display: grid;
   place-items: center;
@@ -31,6 +61,16 @@
   border: 1px solid #D9CDC0;
   border-radius: 50%;
   background: var(--letter-ivory);
+}
+.keep-living-letter--intro .keep-living-letter__back {
+  border-color: #75665a;
+  background: rgba(255, 250, 243, .035);
+  color: #f7f5f2;
+}
+.keep-living-letter__back:focus-visible,
+.keep-living-letter__begin:focus-visible {
+  outline: 2px solid #bda68d;
+  outline-offset: 5px;
 }
 .keep-living-letter__scroll {
   flex: 1;
@@ -99,14 +139,67 @@
   text-align: center;
   animation: keep-letter-controls-in .4s ease both;
 }
-.keep-living-letter--intro .keep-living-letter__controls {
-  position: static;
-  display: grid;
-  place-items: center;
+.keep-living-letter__invitation {
+  display: flex;
   flex: 1;
   min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(30px, 6dvh, 52px);
+  padding: max(94px, calc(env(safe-area-inset-top) + 72px)) 28px max(42px, env(safe-area-inset-bottom));
+  text-align: center;
+  color: #f7f2e9;
+  animation: keep-letter-controls-in .65s ease both;
+}
+.keep-living-letter__invitation h1 {
+  max-width: 12ch;
+  margin: 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(34px, 9vw, 48px);
+  font-weight: 400;
+  line-height: 1.13;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.keep-living-letter__begin {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 19px;
+  border: 0;
+  border-radius: 4px;
+  padding: 7px;
   background: transparent;
-  padding: 0 28px;
+  cursor: pointer;
+  color: #f7f2e9;
+}
+.keep-living-letter__begin-mark {
+  position: relative;
+  display: grid;
+  width: 80px;
+  height: 80px;
+  place-items: center;
+  border: 1px solid #b29a7d;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 34% 16%, #55483b, #28231e 68%);
+  box-shadow: 0 0 0 8px #bda68d0c, 0 0 0 9px #bda68d29,
+    0 8px 30px #0008, inset 0 1px 0 #fff2dc35;
+  transition: transform .2s ease, box-shadow .25s ease;
+}
+.keep-living-letter__begin-mark svg { transform: translateX(2px); }
+.keep-living-letter__begin:hover .keep-living-letter__begin-mark {
+  box-shadow: 0 0 0 8px #bda68d18, 0 0 0 9px #bda68d55,
+    0 8px 36px #0009, inset 0 1px 0 #fff2dc48;
+}
+.keep-living-letter__begin:active .keep-living-letter__begin-mark { transform: scale(.96); }
+.keep-living-letter__begin-label {
+  color: #d7c5af;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  letter-spacing: .16em;
+  text-transform: uppercase;
 }
 .keep-living-letter__play {
   display: grid;
@@ -150,9 +243,17 @@
 }
 @keyframes keep-letter-controls-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .keep-living-letter__ink, .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
-  .keep-living-letter__play { transition: none; }
+  .keep-living-letter__ink, .keep-living-letter__controls, .keep-living-letter__return,
+  .keep-living-letter__invitation { animation: none; }
+  .keep-living-letter::before, .keep-living-letter__header::before,
+  .keep-living-letter__header .keep-wordmark, .keep-living-letter__play,
+  .keep-living-letter__begin-mark { transition: none; }
+  .keep-living-letter__begin:active .keep-living-letter__begin-mark { transform: none; }
 }
 @media (max-height: 480px) {
   .keep-living-letter__play { width: 52px; height: 52px; }
+  .keep-living-letter__invitation { gap: 22px; padding-bottom: 20px; }
+  .keep-living-letter__invitation h1 { font-size: 30px; }
+  .keep-living-letter__begin { gap: 12px; }
+  .keep-living-letter__begin-mark { width: 60px; height: 60px; }
 }

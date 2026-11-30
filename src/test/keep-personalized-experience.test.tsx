@@ -26,7 +26,7 @@ it("persists the matching digital opening and card inscription with the publishe
   expect(publicationSettings({ ...project, openingMessage: "", engraveOpeningMessage: false }).engraveOpeningMessage).toBe(false);
 });
 
-it("offers Listen & Read with a simple play button before the immersive letter starts", () => {
+it("offers a minimal listening invitation before the immersive letter starts", () => {
   const props = {
     name: "Andi", from: "Dad & Mom", year: "2026",
     creatorPreview: true, persistVisit: false,
@@ -38,7 +38,7 @@ it("offers Listen & Read with a simple play button before the immersive letter s
   expect(screen.queryByText(/You are deeply loved/)).toBeNull();
   expect(screen.queryByRole("article")).toBeNull();
   expect(screen.queryByText("Some words deserve to be heard.")).toBeNull();
-  expect(screen.getByRole("button", { name: "Play narration" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Begin listening" })).toBeTruthy();
   expect(screen.queryByAltText(/Memory/)).toBeNull();
 });
 
