@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
-import { KeepReadingMusic } from "@/components/keep-reading-music";
+import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
 import { makeReadingFrames, readingFrameAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
@@ -446,37 +446,9 @@ export function KeepRecipientExperience({
   }
 
   if (stage === "experience" && experience === "read") {
-    return <main className="app-shell">
-      <section className="keep-read min-h-dvh bg-[#F7F5F2] text-[#201D1A]">
-        <header className="keep-read__header">
-          <button type="button" aria-label="Back to experiences" onClick={backToChoose} className="keep-read__back"><ArrowLeft className="size-5" /></button>
-          <img src="/brand/keep-wordmark.svg" alt="Keep" className="h-9 w-24 object-contain" />
-          <span className="size-11" aria-hidden="true" />
-        </header>
-        <article className="keep-read__article">
-          <div className="keep-read__opening">
-            <span className="keep-read__eyebrow">A PERSONAL KEEP</span>
-            <h1 className="keep-read__name">{name}</h1>
-            <p className="keep-read__byline">{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
-            <KeepReadingMusic musicMood={musicMood} />
-            <div className="keep-read__rule" aria-hidden="true" />
-          </div>
-          <div className="keep-read__story">{paragraphs.map((paragraph, i) => (
-            <section key={i} className="keep-read__passage">
-              {speakerNames?.[i] && <p className="mb-3 text-[11px] font-semibold uppercase tracking-[.16em] text-muted-foreground">{speakerNames[i]}</p>}
-              <p className={i === 0 ? "keep-read__paragraph keep-read__paragraph--opening" : "keep-read__paragraph"}>{paragraph}</p>
-              
-            </section>
-          ))}</div>
-          <footer className="keep-read__closing">
-            <span className="keep-read__hairline" />
-            <p className="keep-read__closing-words">Some things are worth keeping.</p>
-            <p className="keep-read__closing-byline">{[from ? `with love, ${from}` : "", year].filter(Boolean).join(" · ")}</p>
-            <button type="button" className="keep-read__finish" onClick={finishExperience}>Finish reading <ArrowRight className="size-4" /></button>
-          </footer>
-        </article>
-      </section>
-    </main>;
+    return <KeepReadLetter name={name} from={from} year={year} paragraphs={paragraphs}
+      speakerNames={speakerNames} musicMood={musicMood} creatorPreview={creatorPreview}
+      onBack={backToChoose} onFinish={finishExperience} />;
   }
 
   if (stage === "ending") {

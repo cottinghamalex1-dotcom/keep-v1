@@ -1,12 +1,15 @@
-import { useEffect, useRef, useState } from "react";
-import { Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, Music2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
 import { claimSoundtrackFocus, releaseSoundtrackFocus, lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 
-type Props = { musicMood: string };
+type Props = { musicMood: string; expanded?: boolean; onExpandedChange?: (expanded: boolean) => void };
 
 /** A Web Audio gain controls Read music on iPhone, where mediaElement.volume is ignored. */
-export function KeepReadingMusic({ musicMood }: Props) {
+export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Props) {
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const open = expanded ?? localExpanded;
+  const panelId = useId();
   const audioRef = useRef<HTMLAudioElement>(null);
   const contextRef = useRef<AudioContext | null>(null);
   const gainRef = useRef<GainNode | null>(null);
@@ -86,30 +89,30 @@ export function KeepReadingMusic({ musicMood }: Props) {
     }
   };
 
-  return <section className="mx-auto mt-9 w-full max-w-[450px] rounded-[18px] border border-[#D8C9B7] bg-[#FFFCF8] px-4 py-4 text-left shadow-[0_12px_28px_rgba(46,33,21,.045)]" aria-label="Optional background music">
+  if (!track) return null;
+  return <>
     <audio ref={audioRef} src={track} loop preload="none" onEnded={() => setPlaying(false)}
       onPause={e => { releaseSoundtrackFocus(e.currentTarget); setPlaying(false); }} onPlay={() => setPlaying(true)}
       onError={() => setError("This soundtrack could not load. Please try again.")} />
-    <div className="flex items-center gap-3">
-      <button type="button" disabled={!track} aria-label={playing ? "Pause background music" : "Play background music"}
-        onClick={() => void toggle()}
-        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#28221D] text-white">
-        {playing ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
+    <button type="button" className="keep-read__tool keep-read__music-trigger" aria-expanded={open} aria-controls={panelId}
+      onClick={() => { if (onExpandedChange) onExpandedChange(!open); else setLocalExpanded(!open); }}>
+      <Music2 size={15} strokeWidth={1.6} aria-hidden="true" /> Music
+      {playing && <span className="keep-read__music-indicator" aria-label="Playing" />}
+      <ChevronDown size={13} aria-hidden="true" />
+    </button>
+    <section id={panelId} hidden={!open} className="keep-read__panel keep-read__music-panel" aria-label="Optional background music">
+      <button type="button" aria-label={playing ? "Pause background music" : "Play background music"} onClick={() => void toggle()} className="keep-read__music-play">
+        {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+        <span>{playing ? "Pause music" : "Play music"}</span>
       </button>
-      <div className="min-w-0 flex-1">
-        <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#88725D]">SET THE MOOD</p>
-        <p className="mt-1 truncate font-display text-[20px] text-[#2B251F]">{musicMood === "Worth Keeping" ? "Intentional" : musicMood}</p>
-        <p className="mt-1 text-[10px] leading-4 text-[#877A6D]">Instrumental only · Voice off · Optional</p>
-      </div>
-    </div>
-    <label className="mt-4 flex items-center gap-3 text-xs text-[#6B5A49]">
-      {volume === 0 ? <VolumeX className="size-4 shrink-0" /> : <Volume2 className="size-4 shrink-0" />}
-      <span className="sr-only">Background music volume</span>
-      <input type="range" min="0" max="100" step="5" value={volume}
-        aria-label="Background music volume" onChange={e => setVolume(Number(e.target.value))}
-        className="h-2 w-full accent-[#796149]" />
-      <span className="w-8 text-right tabular-nums">{volume}%</span>
-    </label>
-    {error && <p className="mt-3 text-xs text-[#9B3529]" role="alert">{error}</p>}
-  </section>;
+      <label className="keep-read__volume">
+        {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
+        <span className="sr-only">Background music volume</span>
+        <input type="range" min="0" max="100" step="5" value={volume}
+          aria-label="Background music volume" onChange={e => setVolume(Number(e.target.value))} />
+        <span className="keep-read__volume-value">{volume}%</span>
+      </label>
+      {error && <p className="keep-read__music-error" role="alert">{error}</p>}
+    </section>
+  </>;
 }

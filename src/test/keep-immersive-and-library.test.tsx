@@ -135,6 +135,9 @@ describe("optional Read soundtrack",()=>{
     const audio=container.querySelector("audio");
     expect(audio?.getAttribute("src")).toBe("/audio/intentional.mp3");
     expect(audio?.loop).toBe(true);
+    expect(screen.queryByRole("button",{name:"Play background music"})).toBeNull();
+    expect(screen.queryByText("Intentional")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Music"}));
     expect(screen.getByRole("button",{name:"Play background music"})).toBeTruthy();
     fireEvent.change(screen.getByRole("slider",{name:"Background music volume"}),{target:{value:"65"}});
     expect(screen.getByText("65%")).toBeTruthy();
