@@ -6,7 +6,7 @@ import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
-import { makeReadingFrames, makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
+import { makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
@@ -274,8 +274,8 @@ export function KeepRecipientExperience({
     setListenProgress(0);
     setListenComplete(false);
     setStage("experience");
-    // Listen & Read and Read reveal the authored words immediately.
-    if (paragraphs.length) reportExperience();
+    // Only Read reveals the authored words immediately; Listen & Read starts on Play.
+    if (next === "read" && paragraphs.length) reportExperience();
   };
 
   const backToChoose = () => {
@@ -370,6 +370,7 @@ export function KeepRecipientExperience({
       return;
     }
     setListening(true);
+    if (paragraphs.length) reportExperience();
     const startTime = performance.now();
     const startProgress = listenProgress;
     timer.current = window.setInterval(() => {
@@ -430,7 +431,7 @@ export function KeepRecipientExperience({
 
   if (stage === "experience" && experience === "listen") {
     return <KeepListenAndRead
-      name={name} from={from} year={year} paragraphs={paragraphs}
+      name={name} paragraphs={paragraphs}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
       audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete}
       knownDuration={listenDuration} onToggle={toggleListen}
@@ -506,7 +507,7 @@ export function KeepRecipientExperience({
 }
 
 type ListenReadProps = {
-  name: string; from: string; year: string; paragraphs: string[]; captionCues: CaptionCue[];
+  name: string; paragraphs: string[]; captionCues: CaptionCue[];
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
   listening: boolean; progress: number; complete: boolean;
@@ -516,17 +517,10 @@ type ListenReadProps = {
   onBuffering: () => void; onBufferEnded: () => void;
 };
 
-function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl, audioDuration, knownDuration, audioRef,
+function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDuration, knownDuration, audioRef,
   listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
-  const preview = useMemo(() => {
-    const text = makeReadingFrames(captionCues, paragraphs, seconds)[0]?.text;
-    if (!text || /[.!?…]["'”’)]?$/u.test(text)) return text;
-    // A short, complete thought feels like a dedication, not an abruptly cut caption.
-    const sentence = text.match(/^.*[.!?](?:["'”’)]?)(?=\s|$)/u)?.[0];
-    return sentence ?? text + "…";
-  }, [captionCues, paragraphs, seconds]);
   const [started, setStarted] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const pen = useRef<HTMLSpanElement>(null);
@@ -590,10 +584,6 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         {introduction && <span className="keep-wordmark !text-[29px]">Keep</span>}
         <span className="size-11" aria-hidden="true" />
       </header>}
-      {introduction && <div className="keep-living-letter__dedication">
-        <h1>{name}</h1>
-        <p>{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
-      </div>}
       {audioUrl && <audio key={audioUrl} ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
@@ -605,9 +595,7 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         onError={() => { onBuffering(); onListening(false); }}
         onTimeUpdate={e => {const el=e.currentTarget;const d=Number.isFinite(el.duration)&&el.duration>0?el.duration:seconds;onProgress(Math.min(100,el.currentTime/d*100));}}
       />}
-      {introduction ? <div className="keep-living-letter__preview">
-        {preview ? <p>{preview}</p> : <p className="keep-living-letter__unavailable">The written message isn’t available yet.</p>}
-      </div> : <div ref={scroll} className="keep-living-letter__scroll">
+      {!introduction && <div ref={scroll} className="keep-living-letter__scroll">
         <article className="keep-living-letter__paper" aria-label="Written message">
           {!visible.length && immersive && letter.length > 0 && <span ref={pen} className="keep-living-letter__pen" aria-hidden="true" />}
           {visible.map((passage, i) => {

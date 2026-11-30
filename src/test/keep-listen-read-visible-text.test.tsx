@@ -24,14 +24,26 @@ const props = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Listen and Read: visible spoken words", () => {
-  it("shows the actual first passage immediately when Listen and Read is selected", () => {
-    render(<KeepRecipientExperience {...props} />);
+  it("shows only the branded start screen and play control when Listen and Read is selected", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const onFirstExperience = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={onFirstExperience} />);
     fireEvent.click(screen.getByRole("button", { name: /Experience your Keep/i }));
     fireEvent.click(screen.getByRole("button", { name: /Exit preview/i }));
+    onFirstExperience.mockClear();
     fireEvent.click(screen.getByRole("button", { name: /^Listen & Read/i }));
-    expect(screen.getByText(first)).toBeInTheDocument();
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
+    expect(screen.queryByText("Trevor")).not.toBeInTheDocument();
+    expect(screen.queryByText(/from Alex|2026/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("article", { name: "Written message" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Play narration" })).toBeInTheDocument();
     expect(screen.queryByText("Some words deserve to be heard.")).not.toBeInTheDocument();
+    expect(onFirstExperience).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    fireEvent.playing(container.querySelector("audio")!);
+    expect(onFirstExperience).toHaveBeenCalledOnce();
   });
 
   it("writes words on the real voice clock, retaining earlier words and hiding all controls", async () => {
@@ -41,7 +53,7 @@ describe("Listen and Read: visible spoken words", () => {
       <KeepRecipientExperience {...props} creatorPreview initialExperience="listen" />
     );
     const voice = container.querySelector("audio")!;
-    expect(screen.getByText(first)).toBeInTheDocument();
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
     expect(screen.queryByText(/^LISTEN & READ$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/listen to the message/i)).not.toBeInTheDocument();
     Object.defineProperty(voice, "duration", { configurable: true, value: 30 });
@@ -89,13 +101,24 @@ describe("Listen and Read: visible spoken words", () => {
   });
 
   it("uses the saved message when caption timing is missing", () => {
-    render(<KeepRecipientExperience {...props} captionCues={[]} creatorPreview initialExperience="listen" />);
-    expect(screen.getByText(/Trevor, you have been such a true friend/)).toBeInTheDocument();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} captionCues={[]} creatorPreview initialExperience="listen" />);
+    expect(screen.queryByText(first)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    fireEvent.ended(container.querySelector("audio")!);
+    expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain(first);
+    expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain(second);
   });
 
   it("never substitutes an unrelated demonstration script for missing real voice text", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     render(<KeepRecipientExperience {...props} captionCues={[]} messageParagraphs={[]} creatorPreview initialExperience="listen" />);
-    expect(screen.getByText(/written message isn’t available yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Play narration" })).toBeInTheDocument();
+    expect(screen.queryByRole("article")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    expect(screen.getByRole("article", { name: "Written message" }).textContent).toBe("");
     expect(screen.queryByText(/Hanna, I wanted to make this/)).not.toBeInTheDocument();
   });
 });
