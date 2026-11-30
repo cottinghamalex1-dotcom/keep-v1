@@ -101,8 +101,9 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
       {isRetiredVisualStyle(visualStyle) && <p className="mb-3 text-xs leading-5 text-muted-foreground">Your saved {visualStyle} look stays applied until you select a new one.</p>}
       <div className="grid grid-cols-2 gap-2.5">{visibleLooks.map((look) => {
         const chosen = look.name === visualStyle;
-        return <button type="button" key={look.name} aria-pressed={chosen} onClick={() => onStyle(look.name)} className={`keep-finish-style overflow-hidden rounded-xl border text-left ${chosen ? "border-[#95775F] bg-[#EAE1D7] ring-1 ring-[#95775F]" : "border-border bg-white/65"}`}>
-          <div className="relative h-24 overflow-hidden bg-gradient-to-br from-[#867769] to-[#DAC8AE]">
+        return <button type="button" key={look.name} aria-pressed={chosen} onClick={() => onStyle(look.name)} className={`keep-finish-style flex flex-col items-stretch justify-start overflow-hidden rounded-xl border text-left ${chosen ? "border-[#95775F] bg-[#EAE1D7] ring-1 ring-[#95775F]" : "border-border bg-white/65"}`}>
+          <div aria-hidden="true" className="h-2 shrink-0 bg-white" />
+          <div className="relative h-24 shrink-0 overflow-hidden bg-gradient-to-br from-[#867769] to-[#DAC8AE]">
             {previewMedia?.url && (previewMedia.kind === "video"
               ? <video src={previewMedia.url} muted playsInline preload="metadata" className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
               : <img src={previewMedia.url} alt="" className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />)}
