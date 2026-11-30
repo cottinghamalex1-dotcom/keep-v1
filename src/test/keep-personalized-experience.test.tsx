@@ -26,7 +26,7 @@ it("persists the matching digital opening and card inscription with the publishe
   expect(publicationSettings({ ...project, openingMessage: "", engraveOpeningMessage: false }).engraveOpeningMessage).toBe(false);
 });
 
-it("offers hands-free Listen & Read with centered timed words instead of a scrolled transcript", () => {
+it("offers Listen & Read with a preview before the immersive letter starts", () => {
   const props = {
     name: "Andi", from: "Dad & Mom", year: "2026",
     creatorPreview: true, persistVisit: false,

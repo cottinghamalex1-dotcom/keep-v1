@@ -1,16 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LoaderCircle, Pause, Play, RotateCcw, Volume2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
-import { makeReadingFrames, readingFrameAtTime } from "@/lib/keep-immersive-reading";
+import { makeReadingFrames, makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
+import "./keep-living-letter.css";
 import { enterKeepFullscreen, leaveKeepFullscreen, startKeepVideoFullscreen, leaveKeepVideoFullscreen } from "@/lib/keep-fullscreen";
 
 export type KeepExperienceMode = "watch" | "listen" | "read";
@@ -52,6 +53,7 @@ type Props = {
   onFirstExperience?: () => void;
 };
 
+const emptyCues: CaptionCue[] = [];
 const demoMessage = [
   "Hanna, I wanted to make this because there are so many things that I think about you and appreciate about you that I probably don't say enough.",
   "You're my best friend. You're my sounding board. You're my encourager. You're the person who believes in me when I don't believe in myself.",
@@ -77,7 +79,7 @@ export function KeepRecipientExperience({
   style = "Natural",
   captions = "Reel",
   lines,
-  captionCues = [],
+  captionCues = emptyCues,
   musicMood = "Warm + Nostalgic",
   voiceMusicBalance = "Balanced",
   voiceVolume = 60,
@@ -107,6 +109,7 @@ export function KeepRecipientExperience({
   const [listening, setListening] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [listenProgress, setListenProgress] = useState(0);
+  const [listenComplete, setListenComplete] = useState(false);
   const [listenDuration, setListenDuration] = useState(audioDuration);
   const audio = useRef<HTMLAudioElement>(null);
   const timer = useRef<number | null>(null);
@@ -126,13 +129,13 @@ export function KeepRecipientExperience({
   };
   // Use only words that belong to this Keep. Older published Keeps can carry
   // captions without the original script; never substitute the unrelated demo.
-  const paragraphs = messageParagraphs?.some(text => text.trim())
+  const paragraphs = useMemo(() => messageParagraphs?.some(text => text.trim())
     ? messageParagraphs.filter(text => text.trim())
     : captionCues.some(cue => cue.text?.trim())
       ? captionCues.map(cue => cue.text.trim()).filter(Boolean)
       : lines?.some(text => text.trim())
         ? lines.filter(text => text.trim())
-        : audioUrl ? [] : demoMessage;
+        : audioUrl ? [] : demoMessage, [messageParagraphs, captionCues, lines, audioUrl]);
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
@@ -178,6 +181,8 @@ export function KeepRecipientExperience({
     if(stage!=="experience"||experience!=="listen")return;
     const onHide=()=>{
       if(!document.hidden)return;
+      if (timer.current !== null) window.clearInterval(timer.current);
+      timer.current = null;
       cancelPendingListen();
       audio.current?.pause();
       void listenMix.current?.pause();
@@ -187,10 +192,10 @@ export function KeepRecipientExperience({
     return ()=>document.removeEventListener("visibilitychange",onHide);
   },[stage,experience]);
   useEffect(() => {
-    if (stage !== "experience" || experience !== "listen" || listenProgress < 99.8 || !audioUrl) return;
+    if (stage !== "experience" || experience !== "listen" || !listenComplete || !audioUrl) return;
     const tail = window.setTimeout(() => { void listenMix.current?.pause(); }, KEEP_MUSIC_TAIL_SECONDS * 1000);
     return () => window.clearTimeout(tail);
-  }, [stage, experience, listenProgress >= 99.8, audioUrl]);
+  }, [stage, experience, listenComplete, audioUrl]);
 
   useEffect(() => {
     if (stage !== "experience" || experience !== "listen" || !audioUrl || !audio.current) return;
@@ -239,6 +244,7 @@ export function KeepRecipientExperience({
       setExperience("watch");
       setListening(false);
       setListenProgress(0);
+      setListenComplete(false);
       setRenderedStarting(!!rendered);
       setStage("experience");
     };
@@ -266,6 +272,7 @@ export function KeepRecipientExperience({
     setExperience(next);
     setListening(false);
     setListenProgress(0);
+    setListenComplete(false);
     setStage("experience");
     // Listen & Read and Read reveal the authored words immediately.
     if (paragraphs.length) reportExperience();
@@ -304,7 +311,7 @@ export function KeepRecipientExperience({
   };
 
   const toggleListen = () => {
-    if (timer.current) { window.clearTimeout(timer.current); timer.current = null; }
+    if (timer.current) { window.clearInterval(timer.current); timer.current = null; }
     if (audioUrl && audio.current) {
       const element=audio.current;
       if(listening){
@@ -319,6 +326,7 @@ export function KeepRecipientExperience({
         void listenMix.current?.pause().catch(()=>undefined);
         element.currentTime=0;
         setListenProgress(0);
+        setListenComplete(false);
         listenHasStarted.current=false;
         listenIntroRemaining.current=KEEP_MUSIC_LEAD_SECONDS*1000;
         listenMix.current?.seekNarration(0);
@@ -362,18 +370,18 @@ export function KeepRecipientExperience({
       return;
     }
     setListening(true);
+    const startTime = performance.now();
+    const startProgress = listenProgress;
     timer.current = window.setInterval(() => {
-      setListenProgress((p) => {
-        if (p >= 99) {
-          if (timer.current) window.clearInterval(timer.current);
-          timer.current = null;
-          setListening(false);
-          window.setTimeout(() => setStage("ending"), 350);
-          return 100;
-        }
-        return p + 1;
-      });
-    }, Math.max(80, Math.round((audioDuration * 1000) / 100)));
+      const next = Math.min(100, startProgress + (performance.now() - startTime) / Math.max(1, audioDuration) / 10);
+      setListenProgress(next);
+      if (next >= 100) {
+        if (timer.current !== null) window.clearInterval(timer.current);
+        timer.current = null;
+        setListening(false);
+        setListenComplete(true);
+      }
+    }, 50);
   };
 
   if (stage === "reveal" || (stage === "experience" && experience === "watch")) {
@@ -424,7 +432,7 @@ export function KeepRecipientExperience({
     return <KeepListenAndRead
       name={name} from={from} year={year} paragraphs={paragraphs}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
-      audioRef={audio} listening={listening} progress={listenProgress}
+      audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete}
       knownDuration={listenDuration} onToggle={toggleListen}
       onProgress={setListenProgress} onDuration={setListenDuration}
       onSeek={(seconds, pct) => {
@@ -433,6 +441,9 @@ export function KeepRecipientExperience({
         audio.current?.pause();
         void listenMix.current?.pause();
         setListening(false);
+        if (timer.current !== null) window.clearInterval(timer.current);
+        timer.current = null;
+        setListenComplete(false);
         if (audio.current) audio.current.currentTime = seconds;
         listenHasStarted.current = seconds >= 0.05;
         listenIntroRemaining.current = seconds < 0.05 ? KEEP_MUSIC_LEAD_SECONDS * 1000 : 0;
@@ -440,6 +451,7 @@ export function KeepRecipientExperience({
         setListenProgress(pct);
       }}
       onListening={setListening} onBack={backToChoose}
+      onComplete={() => { setListening(false); setListenProgress(100); setListenComplete(true); }}
       onBuffering={()=>{if(listening)void listenMix.current?.pause();}}
       onBufferEnded={()=>{reportExperience();if(listening)void listenMix.current?.play().catch(()=>setListening(false));}}
     />;
@@ -497,35 +509,91 @@ type ListenReadProps = {
   name: string; from: string; year: string; paragraphs: string[]; captionCues: CaptionCue[];
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
-  listening: boolean; progress: number;
+  listening: boolean; progress: number; complete: boolean;
   onToggle: () => void; onProgress: (value: number) => void; onDuration: (value: number) => void;
-  onListening: (value: boolean) => void; onBack: () => void;
+  onListening: (value: boolean) => void; onBack: () => void; onComplete: () => void;
   onSeek: (seconds: number, percent: number) => void;
   onBuffering: () => void; onBufferEnded: () => void;
 };
 
 function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl, audioDuration, knownDuration, audioRef,
-  listening, progress, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek }: ListenReadProps) {
+  listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
-  const frames = useMemo(() => makeReadingFrames(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
+  const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
+  const preview = useMemo(() => {
+    const text = makeReadingFrames(captionCues, paragraphs, seconds)[0]?.text;
+    if (!text || /[.!?…]["'”’)]?$/u.test(text)) return text;
+    // A short, complete thought feels like a dedication, not an abruptly cut caption.
+    const sentence = text.match(/^.*[.!?](?:["'”’)]?)(?=\s|$)/u)?.[0];
+    return sentence ?? text + "…";
+  }, [captionCues, paragraphs, seconds]);
+  const [started, setStarted] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null);
+  const pen = useRef<HTMLSpanElement>(null);
+  const scrollGoal = useRef<number | null>(null);
+  const pauseControl = useRef<HTMLButtonElement>(null);
+  const resumeControl = useRef<HTMLButtonElement>(null);
+  const wasPlaying = useRef(false);
   const elapsed = Math.min(seconds, progress * seconds / 100);
-  const frameIndex = readingFrameAtTime(frames, elapsed);
-  const finished = progress >= 99.8;
-  // Reading should be visible even before Play and while the speaker pauses.
-  const shown = !finished && frameIndex >= 0 ? frames[frameIndex] : null;
+  const introduction = !started && !listening && !complete && progress === 0;
+  const immersive = listening && !complete;
+  const visible = letterAtTime(letter, elapsed, complete);
+  const wordCount = visible.reduce((sum, passage) => sum + passage.length, 0);
   const stamp = (value: number) => `${Math.floor(value / 60)}:${String(Math.floor(value % 60)).padStart(2, "0")}`;
+
+  useEffect(() => {
+    if (listening || progress > 0) setStarted(true);
+  }, [listening, progress]);
+
+  // The audio element, not a CSS animation timer, is the source of truth.
+  // Sample more frequently than native timeupdate so the handwriting feels
+  // fluid, but never advance through a music intro, buffer, or pause.
+  useEffect(() => {
+    if (!immersive || !audioUrl) return;
+    const sample = () => {
+      const el = audioRef.current;
+      if (!el || el.paused || el.ended) return;
+      const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
+      onProgress(Math.min(100, el.currentTime / duration * 100));
+    };
+    const interval = window.setInterval(sample, 50);
+    return () => window.clearInterval(interval);
+  }, [immersive, audioUrl, audioRef, seconds, onProgress]);
+
+  // Keep the writing point comfortably below the center. Move only when
+  // another line forms (or a seek changes the position), never on each tick.
+  useEffect(() => {
+    const viewport = scroll.current;
+    const cursor = pen.current;
+    if (!viewport || introduction) { scrollGoal.current = null; return; }
+    if (!cursor) { viewport.scrollTop = 0; scrollGoal.current = null; return; }
+    const top = viewport.getBoundingClientRect().top;
+    const goal = Math.max(0, viewport.scrollTop + cursor.getBoundingClientRect().bottom - top - viewport.clientHeight * .62);
+    if (scrollGoal.current !== null && Math.abs(goal - scrollGoal.current) < 12) return;
+    scrollGoal.current = goal;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (typeof viewport.scrollTo === "function") viewport.scrollTo({ top: goal, behavior: reduced ? "auto" : "smooth" });
+    else viewport.scrollTop = goal;
+  }, [wordCount, introduction, complete]);
+
+  useEffect(() => {
+    if (immersive) pauseControl.current?.focus({ preventScroll: true });
+    else if (wasPlaying.current && !complete) resumeControl.current?.focus({ preventScroll: true });
+    wasPlaying.current = immersive;
+  }, [immersive, complete]);
+
   return <main className="app-shell">
-    <section className="relative flex h-[100dvh] min-h-[500px] flex-col overflow-hidden bg-[#F7F5F2] text-[#28221E]" aria-label={`Listen and read the Keep for ${name}`}>
-      <header className="flex shrink-0 items-center justify-between px-6 pt-[max(20px,env(safe-area-inset-top))] sm:px-10">
-        <button type="button" onClick={onBack} aria-label="Back to experiences" className="flex size-11 items-center justify-center rounded-full border border-[#D9CDC0]"><ArrowLeft className="size-5" /></button>
-        <span className="keep-wordmark !text-[29px]">Keep</span>
+    <section className={`keep-living-letter ${introduction ? "keep-living-letter--intro" : ""} ${immersive ? "keep-living-letter--playing" : ""}`}
+      aria-label={`Listen and read the Keep for ${name}`}>
+      {!immersive && !complete && <header className="keep-living-letter__header">
+        <button type="button" onClick={onBack} aria-label="Back to experiences" className="keep-living-letter__back"><ArrowLeft className="size-5" /></button>
+        {introduction && <span className="keep-wordmark !text-[29px]">Keep</span>}
         <span className="size-11" aria-hidden="true" />
-      </header>
-      <div className="shrink-0 px-6 pt-8 text-center">
-        <p className="text-[10px] font-semibold uppercase tracking-[.23em] text-[#917C68]">LISTEN &amp; READ</p>
-        <h1 className="mt-3 truncate font-display text-[clamp(39px,9vw,56px)] leading-none tracking-[-.055em]">{name}</h1>
-        <p className="mt-2 text-xs text-[#8B7D70]">{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
-      </div>
+      </header>}
+      {introduction && <div className="keep-living-letter__dedication">
+        <h1>{name}</h1>
+        <p>{[from ? `from ${from}` : "", year].filter(Boolean).join(" · ")}</p>
+      </div>}
       {audioUrl && <audio key={audioUrl} ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
@@ -533,33 +601,47 @@ function KeepListenAndRead({ name, from, year, paragraphs, captionCues, audioUrl
         onStalled={onBuffering}
         onPlaying={onBufferEnded}
         onPause={() => onListening(false)}
-        onEnded={() => {onListening(false);onProgress(100);}}
+        onEnded={onComplete}
+        onError={() => { onBuffering(); onListening(false); }}
         onTimeUpdate={e => {const el=e.currentTarget;const d=Number.isFinite(el.duration)&&el.duration>0?el.duration:seconds;onProgress(Math.min(100,el.currentTime/d*100));}}
       />}
-      <div className="relative flex min-h-0 flex-1 items-center justify-center px-7 py-9 text-center">
-        <div className="pointer-events-none absolute inset-x-0 top-[12%] mx-auto h-px w-12 bg-[#D9C9B7]" aria-hidden="true" />
-        {shown ? <div key={frameIndex} className="keep-immersive-caption max-w-[540px]">
-          <p className="line-clamp-4 whitespace-normal font-display text-[clamp(30px,8.2vw,47px)] leading-[1.24] tracking-[-.028em] text-[#29231E]">{shown.text}</p>
-        </div> : <div className="max-w-[360px]">
-          <p className="font-display text-[clamp(30px,7vw,43px)] leading-[1.24] italic tracking-[-.03em] text-[#5D4A3C]">{finished ? "Every word was meant for you." : "The written message isn’t available yet."}</p>
-          {!finished && <p className="mt-6 text-xs leading-6 text-[#8C7E70]">The audio is still yours to hear. The creator can review the captions so every word appears here.</p>}
-        </div>}
-        <div className="pointer-events-none absolute inset-x-0 bottom-[12%] mx-auto h-px w-12 bg-[#D9C9B7]" aria-hidden="true" />
-      </div>
-      <footer className="shrink-0 px-8 pb-[max(32px,env(safe-area-inset-bottom))] text-center">
-        <button type="button" onClick={onToggle} aria-label={listening ? "Pause narration" : finished ? "Replay narration" : "Play narration"}
-          className="mx-auto flex size-[76px] items-center justify-center rounded-full bg-[#28221D] text-[#FAF6F0] shadow-[0_14px_35px_rgba(50,36,22,.20)] transition-transform active:scale-95">
-          {listening ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-7" fill="currentColor" />}
-        </button>
-        <p className="mt-3 text-[10px] font-semibold uppercase tracking-[.16em] text-[#847260]">{listening ? "NOW PLAYING" : finished ? "EXPERIENCE IT AGAIN" : "LISTEN TO THE MESSAGE"}</p>
-        <div className="mx-auto mt-5 flex max-w-[400px] items-center gap-3 text-[10px] tabular-nums text-[#877869]">
-          <span>{stamp(elapsed)}</span>
-          <input type="range" min="0" max="100" step=".2" value={progress} aria-label="Narration position" onChange={e=>{const pct=Number(e.target.value);onSeek(pct/100*seconds,pct);}}
-            className="h-1 flex-1 cursor-pointer accent-[#79634E]" />
-          <span>{stamp(seconds)}</span>
-        </div>
-      </footer>
+      {introduction ? <div className="keep-living-letter__preview">
+        {preview ? <p>{preview}</p> : <p className="keep-living-letter__unavailable">The written message isn’t available yet.</p>}
+      </div> : <div ref={scroll} className="keep-living-letter__scroll">
+        <article className="keep-living-letter__paper" aria-label="Written message">
+          {!visible.length && immersive && letter.length > 0 && <span ref={pen} className="keep-living-letter__pen" aria-hidden="true" />}
+          {visible.map((passage, i) => {
+            const current = i === visible.length - 1;
+            const last = passage[passage.length - 1]!;
+            return <p key={i} className="keep-living-letter__paragraph">
+              {current ? <>{passage.slice(0, -1).map(word => word.text).join(" ")}{passage.length > 1 ? " " : ""}
+                <span key={passage.length} className={immersive ? "keep-living-letter__ink" : undefined}
+                  style={{ animationDuration: `${Math.min(.24, Math.max(.04, last.end - last.start))}s` }}>{last.text}</span>
+                <span ref={pen} className={immersive ? "keep-living-letter__pen" : "keep-living-letter__anchor"} aria-hidden="true" />
+              </> : passage.map(word => word.text).join(" ")}
+            </p>;
+          })}
+        </article>
+      </div>}
+
+      {immersive ? <button ref={pauseControl} type="button" className="keep-living-letter__tap"
+        onClick={onToggle} aria-label="Pause narration" onKeyDown={e => { if (e.key === "Escape") onToggle(); }} />
+        : complete ? <footer className="keep-living-letter__return">
+          <button type="button" onClick={onBack} className="keep-living-letter__return-button">
+            <ArrowLeft className="size-4" /> Back to experiences
+          </button>
+        </footer>
+        : <footer className="keep-living-letter__controls">
+          <button ref={resumeControl} type="button" onClick={onToggle} aria-label={introduction ? "Play narration" : "Resume narration"}
+            className="keep-living-letter__play">
+            <Play className="ml-1 size-6" fill="currentColor" />
+          </button>
+          {!introduction && <div className="keep-living-letter__progress">
+            <span>{stamp(elapsed)}</span>
+            <input type="range" min="0" max="100" step=".2" value={progress} aria-label="Narration position" onChange={e=>{const pct=Number(e.target.value);onSeek(pct/100*seconds,pct);}} />
+            <span>{stamp(seconds)}</span>
+          </div>}
+        </footer>}
     </section>
   </main>;
 }
-

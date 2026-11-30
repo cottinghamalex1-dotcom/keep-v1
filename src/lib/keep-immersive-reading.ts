@@ -65,3 +65,58 @@ export function readingFrameAtTime(frames: ReadingFrame[], time: number): number
   }
   return 0;
 }
+
+export type LetterWord = { text: string; start: number; end: number };
+
+/**
+ * Build one continuous letter from the original timed speech. A caption cue
+ * may cover a phrase rather than individual words; distribute its words
+ * within that measured interval without borrowing time from adjacent cues.
+ * Legacy Keeps without cues use a word-weighted estimate of the saved text.
+ */
+export function makeTimedLetter(cues: CaptionCue[], paragraphs: string[], duration: number): LetterWord[][] {
+  const seconds = Math.max(1, Number.isFinite(duration) ? duration : 150);
+  const corrected = recoverCaptionTiming([], cues, seconds).cues
+    .filter(cue => cue.text?.trim() && Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end > cue.start);
+  const split = (text: string) => text.trim().split(/\s+/u).filter(Boolean);
+  const timed = (words: string[], start: number, end: number) => words.map((text, index) => ({
+    text,
+    start: start + (end - start) * index / words.length,
+    end: start + (end - start) * (index + 1) / words.length,
+  }));
+
+  if (!corrected.length) {
+    const groups = paragraphs.map(split).filter(words => words.length);
+    const total = groups.reduce((sum, words) => sum + words.length, 0);
+    let count = 0;
+    return groups.map(words => {
+      const start = count / total * seconds;
+      count += words.length;
+      return timed(words, start, count / total * seconds);
+    });
+  }
+
+  const letter: LetterWord[][] = [];
+  let passage: LetterWord[] = [];
+  for (const cue of corrected) {
+    const start = Math.max(0, Math.min(seconds, cue.start));
+    const end = Math.max(start, Math.min(seconds, cue.end));
+    for (const word of timed(split(cue.text), start, end)) {
+      passage.push(word);
+      if (passage.length >= 38 || (passage.length >= 15 && /[.!?]["'”’)]?$/u.test(word.text))) {
+        letter.push(passage);
+        passage = [];
+      }
+    }
+  }
+  if (passage.length) letter.push(passage);
+  return letter;
+}
+
+/** A seek, pause, or buffering state is always derived from the voice clock. */
+export function letterAtTime(letter: LetterWord[][], time: number, finished = false): LetterWord[][] {
+  if (!Number.isFinite(time) || time < 0) return [];
+  if (finished) return letter;
+  return letter.map(passage => passage.filter(word => word.start <= time + 0.001))
+    .filter(passage => passage.length > 0);
+}
