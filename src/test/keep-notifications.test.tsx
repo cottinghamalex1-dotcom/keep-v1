@@ -48,7 +48,7 @@ describe("optional gift notifications",()=>{
   it("shows only the first-experience opt-in for solo Keeps and clears any pending ready recipients on save",async()=>{
     vi.mocked(loadKeepNotificationSettings).mockResolvedValue({...defaults,readyEmails:["helper@example.com"]});
     vi.mocked(saveKeepNotificationSettings).mockResolvedValue({...defaults,firstOpen:true});
-    render(<KeepNotificationSettingsPanel keepId="keep-1" allowReadyNotifications={false}/>);
+    render(<KeepNotificationSettingsPanel keepId="keep-1" variant="library" allowReadyNotifications={false}/>);
     fireEvent.click(screen.getByRole("button",{name:/Notifications/}));
     const check=await screen.findByRole("checkbox",{name:/Tell me when my Keep is first experienced/});
     expect(screen.queryByText("Let everyone know when it’s ready")).not.toBeInTheDocument();

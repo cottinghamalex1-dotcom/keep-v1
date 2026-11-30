@@ -4,6 +4,7 @@ import { makeReadingFrames, frameAtTime } from "@/lib/keep-immersive-reading";
 import { KeepLibraryCard } from "@/components/keep-library-card";
 import { KeepDraftActions } from "@/components/keep-library-actions";
 import { KeepReadingMusic } from "@/components/keep-reading-music";
+import * as giftActivity from "@/lib/keep-gift-activity";
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
@@ -29,7 +30,8 @@ describe("hands-free reading frames",()=>{
 });
 describe("My Keeps illustrated cards",()=>{
   const keep={id:"keep-1",recipient_name:"Andi",occasion:"Birthday",status:"ready",recipient_token:"example",published_at:"2026-11-12T00:00:00Z",created_at:"2026-11-10T00:00:00Z"};
-  it("shows cover and date, then one primary action with simple secondary controls",()=>{
+  it("shows cover and date, then one primary action with combined notification and gift controls",async()=>{
+    vi.spyOn(giftActivity,"loadKeepNotificationSettings").mockResolvedValue({readyEmails:[],readyState:"pending",firstOpen:false,firstOpenState:"pending",firstExperiencedAt:null,emailConfigured:true});
     const onCopy=vi.fn(),onDelete=vi.fn();
     const activity={firstExperiencedAt:null,shipments:[]};
     const props={keep,thumbnail:"/moment.jpg",activity,copied:false,deleting:false,onToggle:()=>{},onCopy,onDelete};
@@ -58,23 +60,37 @@ describe("My Keeps illustrated cards",()=>{
     fireEvent.click(screen.getByRole("button",{name:"More"}));
     expect(screen.getByRole("button",{name:"More"})).toHaveAttribute("aria-expanded","true");
     const film=screen.getByRole("button",{name:"Details"});
-    const gift=screen.getByText("Gift activity").closest("summary")!;
+    const notifications=screen.getByRole("button",{name:"Notifications"});
+    expect(screen.queryByText("Gift activity")).toBeNull();
     const remove=screen.getByRole("button",{name:"Delete this Keep"});
-    for(const option of [film,gift,remove]){
+    for(const option of [film,notifications,remove]){
       expect(option).toHaveClass("keep-library-more-option");
       expect(option.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
       expect(option.querySelector(".keep-library-more-label")).toBeInTheDocument();
     }
     expect(remove).toHaveClass("keep-library-more-option--danger");
-    expect(gift.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(gift);
-    expect(gift.closest("details")).toHaveAttribute("open");
+    expect(notifications).toHaveAttribute("aria-expanded","false");
+    expect(screen.queryByLabelText("Gift journey")).toBeNull();
+    fireEvent.click(notifications);
+    expect(notifications).toHaveAttribute("aria-expanded","true");
+    expect(await screen.findByRole("checkbox",{name:/Tell me when my Keep is first experienced/})).not.toBeChecked();
+    expect(screen.queryByRole("textbox",{name:/Let everyone know/})).toBeNull();
     expect(screen.getByText("Not yet recorded")).toBeInTheDocument();
+    fireEvent.click(notifications);
+    expect(screen.queryByLabelText("Gift journey")).toBeNull();
     fireEvent.click(remove);
     expect(onDelete).toHaveBeenCalledOnce();
     rerender(<KeepLibraryCard {...props} expanded={false}/>);
     rerender(<KeepLibraryCard {...props} expanded/>);
     expect(screen.queryByText("Delete this Keep")).toBeNull();
+  });
+  it.each(["together", "remote"])("retains ready notifications for %s Keeps in the merged panel",async(mode)=>{
+    vi.spyOn(giftActivity,"loadKeepNotificationSettings").mockResolvedValue({readyEmails:["helper@example.com"],readyState:"pending",firstOpen:true,firstOpenState:"pending",firstExperiencedAt:null,emailConfigured:true});
+    render(<KeepLibraryCard keep={{...keep,published_project:{voiceMode:"together"},recording_location:mode==="remote"?"remote":"in_person"}} expanded copied={false} deleting={false} onToggle={()=>{}} onCopy={()=>{}} onDelete={()=>{}}/>);
+    fireEvent.click(screen.getByRole("button",{name:"More"}));
+    fireEvent.click(screen.getByRole("button",{name:"Notifications"}));
+    expect(await screen.findByRole("textbox",{name:/Let everyone know/})).toHaveValue("helper@example.com");
+    expect(screen.getByRole("checkbox",{name:/Tell me when my Keep is first experienced/})).toBeChecked();
   });
   it("shows only editing and safe management options for drafts or records without a viewing token",()=>{
     const onDelete=vi.fn();

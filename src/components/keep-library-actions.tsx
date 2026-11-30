@@ -7,7 +7,6 @@ import {
   Check,
   ChevronDown,
   Ellipsis,
-  Heart,
   Link2,
   PenLine,
   Play,
@@ -16,7 +15,7 @@ import {
 import { KeepDetailsDialog } from "@/components/keep-details-dialog";
 import { viewingLink } from "@/lib/keep-publish";
 import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
-import { KeepGiftSummary, KeepGiftTimeline } from "@/components/keep-gift-activity";
+import { KeepGiftSummary } from "@/components/keep-gift-activity";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
 import type { GiftActivity } from "@/lib/keep-gift-activity";
 
@@ -171,21 +170,14 @@ export function KeepLibraryActions({
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
           {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
-          <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/>
-          {(activity || activityFailed) && (
-            <details className="keep-library-more-details">
-              <summary className="keep-library-more-option">
-                <span className="keep-library-more-icon" aria-hidden="true">
-                  <Heart className="size-4" strokeWidth={1.7} />
-                </span>
-                <span className="keep-library-more-label">Gift activity</span>
-                <ChevronDown className="keep-library-more-arrow" aria-hidden="true" />
-              </summary>
-              <div className="keep-library-more-details__body">
-                <KeepGiftTimeline activity={activity} failed={activityFailed} />
-              </div>
-            </details>
-          )}
+          <KeepNotificationSettingsPanel
+            key={keep.id}
+            keepId={keep.id}
+            variant="library"
+            allowReadyNotifications={allowReadyNotifications}
+            activity={activity}
+            activityFailed={activityFailed}
+          />
           <button
             type="button"
             disabled={deleting}
