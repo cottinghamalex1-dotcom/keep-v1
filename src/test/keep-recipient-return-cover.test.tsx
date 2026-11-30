@@ -181,4 +181,22 @@ describe("personal Keep cover on repeat visits", () => {
     expect(screen.queryByRole("button", { name: "Revisit the moments" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
   });
+  it("prefers online playback on a published Keep and preserves a one-tap saved film fallback",async()=>{
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const project={...newProject(),recipientName:"Hannah",voiceUrl:"/voice.wav",voiceDuration:60,renderedVideoUrl:"/finished.mp4",
+      memories:[{id:"cover",kind:"image",url:"/photo.jpg"}],messageParagraphs:["You are loved."]} as PublishedProject;
+    const {container}=render(<KeepPublishedExperience project={project} experienceKey="online-test" onFirstExperience={vi.fn()}/>);
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Experience your Keep"}));
+    const audio=container.querySelector("audio[src='/voice.wav']")!;
+    expect(audio).toBeInTheDocument();
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeNull();
+    fireEvent.error(audio);
+    expect(screen.getByRole("alert")).toHaveTextContent("couldn’t load fully");
+    fireEvent.click(screen.getByRole("button",{name:"Watch previously saved film"}));
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+  });
+
 });

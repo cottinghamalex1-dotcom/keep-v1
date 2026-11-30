@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepSaveAndPurchase } from "@/routes/checkout";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
@@ -13,126 +13,70 @@ vi.mock("@/lib/keep-cloud", () => ({
   activeKeepSession: async () => ({access_token:"token",user:{id:"owner"}}),
 }));
 const response = (data:unknown, status=200) => new Response(JSON.stringify(data),{status});
-const flush = async () => { await act(async()=>{}); };
-const actions = (mock:ReturnType<typeof vi.fn>) => mock.mock.calls.map(([,init])=>JSON.parse(init.body).action);
-const ready = {status:"ready", videoUrl:"https://example.test/private.mp4"};
-describe("automatic finishing and purchase handoff",()=>{
-  beforeEach(()=>{ vi.useFakeTimers(); sessionStorage.clear(); });
-  afterEach(()=>{ cleanup();vi.useRealTimers();vi.unstubAllGlobals(); });
-  it("opens over the final words during saving and only advances after the verified film is ready",async()=>{
-    const fetchMock=vi.fn()
-      .mockResolvedValueOnce(response({status:"not_started"}))
-      .mockResolvedValueOnce(response({status:"rendering"}))
-      .mockResolvedValueOnce(response({status:"ready"}))
-      .mockResolvedValueOnce(response(ready));
+describe("online-first saving and purchase handoff",()=>{
+  beforeEach(()=>{ sessionStorage.clear(); });
+  afterEach(()=>{ cleanup();vi.unstubAllGlobals(); });
+  it("shows real upload progress on the final words screen without making any render requests",()=>{
+    const fetchMock=vi.fn();
     vi.stubGlobal("fetch",fetchMock);
-    const onReady=vi.fn();
-    const page=(saved: CheckoutKeep | null) => <><h1>Choose your opening and closing lines.</h1><KeepFinishingDialog keep={saved} savingStatus="Saving memories 2 of 4…" onReady={onReady}/></>;
-    const view=render(page(null));
+    render(<><h1>Choose your opening and closing lines.</h1><KeepFinishingDialog savingStatus="Saving memories 2 of 4…"/></>);
     expect(screen.getByRole("dialog",{name:"Bringing it all together."})).toBeInTheDocument();
-    expect(screen.getByText("Choose your opening and closing lines.")).toBeInTheDocument();
     expect(screen.getByRole("progressbar",{name:"Saving media"})).toHaveAttribute("aria-valuenow","50");
     expect(fetchMock).not.toHaveBeenCalled();
-    view.rerender(page(keep));
-    await flush();
-    expect(actions(fetchMock)).toEqual(["status","start"]);
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(onReady).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog",{name:"Bringing it all together."})).toBeInTheDocument();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(onReady).toHaveBeenCalledWith(ready);
   });
-  it("automatically starts the exact saved render, waits for storage verification, then displays buying options",async()=>{
-    const fetchMock=vi.fn()
-      .mockResolvedValueOnce(response({status:"not_started"}))
-      .mockResolvedValueOnce(response({status:"rendering"}))
-      .mockResolvedValueOnce(response({status:"ready"}))
-      .mockResolvedValueOnce(response(ready));
+  it("makes checkout available immediately for a published Keep without calling Shotstack",()=>{
+    const fetchMock=vi.fn();
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
-    await flush();
-    expect(actions(fetchMock)).toEqual(["status","start"]);
-    expect(screen.queryByRole("button",{name:/Render my/})).toBeNull();
-    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
     expect(screen.getByRole("group",{name:"Keep package"})).toBeInTheDocument();
     expect(screen.getByRole("button",{name:"Checkout opening soon"})).toBeDisabled();
     expect(screen.getByRole("link", {name:/Edit opening, closing & card/})).toHaveAttribute("href", "/?edit="+keepId+"&final=1");
-    expect(screen.getByLabelText("Completed, seekable Keep film")).toHaveAttribute("src",ready.videoUrl);
-    expect(actions(fetchMock)).toEqual(["status","start","status","status"]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("shows real processing stages and a rough remaining-time estimate until the film is verified",async()=>{
-    const fetchMock=vi.fn()
-      .mockResolvedValueOnce(response({status:"not_started"}))
-      .mockResolvedValueOnce(response({status:"rendering"}))
-      .mockResolvedValueOnce(response({status:"rendering",providerStatus:"rendering"}))
-      .mockResolvedValueOnce(response({status:"rendering",providerStatus:"saving"}))
-      .mockResolvedValueOnce(response(ready));
+  it("preserves archived MP4 downloads, but only checks when the creator opens the link section",async()=>{
+    const fetchMock=vi.fn().mockResolvedValue(response({project:{renderedVideoUrl:"https://example.test/private.mp4"}}));
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
-    await flush();
-    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
-    expect(screen.getByText(/Estimated time left:/)).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","0");
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","1");
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","2");
-    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    const summary=screen.getByText("Experience your Keep & share its link");
+    const details=summary.closest("details")!;
+    details.open=true;
+    fireEvent(details,new Event("toggle"));
+    expect(await screen.findByRole("link",{name:"Download previously saved film"})).toHaveAttribute("href","https://example.test/private.mp4");
+    expect(fetchMock.mock.calls[0]![0]).toContain("/keep-publish");
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({action:"resolve",token:"private"});
+    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?keep=private&preview=true");
+  });
+  it("does not block checkout if the optional archive lookup fails",async()=>{
+    const fetchMock=vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch",fetchMock);
+    render(<KeepSaveAndPurchase keep={keep}/>);
+    const details=screen.getByText("Experience your Keep & share its link").closest("details")!;
+    details.open=true;
+    fireEvent(details,new Event("toggle"));
+    await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
     expect(screen.getByRole("group",{name:"Keep package"})).toBeInTheDocument();
-    expect(actions(fetchMock)).toEqual(["status","start","status","status","status"]);
+    expect(screen.queryByRole("link",{name:/Download previously/})).toBeNull();
   });
-  it("stops the ETA at the end of the rough estimate without claiming completion",async()=>{
-    const fetchMock=vi.fn()
-      .mockResolvedValueOnce(response({status:"not_started"}))
-      .mockImplementation(async()=>response({status:"rendering",providerStatus:"rendering"}));
-    vi.stubGlobal("fetch",fetchMock);
-    render(<KeepSaveAndPurchase keep={keep}/>);
-    await flush();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});
-    expect(screen.getByText("Estimated time left: ~1–4 min")).toBeInTheDocument();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(240_000);});
-    expect(screen.getByText(/Taking longer than estimated/)).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","1");
-    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
-  });
-  it("resumes a rendering job without a second submission and transitions automatically",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response({status:"rendering"})).mockResolvedValueOnce(response(ready));
-    vi.stubGlobal("fetch",fetchMock);
-    render(<KeepSaveAndPurchase keep={keep}/>);
-    await flush();
-    expect(screen.getByText(/Time remaining varies/)).toBeInTheDocument();
-    expect(screen.queryByText(/Estimated time left:/)).toBeNull();
-    await act(async()=>{await vi.advanceTimersByTimeAsync(7000);});
-    expect(screen.getByRole("group",{name:"Keep package"})).toBeInTheDocument();
-    expect(actions(fetchMock)).toEqual(["status","status"]);
-  });
-  it("reuses a completed render and calculates the current package price",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response(ready));
-    vi.stubGlobal("fetch",fetchMock);
+  it("still requires Signature for multiple voices and preserves the current price",()=>{
     render(<KeepSaveAndPurchase keep={{...keep,published_project:{...keep.published_project,voiceMode:"together",contributors:[{},{}]}}}/>);
-    await flush();
     expect(screen.getByRole("button",{name:/Signature Keep/})).toHaveAttribute("aria-pressed","true");
     expect(screen.getByText("$99.00")).toBeInTheDocument();
     expect(screen.getByRole("button",{name:/Basic Keep/})).toBeDisabled();
-    fireEvent.click(screen.getByRole("button",{name:/Basic Keep/}));
-    expect(screen.getByText("$99.00")).toBeInTheDocument();
-    expect(actions(fetchMock)).toEqual(["status"]);
   });
-  it("does not automatically resubmit a failed provider job or allow checkout",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response({status:"failed",hasProviderRender:true,error:"Storage unavailable"}));
+  it("verifies the saved online sources when reopening checkout, without resolving an MP4",async()=>{
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+      .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",memories:[{url:"/moment.jpg"}]}}));
     vi.stubGlobal("fetch",fetchMock);
-    render(<KeepSaveAndPurchase keep={keep}/>);
-    await flush();
-    expect(screen.getByRole("button",{name:"Retry saving existing MP4"})).toBeEnabled();
-    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
-    expect(actions(fetchMock)).toEqual(["status"]);
+    expect(await loadCheckoutKeep(keepId)).toEqual(keep);
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"resolve",token:"private",includeArchive:false});
+    expect(fetchMock.mock.calls.every(([url])=>!String(url).includes("/keep-render"))).toBe(true);
+  });
+  it("does not open checkout if the saved voice or source media is missing",async()=>{
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+      .mockResolvedValueOnce(response({project:{memories:[{url:"/moment.jpg"}]}}));
+    vi.stubGlobal("fetch",fetchMock);
+    await expect(loadCheckoutKeep(keepId)).rejects.toThrow("could not be verified");
   });
   it("checks ownership before triggering any render",async()=>{
     const fetchMock=vi.fn().mockResolvedValueOnce(response([]));

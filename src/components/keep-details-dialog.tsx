@@ -14,7 +14,6 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { checkKeepFilmStatus, type RenderResult } from "./keep-film-render";
 import type { KeepLibraryItem } from "./keep-library-card";
 import {
   loadKeepDetails,
@@ -92,104 +91,34 @@ function hasNotes(notes?: KeepCreationNotes) {
   );
 }
 
-type FilmState = {
-  status: "loading" | "unavailable" | RenderResult["status"];
-  previousAvailable?: boolean;
-};
+type FilmState = "loading" | "ready" | "unavailable";
 function FilmStatus({ keep }: { keep: KeepLibraryItem }) {
-  const [film, setFilm] = useState<FilmState>({ status: "loading" });
-  const [attempt, setAttempt] = useState(0);
+  const [status,setStatus]=useState<FilmState>("loading");
+  const [archive,setArchive]=useState(false);
+  const [attempt,setAttempt]=useState(0);
   useEffect(() => {
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    setFilm({ status: "loading" });
-    const check = async () => {
-      try {
-        const result = await checkKeepFilmStatus(keep.id);
-        if (cancelled) return;
-        // The recipient resolver can still offer the exact same snapshot's
-        // previous renderer version. Do not call a render-start/retry action here.
-        let previousAvailable = false;
-        if (result.status === "not_started" || result.status === "failed") {
-          try {
-            const resolved = await publicationRequest({
-              action: "resolve",
-              token: keep.recipient_token,
-            });
-            previousAvailable = !!resolved?.project?.renderedVideoUrl;
-          } catch {
-            /* current job status is still known */
-          }
-        }
-        if (cancelled) return;
-        setFilm({ status: result.status, previousAvailable });
-        if (result.status === "queued" || result.status === "rendering")
-          timer = setTimeout(check, 7000);
-      } catch {
-        if (!cancelled) setFilm({ status: "unavailable" });
-      }
-    };
-    void check();
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [keep.id, keep.recipient_token, attempt]);
-  const text =
-    film.status === "loading"
-      ? "Checking saved film…"
-      : film.status === "ready"
-        ? "Finished film saved"
-        : film.status === "unavailable"
-          ? "Status unavailable"
-          : film.status === "not_started"
-            ? "Current render not started"
-            : film.status === "failed"
-              ? "Current render needs attention"
-              : film.status === "queued"
-                ? "Waiting to render"
-                : "Rendering your film";
-  const Icon =
-    film.status === "ready"
-      ? Check
-      : film.status === "loading" || film.status === "queued" || film.status === "rendering"
-        ? Loader2
-        : film.status === "failed" || film.status === "unavailable"
-          ? CircleAlert
-          : Clock3;
-  return (
-    <div className="keep-details-film">
-      <div className="flex items-center gap-3" role="status">
-        <span className="keep-details-film-icon">
-          <Icon
-            className={`size-5 ${Icon === Loader2 ? "animate-spin motion-reduce:animate-none" : ""}`}
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="font-medium">{text}</p>
-          {film.previousAvailable && (
-            <p className="mt-1 text-xs leading-5 text-[#6E5B47]">
-              A previously rendered film of this same Keep is available.
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setAttempt((n) => n + 1)}
-          disabled={film.status === "loading"}
-          aria-label="Refresh film status"
-          className="keep-details-refresh"
-        >
-          <RotateCcw className="size-4" aria-hidden="true" />
-        </button>
+    let cancelled=false;
+    setStatus("loading");
+    setArchive(false);
+    void publicationRequest({action:"resolve",token:keep.recipient_token}).then(result=>{
+      if(cancelled)return;
+      setStatus(result?.project?.voiceUrl && result?.project?.memories?.length && result.project.memories.every((m:{url?:string})=>!!m.url) ? "ready" : "unavailable");
+      setArchive(!!result?.project?.renderedVideoUrl);
+    }).catch(()=>{if(!cancelled)setStatus("unavailable");});
+    return ()=>{cancelled=true;};
+  },[keep.id,keep.recipient_token,attempt]);
+  const Icon=status==="ready"?Check:status==="loading"?Loader2:CircleAlert;
+  return <div className="keep-details-film">
+    <div className="flex items-center gap-3" role="status">
+      <span className="keep-details-film-icon"><Icon className={`size-5 ${status==="loading"?"animate-spin motion-reduce:animate-none":""}`} strokeWidth={1.6} aria-hidden="true"/></span>
+      <div className="min-w-0 flex-1">
+        <p className="font-medium">{status==="ready"?"Keep ready to experience":status==="loading"?"Checking saved Keep…":"Keep status unavailable"}</p>
+        {archive&&<p className="mt-1 text-xs leading-5 text-[#6E5B47]">A previously saved MP4 is also available.</p>}
       </div>
-      <a href={keepCheckoutPath(keep.id)} className="keep-details-film-link">
-        Film &amp; card options <ChevronRight className="size-4" aria-hidden="true" />
-      </a>
+      <button type="button" onClick={()=>setAttempt(n=>n+1)} disabled={status==="loading"} aria-label="Refresh Keep status" className="keep-details-refresh"><RotateCcw className="size-4" aria-hidden="true"/></button>
     </div>
-  );
+    <a href={keepCheckoutPath(keep.id)} className="keep-details-film-link">Keep &amp; card options <ChevronRight className="size-4" aria-hidden="true"/></a>
+  </div>;
 }
 
 function KeepDetailsContent({ keep }: { keep: KeepLibraryItem }) {

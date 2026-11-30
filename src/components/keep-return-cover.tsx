@@ -11,11 +11,13 @@ type Props = {
   onRead: () => void;
   onGallery?: (() => void) | undefined;
   galleryPhotoUrl?: string | undefined;
+  onSavedFilm?: (() => void) | undefined;
+  playbackIssue?: string | undefined;
 };
 
 /** A personal letter cover, not a navigation menu. The film is always the
  * primary invitation, with quieter, editorial ways to revisit the gift. */
-export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl }: Props) {
+export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue }: Props) {
   const author = from.trim();
   const recipient = name.trim() || "You";
   const id = useId();
@@ -38,6 +40,7 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
           </span>
           <span className="keep-return-cover__play-mark" aria-hidden="true"><Play size={22} strokeWidth={1.5} fill="currentColor" /></span>
         </button>
+        {playbackIssue && <p role="alert" className="mt-3 text-center text-xs leading-5 text-muted-foreground">{playbackIssue}</p>}
         <section className="keep-return-cover__alternatives" aria-labelledby={`${id}-more`}>
           <h2 id={`${id}-more`}>Other ways to experience</h2>
           <div className="keep-return-cover__collection">
@@ -75,6 +78,7 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
               <ArrowRight className="keep-return-cover__gallery-arrow" size={16} strokeWidth={1.35} aria-hidden="true" />
             </button>}
           </div>
+          {onSavedFilm && <button type="button" className="mt-4 min-h-11 w-full text-center text-xs text-muted-foreground underline underline-offset-4" onClick={onSavedFilm}>Watch previously saved film</button>}
         </section>
       </div>
     </section>

@@ -1,7 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 import { collaborationProgress, publishedMember, type CollaborationDraft, type FilmStatus } from "./collaboration.ts";
-import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revision.ts";
 import { reusableInviteToken, reusableInviteId, verifyReusableInviteToken } from "./invite-links.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
@@ -119,28 +118,9 @@ async function ownedKeep(keepId: string, ownerId: string) {
   const {data}=await admin.from("keeps").select("id,owner_id,draft_project,status,published_at,published_project,recipient_token").eq("id",keepId).eq("owner_id",ownerId).maybeSingle();
   return data;
 }
-// The source publication is visible before the MP4 is saved. Count only a
-// ready render of the exact same published revision as the final milestone.
-async function publishedFilmStatus(keepId:string,ownerId:string,project:unknown):Promise<FilmStatus> {
-  if(!project)return "not-started";
-  const revision=await renderRevisionHash(project);
-  const findFilm=(hash:string)=>admin.from("keep_render_jobs").select("status,render_path")
-    .eq("keep_id",keepId).eq("owner_id",ownerId).eq("revision_hash",hash).maybeSingle();
-  const {data,error:issue}=await findFilm(revision);
-  if(issue)throw issue;
-  // Match recipient playback: prefer the current revision, but preserve an
-  // already completed same-snapshot film while a corrected MP4 is prepared.
-  if(data?.status!=="ready") {
-    for(const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
-      const {data:previous,error}=await findFilm(await renderRevisionHash(project,version));
-      if(error)throw error;
-      if(previous?.status==="ready"&&previous.render_path)return "ready";
-      if(!data&&previous&&["queued","rendering"].includes(previous.status))return "rendering";
-    }
-  }
-  if(data?.status==="ready"&&data.render_path)return "ready";
-  if(data?.status==="failed")return "failed";
-  return data?"rendering":"not-started";
+// The publication is already validated and committed before status=ready.
+function publishedFilmStatus(project:unknown):FilmStatus {
+  return project ? "ready" : "not-started";
 }
 const invitationUrl = (token: string) => `https://keep-v1.vercel.app/contribute?invite=${token}`;
 const reusableUrl = async (invite: Pick<Invite, "id" | "token_hash">) =>
@@ -221,7 +201,7 @@ Deno.serve(async req => {
         if(issue)throw issue;
         const rows=(data??[]) as Invite[];
         const published=keep.status==="ready"&&keep.published_at?keep.published_project:undefined;
-        return answer({collaboration:collaborationProgress(keep.draft_project as CollaborationDraft|null,rows,await recordingsFor(rows.map(row=>row.id)),undefined,published,await publishedFilmStatus(keepId,user.id,published))});
+        return answer({collaboration:collaborationProgress(keep.draft_project as CollaborationDraft|null,rows,await recordingsFor(rows.map(row=>row.id)),undefined,published,publishedFilmStatus(published))});
       }
       if(action==="owner-review") {
         const draft=keep.draft_project as ReviewDraft|null;
@@ -434,7 +414,7 @@ Deno.serve(async req => {
         const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",invite.keep_id).eq("owner_id",invite.owner_id);
         if(issue)throw issue;
         const rows=(data??[]) as Invite[];
-        collaboration=collaborationProgress(expired?null:draft,rows,await recordingsFor(rows.map(row=>row.id)),invite.contributor_id,canView?published:undefined,await publishedFilmStatus(invite.keep_id,invite.owner_id,canView?published:undefined));
+        collaboration=collaborationProgress(expired?null:draft,rows,await recordingsFor(rows.map(row=>row.id)),invite.contributor_id,canView?published:undefined,publishedFilmStatus(canView?published:undefined));
         if(!collaboration)return error("This contributor is no longer part of this Keep.",404);
       }
     }

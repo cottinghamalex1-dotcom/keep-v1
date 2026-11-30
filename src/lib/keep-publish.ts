@@ -63,7 +63,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   if (!p.memories.length) throw new Error('Create your story before publishing.');
   const sourceFingerprint = await publicationFingerprint(p);
   if (sourceFingerprint && p.publicationToken) {
-    progress("Checking your saved film…");
+    progress("Checking your saved Keep…");
     const response = await boundedFetch(endpoint + "/rest/v1/keeps?select=id,recipient_token,published_project,published_at&id=eq." + encodeURIComponent(keepId) + "&owner_id=eq." + encodeURIComponent(session.user.id) + "&limit=1", {
       headers: {apikey:publicKey, Authorization:"Bearer "+session.access_token},
     });
@@ -97,7 +97,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
       if(m.source==='upload')blob=(await getBlob(sourceKey))??undefined;
       else{const response=await fetch(m.url);if(response.ok)blob=await response.blob();}
       if(!blob)throw new Error('A photo or video is missing. Reopen your saved draft or add that memory again.');
-      // Give the film renderer the original pixels, not an editor thumbnail.
+      // Preserve original-quality pixels for the saved online experience.
       // HEIC/HEIF may require a quality-checked compatible format.
       if (m.kind === "image" && (/image\/hei[cf]/i.test(blob.type) || /\.hei[cf]$/i.test(m.name ?? ""))) {
         progress(`Preparing original-quality photo ${memories.length + 1} of ${p.memories.length}…`);

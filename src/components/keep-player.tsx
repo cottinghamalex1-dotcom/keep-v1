@@ -32,9 +32,10 @@ type Props = {
   externalCinematicOpening?: boolean;
   onOpeningProgress?: ((seconds: number) => void) | undefined;
   onOpeningBlocked?: (() => void) | undefined;
+  onPlaybackError?: (() => void) | undefined;
 };
 
-export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, onOpeningProgress, onOpeningBlocked }: Props) {
+export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, onOpeningProgress, onOpeningBlocked, onPlaybackError }: Props) {
   const cinematicOpening = !!recipient && !!audioUrl;
   const introSeconds = audioUrl ? keepOpeningLeadSeconds(openingMessage, cinematicOpening) : 0;
   const [scene, setScene] = useState(0);
@@ -52,6 +53,14 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const [controlsVisible, setControlsVisible] = useState(true);
   const [fullscreenActive, setFullscreenActive] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
+  const [slowPlayback,setSlowPlayback]=useState(false);
+  // A stalled download should never leave the recipient trapped on the cover.
+  useEffect(()=>{
+    if (!onPlaybackError || !playing || blocked || (!voiceBuffering && mediaReady && (!audioUrl || openingMusicStarted))) {setSlowPlayback(false);return;}
+    const timer=window.setTimeout(()=>setSlowPlayback(true),15000);
+    return ()=>window.clearTimeout(timer);
+  },[mediaReady,voiceBuffering,playing,blocked,audioUrl,openingMusicStarted,!!onPlaybackError]);
+  useEffect(()=>{if(slowPlayback)onOpeningBlocked?.();},[slowPlayback,onOpeningBlocked]);
   const controlsTimer = useRef<number | null>(null);
   const finishSent = useRef(false);
   const voiceStartedRef = useRef(false);
@@ -398,17 +407,20 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsVisible) setControlsVisible(false);
     else showControls();
   }}>
-    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onPlay={() => { setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
+    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onPlaying={() => {setVoiceBuffering(false);if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>setBlocked(true));}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => setVoiceEnded(true)} onTimeUpdate={(e) => { const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
-      sceneElapsed={visualSceneElapsed} smoothMotion
+      onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
     {cinematicOpening && !externalCinematicOpening && !end && <div
       aria-hidden={openingTransitioning}
       className={`pointer-events-none absolute inset-0 z-[25] flex items-center justify-center bg-[#171311] px-7 text-center text-[#F5EDE5] transition-opacity duration-[1500ms] ease-in-out motion-reduce:duration-0 ${openingTransitioning ? "opacity-0" : "opacity-100"}`}>
       <KeepFilmCard mode="opening" name={name} message={openingDedication} visible={openingTextVisible}/>
+    </div>}
+    {slowPlayback && !end && <div role="status" className="absolute inset-x-5 bottom-36 z-50 mx-auto max-w-sm rounded-2xl bg-[#171311]/90 p-4 text-center text-[#F7F5F2]">
+      <p className="text-sm">Still loading your Keep…</p><button type="button" className="mt-2 min-h-11 text-xs underline underline-offset-4" onClick={onPlaybackError}>Try again or choose another way</button>
     </div>}
     {blocked && !end && <div className="absolute inset-x-0 bottom-24 z-40 flex justify-center px-6">
       <Button variant="keep" size="touch" onClick={resumeAudio}><Volume2 /> Tap to start your Keep</Button>
