@@ -8,7 +8,7 @@ type Props = {
   coverPhotoUrl?: string | undefined;
   onOpen: () => void;
   opening?: boolean;
-  cinematic?: { seconds: number; lead: number; message?: string | undefined } | undefined;
+  cinematic?: { seconds: number; lead: number; message?: string | undefined; visualStyle?: string | undefined } | undefined;
   onCreatorExit?: (() => void) | undefined;
 };
 
@@ -29,6 +29,7 @@ export function KeepFirstPlayReveal({
   const hasCover = !!coverPhotoUrl && failedCover !== coverPhotoUrl;
   const frame = cinematic ? cinematicOpeningFrame(cinematic.seconds, cinematic.lead, cinematic.message) : undefined;
   const active = !!frame;
+  const gradeClass = (cinematic?.visualStyle ?? "Natural").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
     <section
       className={`keep-first-play${hasCover ? " keep-first-play--photo" : ""}${active ? " keep-first-play--cinematic" : ""}`}
@@ -43,20 +44,25 @@ export function KeepFirstPlayReveal({
             fetchPriority="high"
             onError={() => setFailedCover(coverPhotoUrl)}
           />
+          {frame && <>
+            <img className={`keep-first-play__graded-cover editor-image-${gradeClass}`}
+              src={coverPhotoUrl} alt="" style={{ opacity: frame.grade }} />
+            <div className="keep-first-play__film-shade photo-shade" style={{ opacity: frame.grade }} />
+          </>}
           <div className="keep-first-play__scrim" style={frame ? { opacity: frame.veil } : undefined} />
         </div>
       )}
-      <header className="keep-first-play__header" style={frame ? { opacity: frame.titleOpacity } : undefined}>
+      <header className="keep-first-play__header" style={frame ? { opacity: frame.invitationOpacity } : undefined}>
         <span className="keep-wordmark keep-first-play__wordmark">Keep</span>
       </header>
 
       <div className="keep-first-play__center">
-        <p className="keep-first-play__eyebrow" style={frame ? { opacity: frame.eyebrowOpacity, transform: `translateY(${-64 * frame.eyebrowLift}px)` } : undefined}>A KEEP FOR</p>
-        <h1 className="keep-first-play__name" style={frame ? { opacity: frame.titleOpacity, transform: `translateY(${-10 * frame.eyebrowLift}px)` } : undefined}>{recipient}</h1>
+        <p className="keep-first-play__eyebrow" style={frame ? { opacity: frame.eyebrowOpacity } : undefined}>A KEEP FOR</p>
+        <h1 className="keep-first-play__name" style={frame ? { opacity: frame.nameOpacity, transform: `translateY(${-17.5 * frame.nameLift}dvh) scale(${1 - .42 * frame.nameLift})` } : undefined}>{recipient}</h1>
       </div>
 
       {frame && frame.words.length > 0 && (
-        <blockquote className="keep-first-play__dedication" aria-label={cinematic?.message}
+        <blockquote className={`keep-first-play__dedication${(cinematic?.message?.length ?? 0) > 108 ? " keep-first-play__dedication--long" : ""}`} aria-label={cinematic?.message}
           style={{ opacity: frame.quoteOpacity }}>
           {frame.words.map((word, i) => (
             <span key={i} aria-hidden="true" style={{ opacity: frame.wordOpacity[i] }}>{word}{" "}</span>
@@ -64,7 +70,7 @@ export function KeepFirstPlayReveal({
         </blockquote>
       )}
 
-      <footer className="keep-first-play__footer" style={frame ? { opacity: frame.titleOpacity, pointerEvents: "none" } : undefined}>
+      <footer className="keep-first-play__footer" style={frame ? { opacity: frame.invitationOpacity, pointerEvents: "none" } : undefined}>
         <button
           type="button"
           className="keep-first-play__open"

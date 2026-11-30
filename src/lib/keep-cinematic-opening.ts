@@ -13,28 +13,37 @@ export function renderedOpeningLead(message: string | undefined, narration: numb
   return Number.isFinite(measured) && measured >= 2.5 && measured <= 14.1 ? measured : expected;
 }
 
+/** The original cover moves through three distinct beats. The name survives
+ * the invitation fade, then leaves with the dedication; the veil/film transition
+ * happens afterward so the first spoken caption is never covered by intro text. */
 export function cinematicOpeningFrame(seconds: number, lead: number, message: string | undefined) {
   const words = (message ?? "").trim().split(/\s+/).filter(Boolean);
   const short = lead < 5;
-  const titleEnd = short ? .35 : .85;
+  const introductionEnd = short ? .4 : 1.15;
   const wordStart = short ? .45 : 1.05;
-  const fadeStart = Math.max(wordStart + .25, lead - (short ? .65 : 1.55));
-  // Reveal in place, avoiding line reflow; leave a reading beat before the dissolve.
-  const wordStep = short ? 0 : Math.min(.23, Math.max(.065, (fadeStart - wordStart - 2.1) / Math.max(1, words.length)));
-  const textFade = between(seconds, fadeStart, Math.max(fadeStart + .25, lead - .6));
-  const veil = 1 - between(seconds, fadeStart, lead);
-  // Existing MP4s have a baked-in dark title card. Keep the cover opaque until
-  // that title has disappeared and the first rendered photo is fully emerging.
-  const dissolve = between(seconds, Math.max(0, lead - .35), lead + .45);
+  const textExitStart = Math.max(wordStart + .25, lead - (short ? 1.15 : 2.5));
+  const textExitEnd = lead - (short ? .68 : 1.4);
+  // Keep the whole phrase in its final arrangement while each word emerges,
+  // reserving a quiet reading beat before the name and words fade together.
+  const wordStep = short ? 0 : Math.min(.22, Math.max(.055, (textExitStart - wordStart - 1.65 - .36) / Math.max(1, words.length - 1)));
+  const textFade = between(seconds, textExitStart, textExitEnd);
+  const nameLift = between(seconds, .04, introductionEnd);
+  const grade = between(seconds, textExitEnd, lead - (short ? .05 : .16));
+  // The existing rendered title is gone ~1.5s before narration. Dissolve
+  // onto its emerging photography only after the dedication is fully gone.
+  // The overlay is completely gone at voice/caption onset, not afterward.
+  const dissolve = between(seconds, Math.max(textExitEnd, lead - (short ? .32 : .72)), lead);
   return {
     words,
-    titleOpacity: 1 - between(seconds, 0, titleEnd),
-    eyebrowOpacity: words.length ? 1 - textFade : 1 - between(seconds, 0, titleEnd),
-    eyebrowLift: between(seconds, 0, titleEnd),
+    invitationOpacity: 1 - between(seconds, 0, short ? .32 : .8),
+    eyebrowOpacity: 1 - between(seconds, 0, short ? .28 : .65),
+    nameOpacity: 1 - textFade,
+    nameLift,
     quoteOpacity: 1 - textFade,
-    veil,
+    veil: 1 - grade,
+    grade,
     coverOpacity: 1 - dissolve,
-    wordOpacity: words.map((_, i) => between(seconds, wordStart + i * wordStep, wordStart + i * wordStep + (short ? .15 : .32))),
-    finished: seconds >= lead + .45,
+    wordOpacity: words.map((_, i) => between(seconds, wordStart + i * wordStep, wordStart + i * wordStep + (short ? .15 : .36))),
+    finished: seconds >= lead,
   };
 }

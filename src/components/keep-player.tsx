@@ -210,9 +210,17 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       }
     };
     update();
+    if (onOpeningProgress) {
+      // Animate the actual music lead at display refresh rate while the cover
+      // is visible. The existing narration clock remains the single authority.
+      let raf = 0;
+      const tick = () => { update(); raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
     const timer = window.setInterval(update, 100);
     return () => window.clearInterval(timer);
-  }, [audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds]);
+  }, [audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds, onOpeningProgress]);
 
   // Poll the audio's playback position at animation-frame cadence. Never run
   // an independent slideshow timer over a buffered or stalled recording.

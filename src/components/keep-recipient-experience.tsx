@@ -420,7 +420,7 @@ export function KeepRecipientExperience({
   if (stage === "reveal" || (stage === "experience" && experience === "watch")) {
     const watching = stage === "experience";
     const cinematicActive = watching && introHandoff && cinematicCover;
-    const cinematicState = cinematicActive ? { seconds: openingSeconds, lead: openingLead, message: openingMessage } : undefined;
+    const cinematicState = cinematicActive ? { seconds: openingSeconds, lead: openingLead, message: openingMessage, visualStyle: style } : undefined;
     return <main className="app-shell relative">
       {renderedVideoUrl && <div key="rendered-film"
         className={`fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-black text-[#F7EEE6] ${watching ? "" : "invisible pointer-events-none"}`}
