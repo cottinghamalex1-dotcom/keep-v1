@@ -39,7 +39,6 @@ export async function prepareRemoteMoment(file:File,onStatus?: (status:string)=>
   if(file.size>KEEP_REMOTE_VIDEO_MAX_BYTES)throw new Error("That video is too large. Trim it in Photos first.");
   onStatus?.("Checking video length…");
   const durationSec=await readKeepVideoDuration(file);
-  if(durationSec>90.5)throw new Error("Trim your video to 90 seconds or less. Short clips under 10 seconds are ideal.");
   const issue=checkKeepVideo(file.size,durationSec,KEEP_REMOTE_VIDEO_MAX_BYTES);
   if(issue)throw new Error(issue);
   return {file,kind,durationSec};

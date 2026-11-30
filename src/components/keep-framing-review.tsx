@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowRight, Check, ChevronLeft, Minus, Move, Plus, RotateCcw, Scissors, Play, ChevronDown } from "lucide-react";
-import * as Range from "@radix-ui/react-slider";
+import { KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_RECOMMENDED_SECONDS, needsKeepVideoTrim } from "@/lib/keep-video-upload";
 import { videoWindow } from "../../supabase/functions/keep-render/video-window";
 import { Button } from "@/components/ui/button";
 import type { MediaItem } from "@/lib/keep-project";
@@ -26,9 +26,14 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   const [source, setSource] = useState({ width: 0, height: 0 });
   const [failed, setFailed] = useState(false);
   const [duration, setDuration] = useState(moment.videoDurationSec ?? 0);
-  const [trimOpen, setTrimOpen] = useState(false);
+  const [trimOpen, setTrimOpen] = useState(() => moment.kind === "video" && !!onTrim && needsKeepVideoTrim(moment));
   const video = useRef<HTMLVideoElement>(null);
-  const range = videoWindow(moment, duration);
+  const sourceRange = videoWindow(moment, duration);
+  const maxLength = Math.min(duration, KEEP_VIDEO_MAX_SECONDS);
+  const minLength = Math.min(duration, duration > KEEP_VIDEO_MAX_SECONDS ? KEEP_VIDEO_RECOMMENDED_SECONDS : .5);
+  const length = Math.min(maxLength, Math.max(minLength, sourceRange.length));
+  const start = Math.max(0, Math.min(duration - length, sourceRange.start));
+  const range = videoWindow({ videoStartSec: start, videoEndSec: start + length }, duration);
   const trimAvailable = moment.kind === "video" && !!onTrim && !moment.isSelfie;
   const format = (seconds: number) => `${seconds.toFixed(1)}s`;
   const seek = (seconds: number) => {
@@ -40,11 +45,10 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   };
   const saveRange = (values: number[]) => {
     const next = videoWindow({ videoStartSec: values[0], videoEndSec: values[1] }, duration);
-    const full = next.start < .001 && next.end >= duration - .001;
-    onTrim?.({ videoStartSec: full ? undefined : next.start, videoEndSec: full ? undefined : next.end,
+    onTrim?.({ videoStartSec: next.start, videoEndSec: next.end,
       videoDurationSec: duration, displayDurationSec: Math.max(.01, next.length) });
     video.current?.pause();
-    seek(next.start !== range.start ? next.start : Math.max(next.start, next.end - .05));
+    seek(next.start);
   };
   const keepInRange = (clip: HTMLVideoElement) => {
     if (duration > 0 && !clip.paused && (clip.currentTime < range.start || clip.currentTime >= range.end)) seek(range.start);
@@ -91,17 +95,24 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
         update({ focusX: focus.focusX + move[0], focusY: focus.focusY + move[1] });
       }}>
       {!failed && moment.url && (moment.kind === "video"
-        ? <video ref={video} src={moment.url} muted autoPlay loop={moment.videoEndSec === undefined} playsInline preload="auto" aria-label={`Video ${number} framing preview`}
+        ? <video ref={video} src={moment.url} muted autoPlay loop={moment.videoEndSec === undefined && duration <= KEEP_VIDEO_MAX_SECONDS} playsInline preload="auto" aria-label={`Video ${number} framing preview`}
             onLoadedMetadata={event => {
               const clip = event.currentTarget;
               setSource({ width: clip.videoWidth, height: clip.videoHeight });
               if (Number.isFinite(clip.duration) && clip.duration > 0) {
                 setDuration(clip.duration);
+                if (trimAvailable && clip.duration > KEEP_VIDEO_MAX_SECONDS && needsKeepVideoTrim({ ...moment, videoDurationSec: clip.duration })) setTrimOpen(true);
+                if (trimAvailable && (moment.videoDurationSec !== clip.duration || (clip.duration <= KEEP_VIDEO_MAX_SECONDS && moment.videoEndSec === undefined))) {
+                  onTrim?.({ videoDurationSec: clip.duration, displayDurationSec: Math.min(KEEP_VIDEO_MAX_SECONDS, clip.duration),
+                    ...(clip.duration <= KEEP_VIDEO_MAX_SECONDS && moment.videoEndSec === undefined
+                      ? {videoStartSec: 0, videoEndSec: clip.duration}
+                      : {videoStartSec: moment.videoStartSec, videoEndSec: moment.videoEndSec}) });
+                }
                 if (moment.videoStartSec !== undefined) clip.currentTime = videoWindow(moment, clip.duration).start;
               }
             }}
             onTimeUpdate={event => keepInRange(event.currentTarget)}
-            onEnded={() => { if (moment.videoEndSec !== undefined) preview(); }}
+            onEnded={() => { if (trimAvailable) preview(); }}
             onError={() => setFailed(true)} style={style} className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
         : <img src={moment.url} alt={`Photo ${number} framing preview`} draggable={false}
             onLoad={event => setSource({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
@@ -131,26 +142,29 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
         className="flex min-h-12 w-full items-center gap-2.5 px-3 text-left text-[#44382D] disabled:opacity-50">
         <Scissors className="size-4 shrink-0" aria-hidden="true" />
         <span className="flex-1 text-[13px] font-medium">Trim video</span>
-        <span className="text-[11px] tabular-nums text-[#786450]">{duration > 0 ? (moment.videoEndSec !== undefined ? `${format(range.length)} of ${format(duration)}` : format(range.length)) : "Loading…"}</span>
+        <span className="text-[11px] tabular-nums text-[#786450]">{duration > 0 ? (duration > KEEP_VIDEO_MAX_SECONDS ? `${format(range.length)} of ${format(duration)}` : format(range.length)) : "Loading…"}</span>
         <ChevronDown className={`size-4 transition-transform ${trimOpen ? "rotate-180" : ""}`} aria-hidden="true"/>
       </button>
       {trimOpen && duration > 0 && <div className="border-t border-[#E4DACF] px-3 pb-3 pt-3">
+        <p className="mb-2 text-xs leading-5 text-[#44382D]">{duration > KEEP_VIDEO_MAX_SECONDS ? "Choose your favorite 3–5 seconds. A short clip keeps the feeling of your Keep flowing." : "Keep the whole clip or choose a shorter moment."}</p>
         <div className="flex justify-between text-[11px] text-[#786450] tabular-nums">
           <span>Start {format(range.start)}</span><span>End {format(range.end)}</span>
         </div>
-        <Range.Root aria-label="Video trim range" value={[range.start, range.end]} onValueChange={saveRange}
-          min={0} max={duration} step={duration < .5 ? .01 : .1} minStepsBetweenThumbs={duration < .5 ? 1 : 5}
-          className="relative flex h-12 w-full touch-none select-none items-center">
-          <Range.Track className="relative h-5 w-full grow rounded-md bg-[#DDD4C9]">
-            <Range.Range className="absolute h-full rounded-md bg-[#A58A70]" />
-          </Range.Track>
-          <Range.Thumb aria-label="Trim start" aria-valuetext={format(range.start)} className="grid h-9 w-5 place-items-center rounded-md border border-[#90765D] bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A58A70]"><span className="h-4 w-1 rounded-full bg-[#A58A70]"/></Range.Thumb>
-          <Range.Thumb aria-label="Trim end" aria-valuetext={format(range.end)} className="grid h-9 w-5 place-items-center rounded-md border border-[#90765D] bg-white shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A58A70]"><span className="h-4 w-1 rounded-full bg-[#A58A70]"/></Range.Thumb>
-        </Range.Root>
-        <p className="text-center text-xs text-[#746E67]">Drag the ends to keep just the best part.</p>
+        <label className="mt-2 block text-xs font-medium text-[#44382D]" htmlFor="clip-start">Choose where the clip starts</label>
+        <input id="clip-start" type="range" aria-label="Clip start" aria-valuetext={format(range.start)}
+          min={0} max={Math.max(0, duration - range.length)} step="any" value={range.start}
+          disabled={duration <= range.length}
+          onChange={event => {const next = Number(event.currentTarget.value); saveRange([next, next + range.length]);}}
+          className="h-11 w-full accent-[#9A8065]"/>
+        <label className="block text-xs font-medium text-[#44382D]" htmlFor="clip-length">Clip length · {format(range.length)}</label>
+        <input id="clip-length" type="range" aria-label="Clip length" aria-valuetext={format(range.length)}
+          min={duration > KEEP_VIDEO_MAX_SECONDS ? minLength : Math.min(.5, duration)} max={maxLength} step="any" value={range.length}
+          disabled={maxLength <= Math.min(.5, duration)}
+          onChange={event => {const next = Number(event.currentTarget.value); const nextStart = Math.min(range.start, duration - next); saveRange([nextStart, nextStart + next]);}}
+          className="h-11 w-full accent-[#9A8065]"/>
         <div className="mt-2 flex items-center justify-between gap-2">
           <button type="button" onClick={() => preview()} className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-[#44382D]"><Play className="size-3.5"/> Preview clip</button>
-          <button type="button" onClick={() => { saveRange([0, duration]); preview(0); }} className="min-h-11 text-xs text-[#786450] underline-offset-4 hover:underline">Restore full video</button>
+          <button type="button" onClick={() => { saveRange([range.start, range.end]); preview(); }} className="min-h-11 rounded-lg bg-[#211C18] px-3 text-xs font-medium text-white">Use this clip</button>
         </div>
         <p className="text-center text-[10px] text-[#746E67]">Saved automatically · Original stays unchanged</p>
       </div>}
@@ -167,7 +181,7 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, on
   return <section className="mx-auto max-w-[440px] px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-7" aria-label="Review photo and video framing">
     <div className="mb-4 text-center">
       <h1 className="font-display text-[clamp(27px,7vw,36px)] leading-[1.08] tracking-[-.035em] text-[#231C17]">Frame your moments.</h1>
-      <p className="mx-auto mt-2 max-w-[34ch] text-[13px] leading-5 text-[#746E67]">Drag and zoom each photo or video to keep the people and details that matter in view.</p>
+      <p className="mx-auto mt-2 max-w-[34ch] text-[13px] leading-5 text-[#746E67]">Drag and zoom each moment to keep the people and details that matter in view. Choose your favorite 3–5 seconds of any longer video.</p>
     </div>
     {moment ? <>
       <div className="mx-auto mb-3 flex max-w-[320px] items-center justify-between gap-3">
@@ -176,9 +190,14 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, on
       </div>
       <FramingSurface key={moment.id} moment={moment} number={active + 1} onFocus={focus => onFocus(moment.id, focus)} onTrim={onTrim ? trim => onTrim(moment.id, trim) : undefined} />
       <p className="mb-3 mt-2 text-center text-[11px] leading-4 text-[#746E67]">Previewed at the closest zoom. Gentle motion will be added to your film.</p>
+      {onTrim && needsKeepVideoTrim(moment) && <p role="status" className="mb-2 text-center text-xs font-medium text-[#79654F]">{moment.videoDurationSec ? "Select your favorite short clip and tap Use this clip before continuing." : "Loading the video length so you can choose your favorite clip."}</p>}
       <div className="flex items-stretch gap-2">
         <Button variant="quiet" size="touch" aria-label="Previous moment" disabled={active === 0} onClick={() => onIndex(active - 1)} className="shrink-0 px-4"><ChevronLeft className="size-5" /></Button>
-        <Button variant="keep" size="touch" className="keep-premium-action flex-1 justify-between" onClick={() => last ? onComplete() : onIndex(active + 1)}>
+        <Button variant="keep" size="touch" className="keep-premium-action flex-1 justify-between" disabled={!!onTrim && needsKeepVideoTrim(moment)} onClick={() => {
+          if (!last) { onIndex(active + 1); return; }
+          const pending = onTrim ? moments.findIndex(needsKeepVideoTrim) : -1;
+          if (pending >= 0) onIndex(pending); else onComplete();
+        }}>
           {last ? completeLabel : "Next moment"} {last ? <Check className="size-5" /> : <ArrowRight className="size-5" />}
         </Button>
       </div>

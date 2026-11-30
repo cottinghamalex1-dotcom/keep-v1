@@ -6,6 +6,7 @@ import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { CheckCircle2, ImagePlus, Images, Loader2, Video } from "lucide-react";
 import { uploadRemoteMedia } from "@/lib/keep-remote";
 import { prepareRemoteMoment, REMOTE_MEDIA_LIMIT } from "@/lib/keep-remote-media-prep";
+import { KEEP_VIDEO_LIMIT, KEEP_VIDEO_LIMIT_MESSAGE, isKeepVideoFile } from "@/lib/keep-video-upload";
 import { remoteMomentGuide } from "@/lib/keep-remote-moment-guide";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -79,6 +80,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     if(!files.length||busy||review.length)return;
     const available=Math.max(0,REMOTE_MEDIA_LIMIT-mediaCount);
     if(files.length>available) {setError(`You can share up to ${REMOTE_MEDIA_LIMIT} moments. Please choose ${available} or fewer.`);return;}
+    if(files.filter(isKeepVideoFile).length>KEEP_VIDEO_LIMIT){setError(KEEP_VIDEO_LIMIT_MESSAGE);return;}
     releasePreviews();
     const selected=files.map((file):PendingMoment=>{
       const kind=file.type.startsWith("video/")||/\.(mov|mp4|webm)$/i.test(file.name)?"video":"image";
@@ -158,8 +160,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
       <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">This is a helpful goal, not a requirement. Even a few favorite memories are worth sharing.</p>
     </div>
     <p className="mt-3 rounded-lg bg-[#F3EBE0] px-3 py-2 text-[11px] leading-5 text-[#715E4C]">
-      Mostly photos work best. For videos, aim for <strong>10 seconds or less</strong>.
-      Keep automatically tries to compress larger clips before uploading.
+      Mostly photos work best. Videos are optional, with up to five per Keep in total. Aim for <strong>3–5 seconds per clip</strong>; choose your favorite part of longer videos in Frame your moments.
     </p>
     <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,.heic,.heif,.mov,.mp4"
       multiple aria-label="Choose photos and short videos" onChange={choose} className="sr-only"/>

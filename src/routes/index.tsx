@@ -71,7 +71,7 @@ import { KeepErrorBoundary } from "@/components/keep-error-boundary";
 import { KeepLengthGuide } from "@/components/keep-length-guide";
 import { KeepWritingStep } from "@/components/keep-writing-step";
 import { relationshipGroups, chosenKeepRecipientRelationship } from "@/lib/keep-recipient-categories";
-import { checkKeepVideo, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, readKeepVideoDuration } from "@/lib/keep-video-upload";
+import { checkKeepVideo, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_LIMIT_MESSAGE, remainingKeepVideos, needsKeepVideoTrim, isKeepVideoFile, readKeepVideoDuration } from "@/lib/keep-video-upload";
 import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from "@/lib/keep-photo-optimization";
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
@@ -1312,20 +1312,24 @@ function KeepApp() {
       const blob = await getBlob(entry.id);
       if (!blob?.size) throw new Error("A selected file could not be recovered from device storage. Please retry.");
       const f = new File([blob], entry.name, { type: entry.type || blob.type });
-      const kind = f.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(f.name) ? "video" as const : "image" as const;
+      const kind = isKeepVideoFile(f) ? "video" as const : "image" as const;
       let displayDurationSec = 7;
       let videoDurationSec: number | undefined;
       let optimizedPhoto: Blob | null = null;
       try {
         if (kind === "video") {
+          // Count against the latest durable project, including earlier files
+          // recovered from this batch, but not the moment being replaced.
+          const p = mediaProject.current;
+          const base = p.selfieBaseMedia?.length ? p.selfieBaseMedia : withoutSelfieScenes(p.memories);
+          if (!remainingKeepVideos(base.filter(item => item.id !== batch.replacementId))) throw new Error(KEEP_VIDEO_LIMIT_MESSAGE);
           if (f.size > KEEP_VIDEO_MAX_SOURCE_BYTES) throw new Error("This source video is very large. Please trim the clip in Photos without reducing its resolution.");
           update("Checking video length…");
           let seconds: number;
           try { seconds = await readKeepVideoDuration(f); }
           catch { throw new Error("Couldn't read this video's length. Try an MP4 or MOV clip."); }
           if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("Couldn't read this video's length.");
-          if (seconds > KEEP_VIDEO_MAX_SECONDS + 0.5) throw new Error("Please trim this clip to 90 seconds or less.");
-          displayDurationSec = Math.max(1, seconds);
+          displayDurationSec = Math.min(KEEP_VIDEO_MAX_SECONDS, seconds);
           videoDurationSec = seconds;
           const issue = checkKeepVideo(f.size, seconds);
           if (issue) throw new Error(issue);
@@ -1351,7 +1355,7 @@ function KeepApp() {
       const item: MediaItem = {
         id: entry.id, kind, source: "upload", url: URL.createObjectURL(optimizedSaved && optimizedPhoto ? optimizedPhoto : blob),
         name: f.name, mimeType: f.type, persisted: true, displayDurationSec,
-        ...(videoDurationSec !== undefined ? {videoDurationSec} : {}),
+        ...(videoDurationSec !== undefined ? {videoDurationSec, ...(videoDurationSec <= KEEP_VIDEO_MAX_SECONDS ? {videoStartSec: 0, videoEndSec: videoDurationSec} : {})} : {}),
       };
       // Checkpoint the item before progressing to the next file. flushSync lets
       // the existing autosave layout effect persist the exact current project.
@@ -1396,6 +1400,10 @@ function KeepApp() {
     }
     if (!await finishPendingMoments(batch, rejected)) throw new Error("Your moments are saved. Retry to finish clearing the recovery queue.");
     if (!current()) return;
+    if (screen === "editor" && (mediaProject.current.selfieBaseMedia?.length ? mediaProject.current.selfieBaseMedia : mediaProject.current.memories)
+      .some(item => batch.files.some(entry => entry.id === item.id) && needsKeepVideoTrim(item))) {
+      beginFramingReview("editor");
+    }
     if (added) toast.success(batch.replacementId ? "Moment updated" : `${added} ${added === 1 ? "moment" : "moments"} added`);
     if (optimizedPhotoCount) toast.success(`${optimizedPhotoCount} ${optimizedPhotoCount === 1 ? "photo" : "photos"} optimized — ${keepPhotoSavings(originalPhotoBytes, optimizedPhotoBytes)}% less image data, originals preserved.`, {duration:5500});
     if (skipped.length) {
@@ -1481,6 +1489,7 @@ function KeepApp() {
     const existing=new Set([...project.memories,...(project.selfieVideos??[])].map(moment=>moment.remoteMediaId).filter(Boolean));
     const newItems=items.filter(item=>!existing.has(item.id));
     if(!newItems.length)return 0;
+    if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalMedia))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
     const staged:MediaItem[]=[];
     const savedIds:string[]=[];
     try{
@@ -1504,7 +1513,7 @@ function KeepApp() {
             isSelfie:true,blobId:id,selfiePartIndex:media.paragraphIndex??0,
             videoDurationSec:media.durationSec??7,videoStartSec:0
           }:{}),
-          displayDurationSec:media.kind==="video"?Math.max(.01,Math.min(media.purpose==="selfie"?300:90,
+          displayDurationSec:media.kind==="video"?Math.max(.01,Math.min(media.purpose==="selfie"?300:KEEP_VIDEO_MAX_SECONDS,
             media.framing?.videoEndSec !== undefined && media.purpose !== "selfie"
               ? media.framing.videoEndSec-(media.framing.videoStartSec??0) : media.durationSec??7)):7
         });
@@ -2074,6 +2083,11 @@ function KeepApp() {
   const toCard = () => {
     if (mediaImportLock.current || mediaPendingError || captionSyncing) {
       toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
+      return;
+    }
+    if (personalMedia.some(needsKeepVideoTrim)) {
+      toast.info("Choose your favorite 3–5 seconds of each longer video before saving.");
+      beginFramingReview("editor");
       return;
     }
     if(isTogether && project.voiceRecordingLocation==="remote" && (!rec?.audioUrl || !groupReady || project.groupVoiceSignature!==groupSignature)){
@@ -2707,18 +2721,18 @@ function KeepApp() {
       }}
     />}
     {screen === "memories" && <>{top()}<div className="px-7 pb-10 pt-9">
-      {title("YOUR MOMENTS", "Add photos & videos.", "Let photos tell most of the story, with a few meaningful video moments mixed in.")}
+      {title("YOUR MOMENTS", "Add photos & videos.", "Let photos tell most of the story. Add up to five optional video clips, each 3–5 seconds long.")}
       <KeepPhoneTip variant="upload" />
       <div className="keep-editorial-surface mb-7 px-5 py-5" aria-live="polite">
         <div className="flex items-center justify-between gap-3"><p className="text-[11px] font-medium uppercase tracking-[.14em] text-[#6A5849]">Suggested moments</p>{guidanceSeconds > 0 && <span className="text-[11px] text-muted-foreground">{narrationLengthText}</span>}</div>
         {guidanceSeconds > 0 ? <>
           <p className="mt-3 font-display text-[33px] leading-none text-foreground">{minRecommendedMoments}–{maxRecommendedMoments} <span className="text-[23px]">moments</span></p>
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[.1em] text-[#79654F]">Mostly photos · a few short videos</p>
-          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every 3–5 seconds of narration. Sprinkle in a few <strong>short video clips</strong> when movement adds something special. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
+          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[.1em] text-[#79654F]">Mostly photos · up to five short videos</p>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every 3–5 seconds of narration. Add up to <strong>five optional video clips</strong> of 3–5 seconds each when movement adds something special. You can trim longer originals in Frame your moments. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
           <p className="mt-3 text-xs text-[#6A5849]">{photoCount} photos · {videoCount} videos · {personalMedia.length} total{personalMedia.length >= minRecommendedMoments && personalMedia.length <= maxRecommendedMoments ? " · In the suggested range" : personalMedia.length < minRecommendedMoments ? " · " + (minRecommendedMoments - personalMedia.length) + " more to reach the range" : " · More than suggested is okay"}</p>
           {videoCount > photoCount && videoCount >= 3 && <p className="mt-2 text-[11px] leading-5 text-[#806B57]">Tip: add more photos if you can. A photo-first Keep will usually upload and play more smoothly.</p>}
-        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For a {KEEP_TARGET_LENGTH} Keep, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, with a few short videos if you wish.</p>}
-        <p className="mt-3 border-t border-border/50 pt-3 text-[11px] leading-5 text-muted-foreground">Just a guide — use as many or as few moments as you'd like. You can always add more later.</p>
+        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For a {KEEP_TARGET_LENGTH} Keep, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, with up to five optional video clips (3–5 seconds each).</p>}
+        <p className="mt-3 border-t border-border/50 pt-3 text-[11px] leading-5 text-muted-foreground">Just a guide — use as many or as few photos as you'd like. Videos are optional, with a maximum of five per Keep.</p>
       </div>
       <KeepMomentsUploader
         moments={personalMedia}
