@@ -80,3 +80,9 @@ it("keeps creator previews separate from recipient preferences and supports mult
   expect(within(letter).getByText("Andi")).toHaveClass("keep-read__speaker");
   expect(within(letter).getByText("Alex & Andi")).toHaveClass("keep-read__signature");
 });
+
+it("does not show a dangling comma or blank signature when no sender is known", () => {
+  const { container } = render(<KeepReadLetter {...props} from="  " />);
+  expect(screen.getByText("With love")).toHaveClass("keep-read__signoff");
+  expect(container.querySelector(".keep-read__signature")).toBeNull();
+});
