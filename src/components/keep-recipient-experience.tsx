@@ -426,7 +426,7 @@ export function KeepRecipientExperience({
     setStage("choose");
   };
 
-  const finishExperience = () => {
+  const finishFilm = () => {
     if (renderedFilm.current) leaveKeepVideoFullscreen(renderedFilm.current);
     setRenderedStarting(false);
     setIntroHandoff(false);
@@ -540,7 +540,7 @@ export function KeepRecipientExperience({
           onSeeking={event => syncRenderedOpening(event.currentTarget.currentTime, true)}
           onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
           onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
-          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
+          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
           className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
@@ -553,7 +553,7 @@ export function KeepRecipientExperience({
       </div>}
       {watching && !renderedVideoUrl && <KeepPlayer key="recipient-film"
         name={name.toUpperCase()} from={from} year={year} subtitle={subtitle} openingMessage={openingMessage} closingLine={closingLine}
-        recipient onExit={backToChoose} onFinish={finishExperience}
+        recipient onExit={backToChoose} onFinish={finishFilm}
         style={style} captions={captions} media={media} audioUrl={audioUrl}
         audioDuration={audioDuration} lines={lines} captionCues={captionCues}
         musicMood={musicMood} voiceMusicBalance={voiceMusicBalance}
@@ -621,7 +621,7 @@ export function KeepRecipientExperience({
   if (stage === "experience" && experience === "read") {
     return <KeepReadLetter name={name} from={from} year={year} paragraphs={paragraphs}
       speakerNames={speakerNames} musicMood={musicMood} creatorPreview={creatorPreview}
-      onBack={backToChoose} onFinish={finishExperience} />;
+      onBack={backToChoose} onFinish={backToChoose} />;
   }
 
   if (stage === "ending") {
