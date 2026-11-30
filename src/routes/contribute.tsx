@@ -333,7 +333,7 @@ export function KeepRemoteContributor() {
     </div>
     <div className="mx-auto w-full max-w-[620px] shrink-0 pt-2">
       {error&&<p role="alert" className="mb-2 rounded-lg border border-[#E0B0A7] bg-[#FFF1ED] px-3 py-2 text-[11px] text-[#9A4339]">{error}</p>}
-      {sending? <p role="status" className="rounded-xl bg-[#E9DFD3] p-4 text-center text-[12px] font-medium">Uploading your voice securely… Please keep this page open.</p>
+      {sending? <p role="status" className="rounded-xl bg-[#E9DFD3] p-4 text-center text-[12px] font-medium">Uploading your voice securely… If interrupted, reopen this invitation to recover your take.</p>
       : uploadRetry ? <div className="grid grid-cols-2 gap-2">
           <button type="button" onClick={()=>void submit(uploadRetry.blob,uploadRetry.duration,selfieRetry??undefined)} className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#171512] px-2 text-xs font-medium text-[#F9F1E7]"><RefreshCw className="size-4"/>Retry upload</button>
           <button type="button" onClick={()=>{if(!window.confirm("Discard this saved take and record again?"))return;setUploadRetry(null);setSelfieRetry(null);setError("");void clearRemoteTakeDraft(token);}} className="min-h-12 rounded-xl border border-[#C9B9AA] px-2 text-xs">Record again</button>

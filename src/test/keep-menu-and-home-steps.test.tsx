@@ -9,6 +9,12 @@ import { KeepCreateCTA } from "@/components/keep-create-cta";
 
 async function openMenu(path: string) {
   localStorage.removeItem("keep-app-session");
+  // My Keeps now redirects anonymous visitors to sign-in. Exercise the
+  // shared menu as an authenticated creator without calling the live backend.
+  if (path === "/my-keeps") {
+    localStorage.setItem("keep-app-session",JSON.stringify({access_token:"test-access",refresh_token:"test-refresh",user:{id:"test-owner"}}));
+    vi.spyOn(globalThis,"fetch").mockImplementation(async()=>new Response("[]",{status:200}));
+  }
   const queryClient = new QueryClient();
   const router = createRouter({
     routeTree,
