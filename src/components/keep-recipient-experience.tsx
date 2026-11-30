@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
 import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
@@ -59,11 +60,14 @@ type Props = {
   /** Stable identity of this published Keep, never a recipient name. */
   visitId?: string;
   creatorPreview?: boolean;
+  /** The editor previews only the primary film, including on replay. */
+  filmOnlyPreview?: boolean;
   initialExperience?: KeepExperienceMode | undefined;
   onCreatorExit?: () => void;
   onCreatorContinue?: () => void;
   /** Only the real published viewing route supplies this milestone callback. */
   onFirstExperience?: () => void;
+  onRefreshMedia?: (() => void) | undefined;
 };
 
 const emptyCues: CaptionCue[] = [];
@@ -108,10 +112,12 @@ export function KeepRecipientExperience({
   persistVisit = true,
   visitId,
   creatorPreview = false,
+  filmOnlyPreview = false,
   initialExperience,
   onCreatorExit,
   onCreatorContinue,
   onFirstExperience,
+  onRefreshMedia,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
   const onlineAvailable = !!audioUrl && !!media?.length;
@@ -178,6 +184,8 @@ export function KeepRecipientExperience({
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [listenProgress, setListenProgress] = useState(0);
   const [listenComplete, setListenComplete] = useState(false);
+  const [listenIssue, setListenIssue] = useState("");
+  const listenStalled = usePlaybackWatchdog(preferOnline && stage === "experience" && experience === "listen" && listening && !listenComplete && !!audioUrl, listenProgress);
   const [listenDuration, setListenDuration] = useState(audioDuration);
   const audio = useRef<HTMLAudioElement>(null);
   const timer = useRef<number | null>(null);
@@ -407,6 +415,7 @@ export function KeepRecipientExperience({
       return;
     }
     setGalleryOpen(false);
+    setListenIssue("");
     markVisit();
     setExperience(next);
     setListening(false);
@@ -459,6 +468,15 @@ export function KeepRecipientExperience({
     setPlaybackIssue("Your Keep couldn’t load fully. Check your connection and try again, or choose another way to experience it.");
   };
 
+  useEffect(() => {
+    if (!listenStalled) return;
+    cancelPendingListen();
+    audio.current?.pause();
+    void listenMix.current?.pause();
+    setListening(false);
+    setListenIssue("Your narration is taking longer to load. Check your connection and press play to resume, or return to the other experiences.");
+  }, [listenStalled]);
+
   const finishFilm = () => {
     if (renderedFilm.current) leaveKeepVideoFullscreen(renderedFilm.current);
     setRenderedStarting(false);
@@ -472,6 +490,7 @@ export function KeepRecipientExperience({
   };
 
   const toggleListen = () => {
+    setListenIssue("");
     if (timer.current) { window.clearInterval(timer.current); timer.current = null; }
     if (audioUrl && audio.current) {
       const element=audio.current;
@@ -499,7 +518,7 @@ export function KeepRecipientExperience({
       // dead Play button. On supported devices the full soundtrack plays first.
       if(!controller){
         listenHasStarted.current=true;
-        void element.play().catch(()=>{if(attempt===listenAttempt.current)setListening(false);});
+        void element.play().catch(()=>{if(attempt===listenAttempt.current){setListening(false);setListenIssue("Press play to try again, or return to the other experiences.");}});
         return;
       }
       void controller.play().then(()=>{
@@ -513,6 +532,7 @@ export function KeepRecipientExperience({
             if(attempt!==listenAttempt.current)return;
             void controller.pause();
             setListening(false);
+            setListenIssue("Press play to try again, or return to the other experiences.");
           });
         };
         if(!listenHasStarted.current&&element.currentTime<0.05){
@@ -520,7 +540,7 @@ export function KeepRecipientExperience({
           listenIntroTimer.current=window.setTimeout(beginVoice,listenIntroRemaining.current);
         }else beginVoice();
       }).catch(()=>{
-        if(attempt===listenAttempt.current)setListening(false);
+        if(attempt===listenAttempt.current){setListening(false);setListenIssue("Press play to try again, or return to the other experiences.");}
       });
       return;
     }
@@ -597,12 +617,14 @@ export function KeepRecipientExperience({
         onOpeningProgress={cinematicActive ? setOpeningSeconds : undefined}
         onOpeningBlocked={cinematicActive ? () => setIntroHandoff(false) : undefined}
         onPlaybackError={preferOnline ? onlinePlaybackFailed : undefined}
-        onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
+        onOpeningFrameReady={() => { setOpeningFrameReady(true); }}
+        onPlaybackStarted={reportExperience} />}
       {publicCover && stage === "choose" && <KeepReturnCover name={name} from={from} year={year}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}
         onSavedFilm={preferOnline && onlineAvailable && savedFilmUrl ? watchSavedFilm : undefined}
         playbackIssue={playbackIssue}
+        onRefreshMedia={playbackIssue ? onRefreshMedia : undefined}
         galleryPhotoUrl={coverPhotoUrl ?? media?.find(moment => moment.kind === "image")?.url} />}
       {(stage === "reveal" || (watching && introHandoff) || retainedOpening) && <div key="recipient-intro"
         aria-hidden={watching && !cinematicActive} inert={watching && !cinematicActive}
@@ -647,10 +669,11 @@ export function KeepRecipientExperience({
         listenMix.current?.seekNarration(seconds);
         setListenProgress(pct);
       }}
-      onListening={setListening} onBack={backToChoose}
+      onListening={setListening} onBack={backToChoose} issue={listenIssue}
+      onAudioError={() => { if (preferOnline) onlinePlaybackFailed(); else { setListening(false); setListenIssue("Your narration couldn’t load. Return to the other experiences and try again."); } }}
       onComplete={() => { setListening(false); setListenProgress(100); setListenComplete(true); }}
       onBuffering={()=>{if(listening)void listenMix.current?.pause();}}
-      onBufferEnded={()=>{reportExperience();if(listening)void listenMix.current?.play().catch(()=>setListening(false));}}
+      onBufferEnded={()=>{reportExperience();if(listening)void listenMix.current?.play().catch(()=>{audio.current?.pause();setListening(false);setListenIssue("Press play to try again, or return to the other experiences.");});}}
     />;
   }
 
@@ -673,7 +696,7 @@ export function KeepRecipientExperience({
           <p className="mt-10 font-display text-[17px] italic text-[#8D7763]">{from ? `With love, ${from}` : "With love"}{year ? ` · ${year}` : ""}</p>
         </div>
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
-          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage("choose");}}>
+          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage(filmOnlyPreview ? "experience" : "choose");}}>
             <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
             <span className="keep-completion-replay__label">Experience it again</span>
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -690,6 +713,7 @@ export function KeepRecipientExperience({
         <p className="eyebrow">{visited && !creatorPreview ? "WELCOME BACK" : "A KEEP FOR"}</p><h1 className="keep-editorial-title mt-5">{name}</h1><p className="mt-4 text-sm text-muted-foreground">from {from} · {year}</p>
         <p className="mt-10 max-w-sm font-display text-[32px] leading-[1.12] tracking-tight">{visited && !creatorPreview ? "How would you like to experience it?" : "How would you like to experience it?"}</p>
         {playbackIssue && <p role="alert" className="mt-5 text-sm text-muted-foreground">{playbackIssue}</p>}
+        {playbackIssue && onRefreshMedia && <button type="button" className="mt-3 min-h-11 text-sm underline" onClick={onRefreshMedia}>Reload your Keep</button>}
         <div className="mt-8 space-y-3">
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("watch")}><span className="flex items-center gap-4"><Images className="size-5" /><span><strong className="block font-normal">Watch, Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Voice, photos, videos, music &amp; captions</small></span></span><ArrowRight /></Button>
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("listen")}><span className="flex items-center gap-4"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
@@ -713,11 +737,11 @@ type ListenReadProps = {
   onToggle: () => void; onProgress: (value: number) => void; onDuration: (value: number) => void;
   onListening: (value: boolean) => void; onBack: () => void; onComplete: () => void;
   onSeek: (seconds: number, percent: number) => void;
-  onBuffering: () => void; onBufferEnded: () => void;
+  onBuffering: () => void; onBufferEnded: () => void; issue: string; onAudioError: () => void;
 };
 
 function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, audioUrl, audioDuration, knownDuration, audioRef,
-  listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete }: ListenReadProps) {
+  listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete, issue, onAudioError }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs]);
   // Reuse settled word elements. The visible word changes only its reveal,
@@ -839,13 +863,14 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
         onWaiting={onBuffering}
-        onStalled={onBuffering}
+        onStalled={event=>{if(event.currentTarget.readyState<3)onBuffering();}}
         onPlaying={onBufferEnded}
         onPause={() => onListening(false)}
         onEnded={onComplete}
-        onError={() => { onBuffering(); onListening(false); }}
+        onError={() => { onBuffering(); onListening(false); onAudioError(); }}
         onTimeUpdate={e => {const el=e.currentTarget;const d=Number.isFinite(el.duration)&&el.duration>0?el.duration:seconds;onProgress(Math.min(100,el.currentTime/d*100));}}
       />}
+      {issue && !immersive && <p role="alert" className="mx-auto max-w-sm px-7 pt-4 text-center text-sm leading-6 text-[#F7F5F2]">{issue}</p>}
       {!introduction && <div ref={scroll} className="keep-living-letter__scroll">
         <article className="keep-living-letter__paper" aria-label="Written message">
           {!visible.length && immersive && letter.length > 0 && <span ref={pen} className="keep-living-letter__pen" aria-hidden="true" />}

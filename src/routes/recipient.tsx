@@ -4,7 +4,7 @@ import { KeepPublishedExperience } from '@/components/keep-published-experience'
 import { KeepLoadingScreen } from '@/components/keep-loading-screen';
 import { recordFirstExperience } from '@/lib/keep-gift-activity';
 import { readKeepSession } from '@/lib/keep-cloud';
-import { publicationRequest, type PublishedProject } from '@/lib/keep-publish';
+import { resolveRecipientKeep, type PublishedProject } from '@/lib/keep-publish';
 
 export const Route = createFileRoute('/recipient')({
   validateSearch: (search: Record<string, unknown>) => ({keep: typeof search['keep']==='string'?search['keep']:'', ...(search['preview']===true || search['preview']==='true' ? {preview:true} : {})}),
@@ -33,12 +33,12 @@ function Recipient() {
   };
   useEffect(()=>()=>{const event=experienceRequest.current;if(event.token===keep){event.cancelled=true;if(event.timer)window.clearTimeout(event.timer);}},[keep]);
   useEffect(()=>{
-    let cancelled=false;setProject(null);setError('');
+    const controller=new AbortController();setProject(null);setError('');
     if(!keep){setError('Open the viewing link from your Keep card or ask its creator for the link.');return;}
-    void publicationRequest({action:'resolve',token:keep}).then(data=>{if(!cancelled)setProject(data.project);}).catch(e=>{if(!cancelled)setError(e instanceof Error?e.message:'Your Keep could not load.');});
-    return ()=>{cancelled=true;};
+    void resolveRecipientKeep(keep, controller.signal).then(data=>{if(!controller.signal.aborted)setProject(data);}).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Your Keep could not load.');});
+    return ()=>controller.abort();
   },[keep,attempt]);
   if(!project && !error) return <KeepLoadingScreen context="keep" />;
   if(!project) return <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-7 text-center text-foreground"><span className="brand mb-10">Keep</span><h1 className="font-display text-3xl">{error?'Your Keep couldn’t open':'Opening your Keep…'}</h1>{error && <><p role="alert" className="mt-5 max-w-sm text-sm leading-6 text-muted-foreground">{error}</p>{keep&&<button className="mt-6 rounded-xl border border-border px-6 py-3" onClick={()=>setAttempt(x=>x+1)}>Try again</button>}</>}</main>;
-  return <KeepPublishedExperience project={project} key={`${keep}:${!!preview}`} experienceKey={keep} recipientPreview={!!preview} {...(!preview ? {onFirstExperience:reportFirstExperience} : {})}/>;
+  return <KeepPublishedExperience project={project} key={`${keep}:${!!preview}`} experienceKey={keep} recipientPreview={!!preview} onRefreshMedia={()=>setAttempt(x=>x+1)} {...(!preview ? {onFirstExperience:reportFirstExperience} : {})}/>;
 }

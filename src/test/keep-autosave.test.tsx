@@ -58,6 +58,16 @@ describe("Keep autosave checkpoints",()=>{
     await act(async()=>{window.dispatchEvent(new Event("pagehide"));});
     expect(saveCloudDraft).toHaveBeenLastCalledWith(expect.objectContaining({interviewQuestion:"Why is she special?",stage:"interview"}),session,expect.any(Number));
   });
+  it("resumes pending account backup immediately when the phone returns to Keep",async()=>{
+    vi.mocked(saveCloudDraft).mockRejectedValueOnce(new Error("interrupted"));
+    const p=draft({stage:"editor",recipientName:"Hannah"});
+    const {result}=renderHook(()=>useKeepAutosave(p,"editor",true,true,()=>{}));
+    await advance(1);
+    expect(result.current.status).toBe("device");
+    await act(async()=>{window.dispatchEvent(new Event("pageshow"));});
+    expect(saveCloudDraft).toHaveBeenCalledTimes(2);
+    expect(result.current.status).toBe("saved");
+  });
   it("pauses conflict retries rather than overwriting another device",async()=>{
     vi.mocked(saveCloudDraft).mockRejectedValueOnce(new KeepDraftConflictError());
     const p=draft({stage:"write",writtenText:"Local words"}),onConflict=vi.fn();

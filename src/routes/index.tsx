@@ -17,7 +17,7 @@ import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { getKeepEntryIntent, keepResumePath, keepSignInPath } from "@/lib/keep-entry-intent";
 import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
-import { publishKeep } from "@/lib/keep-publish";
+import { publishKeep, markPendingPublication, pendingPublicationFingerprint, publicationFingerprint, clearPendingPublication } from "@/lib/keep-publish";
 import { KeepCaptionRecovery } from "@/components/keep-caption-recovery";
 import { captionRecoveryStatus, isCaptionRecoveryScreen } from "@/lib/keep-caption-recovery";
 import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
@@ -35,6 +35,7 @@ import { KeepPhoneTip } from "@/components/keep-phone-tip";
 import { KeepStudioResize, DEFAULT_PREVIEW_SIZE, constrainPreviewSize } from "@/components/keep-studio-resize";
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepVoiceTransition } from "@/components/keep-voice-transition";
+import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
@@ -42,28 +43,28 @@ import { KeepSelfieEditor } from "@/components/keep-selfie-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { hasSavedVoice, nextAfterMessage, nextAfterMedia, nextAfterVoice, resumeKeepRecordingFlow, usesRemoteRecording } from "@/lib/keep-recording-flow";
 import { composeSelfieStory, withoutSelfieScenes } from "@/lib/keep-selfie-story";
-import { KeepCreativeChoices, KeepCreativeLevelSelector, KeepCreativeReady } from "@/components/keep-creative-level";
-import { creativeContext, creativeLevel, curatedCreativeSettings, photoTimingBounds, resizePhotoTiming, visibleCreativeTools, type CreativeLevel } from "@/lib/keep-creative-level";
+import { KeepFinishingChoices } from "@/components/keep-finishing-choices";
+import { photoTimingBounds, resizePhotoTiming } from "@/lib/keep-photo-timing";
 import { KeepAskAIModal, KeepWordChanges } from "@/components/keep-ask-ai-modal";
 import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { arrangeWords, spreadMemories, recommendedStyle } from "@/lib/keep-story-layout";
+import { prepareKeepStory, recommendedStyle } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Headphones, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
+import { flushSync } from "react-dom";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { KeepPlayer, memoryImages, memoryLabels } from "@/components/keep-player";
-import { KeepRecipientExperience, type KeepExperienceMode } from "@/components/keep-recipient-experience";
+import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import { KeepOpeningPersonalization } from "@/components/keep-opening-personalization";
 import { engravingLayout } from "@/lib/keep-card-engraving";
-import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
 import { KeepFinalTouchGuide } from "@/components/keep-final-touch-guide";
 import { KeepFinalTouchNavigation } from "@/components/keep-final-touch-navigation";
 import { KeepErrorBoundary } from "@/components/keep-error-boundary";
@@ -75,7 +76,7 @@ import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimi
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
-import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings } from "@/lib/keep-media-store";
+import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings, storePendingMoments, loadPendingMoments, finishPendingMoments, type PendingMomentBatch } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
 import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, hasDivergedLocalDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
@@ -204,9 +205,6 @@ function KeepApp() {
   const [resumeError, setResumeError] = useState("");
   const [editorPanel, setEditorPanel] = useState<Mode | null>(null);
   const [editorExpanded, setEditorExpanded] = useState(false);
-  const currentCreativeLevel = creativeLevel(project);
-  const creativeMode = creativeContext(project);
-  const fineTuning = currentCreativeLevel === "detail";
   const [studioPreviewSize, setStudioPreviewSize] = useState(DEFAULT_PREVIEW_SIZE);
   useEffect(() => {
     try {
@@ -220,10 +218,6 @@ function KeepApp() {
     try { window.localStorage.setItem("keep-studio-preview-size", String(size)); } catch { /* Optional */ }
   };
   const [compareOriginalStyle, setCompareOriginalStyle] = useState(false);
-  const [previewChooserOpen, setPreviewChooserOpen] = useState(false);
-  const [creatorPreviewMode, setCreatorPreviewMode] = useState<KeepExperienceMode | null>(null);
-  const [readArrangeOpen, setReadArrangeOpen] = useState(false);
-  const [readArrangeIndex, setReadArrangeIndex] = useState(0);
   const returnToEditorAfterRecording=!!project.returnToEditorAfterRecording;
   const setReturnToEditorAfterRecording=(value:boolean)=>setProject(p=>({...p,returnToEditorAfterRecording:value}));
   const groupPartIndex=Math.min(project.groupPartIndex??0,Math.max(0,project.messageParagraphs.length-1));
@@ -261,8 +255,11 @@ function KeepApp() {
   const [publishStatus, setPublishStatus] = useState("");
   const [publishError, setPublishError] = useState("");
   const publishingLock = useRef(false);
+  const autoPublishAttempt = useRef<string | null>(null);
   const [setting, setSetting] = useState("");
   const [voiceFinalizing, setVoiceFinalizing] = useState(false);
+  const [voiceSaveProgress, setVoiceSaveProgress] = useState<VoiceSaveProgress>({ stage: "finalizing" });
+  const [voiceWorkDuration, setVoiceWorkDuration] = useState(0);
   const voiceFinishInFlight = useRef(false);
   const groupFinishInFlight = useRef(false);
   // A failed IndexedDB write must not throw away the captured voice.
@@ -281,9 +278,15 @@ function KeepApp() {
   const musicSampleTimer = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const mediaImportLock = useRef(false);
+  const mediaMounted = useRef(false);
+  const mediaProject = useRef(project);
+  useLayoutEffect(() => { mediaProject.current = project; }, [project]);
+  useEffect(() => { mediaMounted.current = true; return () => { mediaMounted.current = false; }; }, []);
+  const unsavedSelection = useRef<{batch: PendingMomentBatch; files: File[]} | null>(null);
+  const [mediaPendingError, setMediaPendingError] = useState("");
   const replaceTargetId = useRef<string | null>(null);
   const [helpMediaFailures, setHelpMediaFailures] = useState(0);
-  const [mediaImport, setMediaImport] = useState<{ total: number; completed: number; detail?: string; compressionPercent?: number } | null>(null);
+  const [mediaImport, setMediaImport] = useState<{ total: number; completed: number; detail?: string; compressionPercent?: number; deviceBackedUp?: boolean } | null>(null);
   const [voiceSampling, setVoiceSampling] = useState<VoiceTone | null>(null);
   const voiceSampleRef = useRef<{ tone: VoiceTone; audio: HTMLAudioElement; mixer: NonNullable<ReturnType<typeof createKeepVoiceMix>>; timer: number | null } | null>(null);
   const otherRelationship=project.customRelationshipDraft??"";
@@ -930,16 +933,21 @@ function KeepApp() {
   const finishFinal = async (recoveredTake?: RecordingResult, preservedId?: string) => {
     if (voiceFinishInFlight.current) return;
     voiceFinishInFlight.current = true;
+    setVoiceSaveProgress({ stage: "finalizing" });
+    setVoiceWorkDuration(recoveredTake?.durationSec ?? recorder.elapsed);
     setVoiceFinalizing(true);
     try {
       const r = recoveredTake ?? await recorder.stop();
       if (!r?.blob?.size) { toast.error("No audio was captured. Please try again."); return; }
+      setVoiceWorkDuration(r.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       const id = preservedId ?? newId("voice-" + project.publicationId);
       if (!(await putBlob(id, r.blob))) {
         setPendingVoice(r);
         toast.error("Your recording is still open, but device storage failed. Do not refresh. Retry saving or download the audio backup.", { duration: 12000 });
         return;
       }
+      if (r.selfieBlob?.size) setVoiceSaveProgress({ stage: "savingMoments" });
       const selfie = await saveSelfieTake(r.selfieBlob, r.selfieMimeType, r.durationSec, 0);
       const audioUrl = URL.createObjectURL(r.blob);
       const selfies = selfie ? [selfie] : [];
@@ -955,6 +963,7 @@ function KeepApp() {
       };
       // Durable metadata must be written in the SAME interaction as finishing
       // the voice, not only in a later React effect or debounced cloud autosave.
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) {
         URL.revokeObjectURL(audioUrl);
         setPendingVoice(r);
@@ -1023,6 +1032,8 @@ function KeepApp() {
     if (groupFinishInFlight.current || !groupReady) return;
     groupFinishInFlight.current = true;
     setGroupBusy(true);
+    setVoiceSaveProgress({ stage: "collecting", completed: 0, total: speakingPartCount });
+    setVoiceWorkDuration(estimateKeepSeconds(countKeepWords(project.messageParagraphs.join(" "))));
     setVoiceFinalizing(true);
     try {
       const blobs: Blob[] = [];
@@ -1032,8 +1043,12 @@ function KeepApp() {
         const blob = part?.audioId ? await getBlob(part.audioId) : null;
         if (!blob) throw new Error("A voice is missing. Please record that part again.");
         blobs.push(blob);
+        setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });
       }
+      setVoiceSaveProgress({ stage: "combining" });
       const joined = await joinKeepVoiceParts(blobs);
+      setVoiceWorkDuration(joined.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       if (joined.blob.size > 19 * 1024 * 1024) throw new Error("This combined message is too long. Make the parts a little shorter.");
       const id = newId("voice-" + project.publicationId);
       if (!(await putBlob(id,joined.blob))) throw new Error("Not enough device storage to save the combined recording.");
@@ -1043,6 +1058,7 @@ function KeepApp() {
         memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
       if (rec) releaseUrls([rec.audioUrl]);
@@ -1066,6 +1082,8 @@ function KeepApp() {
     if(groupFinishInFlight.current || !project.publicationId || !isTogether) return;
     groupFinishInFlight.current = true;
     setGroupBusy(true);
+    setVoiceSaveProgress({ stage: "collecting", completed: 0, total: speakingPartCount });
+    setVoiceWorkDuration(estimateKeepSeconds(countKeepWords(project.messageParagraphs.join(" "))));
     setVoiceFinalizing(true);
     try {
       const {recordings}=await remoteOwnerDownload(project.publicationId);
@@ -1079,7 +1097,7 @@ function KeepApp() {
         const local=readyPart(index);
         if(local) {
           const localBlob=await getBlob(local.audioId);
-          if(localBlob?.size) {blobs.push(localBlob);imported.push(local);continue;}
+          if(localBlob?.size) {blobs.push(localBlob);imported.push(local);setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });continue;}
         }
         const remote=recordings.find(item=>item.paragraphIndex===index && item.contributorId===contributorId && (item.textFingerprint===paragraph || (project.collaborativeCreative&&item.originalText===paragraph)));
         if(!remote) throw new Error(`Still waiting for ${speakerName(index)}'s recording of part ${index+1}.`);
@@ -1093,9 +1111,13 @@ function KeepApp() {
         imported.push({paragraphIndex:index,contributorId,textFingerprint:remote.textFingerprint,audioId:id,
           audioUrl:URL.createObjectURL(blob),durationSec:remote.durationSec,mimeType:remote.mimeType});
         blobs.push(blob);
+        setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });
       }
       if(blobs.length!==project.messageParagraphs.filter(p=>p.trim()).length)throw new Error("A speaking part is missing.");
+      setVoiceSaveProgress({ stage: "combining" });
       const joined=await joinKeepVoiceParts(blobs);
+      setVoiceWorkDuration(joined.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       if(joined.blob.size>19*1024*1024)throw new Error("The combined narration is too long. Shorten a part and retry.");
       const audioId=newId("voice-" + project.publicationId);
       if(!(await putBlob(audioId,joined.blob)))throw new Error("Not enough device storage for the combined narration.");
@@ -1112,6 +1134,7 @@ function KeepApp() {
           durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},
         captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
       if(oldFinal?.audioUrl)releaseUrls([oldFinal.audioUrl]);
@@ -1235,38 +1258,17 @@ function KeepApp() {
   const narrationLengthText = guidanceSeconds ? (guidanceSeconds < 60 ? `${Math.round(guidanceSeconds)} seconds` : `${Math.floor(guidanceSeconds / 60)} min${Math.round(guidanceSeconds % 60) ? ` ${Math.round(guidanceSeconds % 60)} sec` : ""}`) : "";
 
   const suggestedStyle = recommendedStyle(personalMedia.length, rec?.durationSec ?? 150);
-  const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : project.creativeLevel !== undefined && personalMedia.length ? "memories" : suggestedStyle;
+  const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : personalMedia.length ? "memories" : suggestedStyle;
   const createStory = () => {
-    const duration = rec?.durationSec ?? 150;
-    const selfieTakes=project.selfieVideos??[];
-    const base = selfieTakes.length && !personalMedia.length ? []
-      : chosenStyle === "memories" && personalMedia.length
-        ? spreadMemories(personalMedia, duration)
-        : arrangeWords(personalMedia, project.messageParagraphs, duration);
-    // A returning creator can change their involvement without rebuilding or
-    // losing manual photo timing, placement, captions, or soundtrack choices.
-    if (!project.creativePrepared || !project.memories.length) {
-      const media=composeSelfieStory(base,selfieTakes,duration,project);
-      patch({ ...curatedCreativeSettings(project), memories: media, selfieBaseMedia:base, creationStyle: chosenStyle, creativePrepared: true });
-    }
+    const story = prepareKeepStory(project, personalMedia, chosenStyle);
+    if (Object.keys(story).length) patch(story);
     setFrame(0);
     setEditorTime(0);
     setEditorPlaying(false);
-    setEditorPanel(currentCreativeLevel === "beautiful" ? null : currentCreativeLevel === "detail" ? "Memories" : "Music");
-    setEditorExpanded(currentCreativeLevel !== "beautiful");
+    setEditorPanel(null);
+    setEditorExpanded(false);
     setGeneration(0);
     go("generating");
-  };
-  const changeCreativeLevel = (level: CreativeLevel) => {
-    if (project.restoreIncomplete) return;
-    patch({creativeLevel:level, creativePrepared:true});
-    setEditorPlaying(false);
-    editorAudioRef.current?.pause();
-    stopMusicSample();
-    setMusicSampling("");
-    setCompareOriginalStyle(false);
-    setEditorExpanded(level !== "beautiful");
-    setEditorPanel(level === "beautiful" ? null : level === "detail" ? "Memories" : "Music");
   };
   const frames = project.memories;
   const shown = frames.length ? frames : sampleMemories();
@@ -1282,141 +1284,198 @@ function KeepApp() {
       selfieBaseMedia:(prev.selfieBaseMedia??[]).map(m=>m.id===target.id?{...m,...changes}:m)
     };
   });
+  // Stable IDs are assigned before processing. A closed tab can restore the
+  // complete selection from IndexedDB and skip items already in its draft.
+  const hasImported = (p: KeepProject, id: string) =>
+    [...p.memories, ...(p.selfieBaseMedia ?? [])].some(m => m.id === id);
+  const processPendingMoments = async (batch: PendingMomentBatch) => {
+    const total = batch.files.length;
+    let processed = 0;
+    let added = 0;
+    let optimizedPhotoCount = 0;
+    let originalPhotoBytes = 0;
+    let optimizedPhotoBytes = 0;
+    const skipped: string[] = [];
+    const rejected: string[] = [];
+    const current = () => mediaMounted.current && mediaProject.current.publicationId === batch.keepId &&
+      (mediaProject.current.draftOwnerId ?? "") === batch.owner && !mediaProject.current.restoreIncomplete;
+    const update = (detail?: string) => {
+      if (current()) setMediaImport({ total, completed: processed, detail, deviceBackedUp: true });
+    };
+    for (const entry of batch.files) {
+      if (!current()) return;
+      if (hasImported(mediaProject.current, entry.id)) {
+        if (!hasImported(loadDraft(batch.keepId) ?? newProject(), entry.id) && !saveDraft(mediaProject.current))
+          throw new Error("Your selected originals are backed up. Retry to finish saving the draft.");
+        processed++; update(); continue;
+      }
+      const blob = await getBlob(entry.id);
+      if (!blob?.size) throw new Error("A selected file could not be recovered from device storage. Please retry.");
+      const f = new File([blob], entry.name, { type: entry.type || blob.type });
+      const kind = f.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(f.name) ? "video" as const : "image" as const;
+      let displayDurationSec = 7;
+      let videoDurationSec: number | undefined;
+      let optimizedPhoto: Blob | null = null;
+      try {
+        if (kind === "video") {
+          if (f.size > KEEP_VIDEO_MAX_SOURCE_BYTES) throw new Error("This source video is very large. Please trim the clip in Photos without reducing its resolution.");
+          update("Checking video length…");
+          let seconds: number;
+          try { seconds = await readKeepVideoDuration(f); }
+          catch { throw new Error("Couldn't read this video's length. Try an MP4 or MOV clip."); }
+          if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("Couldn't read this video's length.");
+          if (seconds > KEEP_VIDEO_MAX_SECONDS + 0.5) throw new Error("Please trim this clip to 90 seconds or less.");
+          displayDurationSec = Math.max(1, seconds);
+          videoDurationSec = seconds;
+          const issue = checkKeepVideo(f.size, seconds);
+          if (issue) throw new Error(issue);
+        } else if (shouldOptimizeKeepPhoto(f)) {
+          update("Optimizing photo without losing detail…");
+          // Optimization is optional. The original is already safely stored.
+          optimizedPhoto = await optimizeKeepPhoto(f, { name: f.name });
+        }
+      } catch (issue) {
+        skipped.push(f.name + ": " + (issue instanceof Error ? issue.message : "This file could not be added."));
+        rejected.push(entry.id, keepOptimizedPhotoId(entry.id));
+        processed++; update();
+        continue;
+      }
+      if (!current()) return;
+      const optimizedSaved = optimizedPhoto ? await putBlob(keepOptimizedPhotoId(entry.id), optimizedPhoto) : false;
+      if (!current()) return;
+      if (optimizedSaved && optimizedPhoto) {
+        optimizedPhotoCount++;
+        originalPhotoBytes += f.size;
+        optimizedPhotoBytes += optimizedPhoto.size;
+      }
+      const item: MediaItem = {
+        id: entry.id, kind, source: "upload", url: URL.createObjectURL(optimizedSaved && optimizedPhoto ? optimizedPhoto : blob),
+        name: f.name, mimeType: f.type, persisted: true, displayDurationSec,
+        ...(videoDurationSec !== undefined ? {videoDurationSec} : {}),
+      };
+      // Checkpoint the item before progressing to the next file. flushSync lets
+      // the existing autosave layout effect persist the exact current project.
+      flushSync(() => setProject(old => {
+        if (hasImported(old, item.id)) return old;
+        const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
+        if (batch.replacementId === undefined) {
+          const nextBase = [...base, item];
+          return {...old, memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
+        }
+        const scenes = old.memories.length ? old.memories : sampleMemories();
+        const target = scenes.find(moment => moment.id === batch.replacementId);
+        if (!target || target.isSelfie) return old;
+        const replacement = {...item, displayDurationSec:item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
+          focusX:target.focusX,focusY:target.focusY,zoom:target.zoom,motion:target.motion,transition:target.transition};
+        const nextBase = base.map(moment => moment.id === batch.replacementId ? replacement : moment);
+        return {...old,selfieBaseMedia:nextBase,
+          memories:(old.selfieVideos??[]).length ? composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old)
+            : scenes.map(moment => moment.id === batch.replacementId ? replacement : moment),
+          readMemoryOrder:old.readMemoryOrder.map(id => id === batch.replacementId ? replacement.id : id)};
+      }));
+      if (!hasImported(mediaProject.current, item.id)) {
+        releaseUrls([item.url]);
+        rejected.push(item.id, keepOptimizedPhotoId(item.id));
+        skipped.push("The moment you selected to replace has changed.");
+      } else {
+        if (!hasImported(loadDraft(batch.keepId) ?? newProject(), item.id) &&
+            !saveDraft(mediaProject.current)) {
+          throw new Error("The selected originals are backed up, but the draft could not be saved. Free some browser storage and retry.");
+        }
+        added++;
+      }
+      processed++; update();
+      // Yield without depending on animation frames (which stop in background).
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    }
+    if (!current()) return;
+    // Verify the exact project is durable before removing the recovery manifest.
+    const saved = loadDraft(batch.keepId);
+    if (!saved || batch.files.some(entry => !rejected.includes(entry.id) && !hasImported(saved, entry.id))) {
+      throw new Error("Your selected originals are backed up. Retry to finish saving the draft.");
+    }
+    if (!await finishPendingMoments(batch, rejected)) throw new Error("Your moments are saved. Retry to finish clearing the recovery queue.");
+    if (!current()) return;
+    if (added) toast.success(batch.replacementId ? "Moment updated" : `${added} ${added === 1 ? "moment" : "moments"} added`);
+    if (optimizedPhotoCount) toast.success(`${optimizedPhotoCount} ${optimizedPhotoCount === 1 ? "photo" : "photos"} optimized — ${keepPhotoSavings(originalPhotoBytes, optimizedPhotoBytes)}% less image data, originals preserved.`, {duration:5500});
+    if (skipped.length) {
+      setHelpMediaFailures(n=>n+1);
+      toast.error(skipped.length === 1 ? skipped[0]! : `${skipped.length} files skipped. ${skipped[0]}`, {duration:8000});
+    } else setHelpMediaFailures(0);
+  };
+
+  const runMomentImport = async (selection?: {batch: PendingMomentBatch; files: File[]}) => {
+    const p = mediaProject.current;
+    if (mediaImportLock.current || !p.active || p.restoreIncomplete || !p.publicationId || !p.draftOwnerId) return;
+    // A phone's file picker may dispatch focus just before its change event.
+    // A read-only recovery probe must not steal the import lock from that event.
+    const next = selection ?? unsavedSelection.current;
+    let batch: PendingMomentBatch | null = null;
+    let ownsBusy = false;
+    let ownsLock = false;
+    if (next) { mediaImportLock.current = true; ownsLock = true; }
+    try {
+      batch = await loadPendingMoments(p.draftOwnerId, p.publicationId);
+      if (!mediaMounted.current || mediaProject.current.publicationId !== p.publicationId) return;
+      if (!ownsLock) {
+        if (!batch || mediaImportLock.current) return;
+        mediaImportLock.current = true; ownsLock = true;
+      }
+      if (batch && selection) toast.info("Finishing your previous selection first. You can add more when it is saved.");
+      if (!batch && next && next.batch.keepId === p.publicationId && next.batch.owner === p.draftOwnerId) {
+        unsavedSelection.current = next;
+        ownsBusy = true;
+        setBusy(true);
+        setMediaImport({total:next.files.length, completed:0, detail:"Safely backing up your selected originals…"});
+        if (!await storePendingMoments(next.batch, next.files)) throw new Error("Your selection could not be backed up on this device. Keep this page open, free storage, and retry.");
+        batch = next.batch;
+        unsavedSelection.current = null;
+      }
+      if (!batch) return;
+      setMediaPendingError("");
+      ownsBusy = true;
+      setBusy(true);
+      setMediaImport({total:batch.files.length, completed:0, detail:"Restoring your saved selection…", deviceBackedUp:true});
+      await processPendingMoments(batch);
+    } catch (error) {
+      if (!mediaMounted.current) return;
+      const message = error instanceof Error ? error.message : "Adding moments was interrupted. Retry when you are ready.";
+      setMediaPendingError(message);
+      toast.error(message);
+    } finally {
+      if (ownsLock) mediaImportLock.current = false;
+      if (mediaMounted.current && ownsBusy) { setMediaImport(null); setBusy(false); }
+    }
+  };
+  useEffect(() => {
+    if (!hydrated || viewingDemo || !project.active || project.restoreIncomplete || !project.publicationId || !project.draftOwnerId) return;
+    const resume = () => { if (document.visibilityState !== "hidden") void runMomentImport(); };
+    resume();
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("focus", resume);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("focus", resume);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [hydrated, viewingDemo, project.active, project.restoreIncomplete, project.publicationId, project.draftOwnerId]);
+
   const addFiles = async (e: ChangeEvent<HTMLInputElement>, replacementId?: string) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (!files.length) return;
-    if (mediaImportLock.current) {
-      toast.info("Your previous media is still being added. Please finish that upload first.");
-      return;
-    }
-    const supported = files.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(heic|heif|jpe?g|png|gif|webp|mov|mp4|m4v)$/i.test(f.name));
+    if (mediaImportLock.current || unsavedSelection.current || mediaPendingError) { toast.info("Please finish adding your previous selection before adding more moments."); return; }
+    const supported = files.filter(f => f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(heic|heif|jpe?g|png|gif|webp|mov|mp4|m4v)$/i.test(f.name));
     if (!supported.length) { setHelpMediaFailures(n=>n+1); toast.error("Choose photos or short video clips to add."); return; }
-    mediaImportLock.current = true;
-    setBusy(true);
-    setMediaImport({ total: supported.length, completed: 0 });
-    // Give iPhone time to paint the status before reading iCloud media.
-    await new Promise<void>((resolve) => window.setTimeout(resolve, 30));
-    const items: MediaItem[] = [];
-    const skipped: string[] = [];
-    let processed = 0;
-    let optimizedPhotoCount = 0;
-    let originalPhotoBytes = 0;
-    let optimizedPhotoBytes = 0;
-    try {
-      for (const f of supported) {
-        try {
-          const kind = f.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(f.name) ? "video" as const : "image" as const;
-          let displayDurationSec = 7;
-          let videoDurationSec: number | undefined;
-          const savedFile = f;
-          if (kind === "video") {
-            if (f.size > KEEP_VIDEO_MAX_SOURCE_BYTES) {
-              throw new Error("This source video is very large. Please trim the clip in Photos without reducing its resolution.");
-            }
-            setMediaImport({ total: supported.length, completed: processed, detail: "Checking video length…" });
-            let seconds: number;
-            try { seconds = await readKeepVideoDuration(f); }
-            catch { throw new Error("Couldn't read this video's length. Try an MP4 or MOV clip."); }
-            if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("Couldn't read this video's length.");
-            if (seconds > KEEP_VIDEO_MAX_SECONDS + 0.5) throw new Error("Please trim this clip to 90 seconds or less.");
-            displayDurationSec = Math.max(1, seconds);
-            videoDurationSec = seconds;
-            setMediaImport({ total: supported.length, completed: processed, detail: "Saving original-quality video…" });
-            const issue = checkKeepVideo(savedFile.size, seconds);
-            if (issue) throw new Error(issue);
-          }
-          const id = newId("media");
-          // Keep the original image for editing and account backup. A smaller
-          // viewing version is saved only if the quality guard approves it.
-          let optimizedPhoto: Blob | null = null;
-          if (kind === "image" && shouldOptimizeKeepPhoto(f)) {
-            setMediaImport({ total: supported.length, completed: processed, detail: "Optimizing photo without losing detail…" });
-            optimizedPhoto = await optimizeKeepPhoto(f, { name: f.name });
-          }
-          const persisted = await putBlob(id, savedFile);
-          // Never accept a photo or video that won't survive closing Safari.
-          if (!persisted) throw new Error(kind === "video" ? "This video couldn't be saved on your device. Try a shorter clip." : "This photo couldn't be saved on your device. Free some browser storage and try adding it again.");
-          const optimizedSaved = optimizedPhoto && persisted
-            ? await putBlob(keepOptimizedPhotoId(id), optimizedPhoto)
-            : false;
-          const displayBlob = optimizedSaved && optimizedPhoto ? optimizedPhoto : savedFile;
-          if (optimizedSaved && optimizedPhoto) {
-            optimizedPhotoCount++;
-            originalPhotoBytes += f.size;
-            optimizedPhotoBytes += optimizedPhoto.size;
-          }
-          items.push({ id, kind, source: "upload", url: URL.createObjectURL(displayBlob), name: savedFile.name, mimeType: savedFile.type, persisted, displayDurationSec, ...(videoDurationSec !== undefined ? {videoDurationSec} : {}) });
-          if(replacementId===undefined){
-            const added=items.at(-1)!;
-            setProject(old=>{
-              const base=old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories);
-              const nextBase=[...base,added];
-              return {...old,memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
-            });
-          }
-        } catch (error) {
-          skipped.push(`${f.name}: ${error instanceof Error ? error.message : "This file could not be added."}`);
-        } finally {
-          processed++;
-          setMediaImport({ total: supported.length, completed: processed, detail: undefined });
-          await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
-        }
-      }
-      if (items.length) {
-        if (replacementId !== undefined) {
-          // A replacement targets the moment selected when the picker opened,
-          // not whatever happens to be selected after a slow iCloud import.
-          const target = (frames.length ? frames : shown).find(moment => moment.id === replacementId);
-          if (!target || target.isSelfie) {
-            toast.info(target?.isSelfie
-              ? "Replace selfies in the Selfie Video editor."
-              : "That moment has changed. Select it again before replacing.");
-            for (const item of items) { releaseUrls([item.url]); if (item.persisted) void deleteBlobs([item.id, keepOptimizedPhotoId(item.id)]); }
-          } else {
-            const incoming = items[0]!;
-            setProject(old => {
-              const scenes = old.memories.length ? old.memories : sampleMemories();
-              const latestTarget = scenes.find(moment => moment.id === replacementId);
-              if (!latestTarget || latestTarget.isSelfie) return old;
-              const replacement = {
-                ...incoming, displayDurationSec: incoming.kind === "video"
-                  ? incoming.displayDurationSec : latestTarget.displayDurationSec ?? 7,
-                focusX: latestTarget.focusX, focusY: latestTarget.focusY,
-                zoom: latestTarget.zoom, motion: latestTarget.motion,
-                transition: latestTarget.transition,
-              };
-              const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
-              const nextBase = base.map(moment => moment.id === replacementId ? replacement : moment);
-              return {
-                ...old, selfieBaseMedia: nextBase,
-                memories: (old.selfieVideos ?? []).length
-                  ? composeSelfieStory(nextBase, old.selfieVideos ?? [], old.finalVoiceRecording?.durationSec ?? 150, old)
-                  : scenes.map(moment => moment.id === replacementId ? replacement : moment),
-                // Replacing a photo should not move it to the end of the
-                // recipient's manually arranged photo-gallery order.
-                readMemoryOrder: old.readMemoryOrder.map(id => id === replacementId ? replacement.id : id),
-              };
-            });
-            for (const unused of items.slice(1)) { releaseUrls([unused.url]); if (unused.persisted) void deleteBlobs([unused.id, keepOptimizedPhotoId(unused.id)]); }
-            toast.success("Moment updated");
-          }
-        } else {
-          // Accepted media were checkpointed individually.
-          toast.success(`${items.length} ${items.length === 1 ? "moment" : "moments"} added`);
-        }
-      }
-      if (optimizedPhotoCount > 0) toast.success(
-        `${optimizedPhotoCount} ${optimizedPhotoCount === 1 ? "photo" : "photos"} optimized — ${keepPhotoSavings(originalPhotoBytes, optimizedPhotoBytes)}% less image data, originals preserved.`,
-        { duration: 5500 },
-      );
-      if (skipped.length) { setHelpMediaFailures(n => n+1); toast.error(skipped.length === 1 ? skipped[0]! : `${skipped.length} files skipped. ${skipped[0]}`, { duration: 8000 }); } else setHelpMediaFailures(0);
-      if (supported.length !== files.length) toast.info("Some selected files weren't recognized as photos or videos.");
-    } finally {
-      setMediaImport(null);
-      setBusy(false);
-      mediaImportLock.current = false;
-    }
+    if (supported.length !== files.length) toast.info("Some selected files weren't recognized as photos or videos.");
+    const p = mediaProject.current;
+    if (!p.publicationId || !p.draftOwnerId) { toast.error("Sign in to save your moments."); return; }
+    const selected = replacementId === undefined ? supported : supported.slice(0, 1);
+    await runMomentImport({batch:{owner:p.draftOwnerId,keepId:p.publicationId,replacementId,
+      files:selected.map(f=>({id:newId("media"),name:f.name,type:f.type}))},files:selected});
   };
   const importContributorMoments = async (items:RemoteMediaItem[]):Promise<number> => {
     const existing=new Set([...project.memories,...(project.selfieVideos??[])].map(moment=>moment.remoteMediaId).filter(Boolean));
@@ -1574,37 +1633,22 @@ function KeepApp() {
     if(at<1||duration-at<1){toast.error("Move the playhead inside the clip to split it.");return;}
     void duplicateMoment(index,Math.round(at*2)/2,Math.round((duration-at)*2)/2);
   };
-  const readOrderedFrames = (() => {
-    const base = frames.length ? frames : shown;
-    if (!project.readMemoryOrder.length) return base;
-    const byId = new Map(base.map((m) => [m.id, m]));
-    const ordered = project.readMemoryOrder.map((id) => byId.get(id)).filter((m): m is MediaItem => !!m);
-    const used = new Set(ordered.map((m) => m.id));
-    return [...ordered, ...base.filter((m) => !used.has(m.id))];
-  })();
-  const moveReadMemory = (from: number, to: number) => {
-    const ids = readOrderedFrames.map((m) => m.id);
-    if (from < 0 || to < 0 || from >= ids.length || to >= ids.length || from === to) return;
-    const [id] = ids.splice(from, 1);
-    if (!id) return;
-    ids.splice(to, 0, id);
-    patch({ readMemoryOrder: ids });
-    setReadArrangeIndex(to);
-  };
-  const openCreatorPreview = (mode: KeepExperienceMode) => {
+  const openCreatorPreview = () => {
+    setViewingDemo(false);
     setEditorPlaying(false);
     cancelEditorIntro();
     clearEditorOutro();
     editorAudioRef.current?.pause();
     void editorMixRef.current?.pause();
     stopMusicSample();
+    stopVoiceSample();
     setMusicSampling("");
     seekEditor(0);
-    setPreviewChooserOpen(false);
-    setReadArrangeOpen(false);
-    setCreatorPreviewMode(mode);
-    setHistory((h) => [...h, "editor"]);
     setScreen("recipientPreview");
+    resetPageScroll();
+  };
+  const closeCreatorPreview = () => {
+    setScreen("editor");
     resetPageScroll();
   };
   const stopVoiceSample = () => {
@@ -1924,7 +1968,7 @@ function KeepApp() {
   // Publishing happens as part of finishing, not through a separate "Update" action.
   // A published Keep is always republished under its original ID/token.
   const finishAndShare = async (updated?: KeepProject) => {
-    if (publishingLock.current) return;
+    if (publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError) return;
     const original = updated ?? project;
     if (captionSyncing) { setPublishError("Keep is still syncing your captions. Finish that step before sharing."); return; }
     const status = captionRecoveryStatus(original, false, captionSyncError);
@@ -1968,11 +2012,14 @@ function KeepApp() {
     try {
       const session = await activeKeepSession();
       if (!session) throw new Error("Sign in to your Keep account before saving.");
+      // Record the exact save intent before any account transfer.
+      await markPendingPublication(next,publicationId);
       await saveCloudDraft(next,session);
-      const result = await publishKeep(next, publicationId, setPublishStatus);
+      const result = await publishKeep(next, publicationId, setPublishStatus, true);
       const complete = { ...next, stage: "finalizing", publicationId: result.keepId, publicationToken: result.token };
       setProject(complete);
       saveDraft(complete);
+      if(next.draftOwnerId)clearPendingPublication(next.draftOwnerId,publicationId);
       // The verified source snapshot is the finished online Keep.
       // Persist the editable version as well so Back to editor restores these edits.
       try {
@@ -1994,9 +2041,39 @@ function KeepApp() {
       setPublishStatus("");
     }
   };
+  // After an interrupted explicit Save, resume only the identical authored
+  // revision, with no purchase or checkout charge triggered automatically.
+  useEffect(() => {
+    if (!hydrated || screen !== "card" || !cloudSyncAllowed || project.restoreIncomplete || !project.publicationId || !project.draftOwnerId) return;
+    const id = project.publicationId;
+    const owner = project.draftOwnerId;
+    let cancelled = false;
+    const resume = async () => {
+      if (cancelled || document.visibilityState === "hidden" || publishingLock.current || mediaImportLock.current) return;
+      const fingerprint = pendingPublicationFingerprint(owner,id);
+      if (!fingerprint || autoPublishAttempt.current === fingerprint) return;
+      if (await publicationFingerprint(project) !== fingerprint || cancelled || publishingLock.current) return;
+      autoPublishAttempt.current = fingerprint;
+      void finishAndShare(project);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") autoPublishAttempt.current = null;
+      else void resume();
+    };
+    void resume();
+    window.addEventListener("pageshow", resume);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("pageshow", resume);
+      window.removeEventListener("online", resume);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hydrated, screen, cloudSyncAllowed, project]);
   const toCard = () => {
-    if (mediaImportLock.current || captionSyncing) {
-      toast.info(mediaImportLock.current ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
+    if (mediaImportLock.current || mediaPendingError || captionSyncing) {
+      toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
       return;
     }
     if(isTogether && project.voiceRecordingLocation==="remote" && (!rec?.audioUrl || !groupReady || project.groupVoiceSignature!==groupSignature)){
@@ -2039,7 +2116,7 @@ function KeepApp() {
   const isRecording = recorder.status === "recording" || recorder.status === "paused";
   const recordingPreparing = recorder.status === "countdown" || recorder.status === "requesting";
   const showCollaborationSpace=!!project.publicationId&&project.collaborativeCreative&&usesRemoteRecording(project);
-  const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || previewChooserOpen || (screen === "interview" && !project.interviewWelcomeSeen);
+  const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || (screen === "interview" && !project.interviewWelcomeSeen);
   const canChangeQuestion = screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !currentAnswer?.audioId;
   const applyBeautiful = () => {
     if (helpLocked) return;
@@ -2051,7 +2128,7 @@ function KeepApp() {
       undoLast.current = takeSnapshot({...project, ...change});
       setUndoVersion(v=>v+1);
     }
-    patch({...change, ...(screen === "storyStyle" ? {creativeLevel:"beautiful",creativePreservePreferences:true} : {})});
+    patch(change);
     toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
   };
   const creativeHelp = (compact = false, inMenu = false) => <KeepCreativeHelp
@@ -2087,11 +2164,8 @@ function KeepApp() {
     </div>
   </main>;
   const onCaptionRecovery = (troubleshoot = false) => {
-    setPreviewChooserOpen(false);
-    setReadArrangeOpen(false);
     if (screen === "preview" || screen === "recipientPreview" || screen === "recipientReveal") {
       leaveKeepFullscreen();
-      setCreatorPreviewMode(null);
       setHistory([]);
       setScreen("editor");
       resetPageScroll();
@@ -2105,8 +2179,9 @@ function KeepApp() {
       {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
     </div>}
     {!cloudSyncAllowed && !project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">This Keep has newer changes on another device. Cloud backup is paused to protect the latest version. Your local edits have not been uploaded. <button type="button" className="font-semibold underline" onClick={()=>window.location.reload()}>Review latest version</button></div>}
-    {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
+    {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) &&
       <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} /> }
+    {mediaPendingError && !mediaImport && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">{mediaPendingError} <button type="button" className="font-semibold underline" onClick={() => void runMomentImport()}>Resume adding moments</button></div>}
     {publishing && <KeepFinishingDialog savingStatus={publishStatus} />}
     {mediaImport && <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 px-6 backdrop-blur-[4px]" role="status" aria-live="polite" aria-label="Adding selected photos and videos to Keep">
       <div className="w-full max-w-xs rounded-[22px] border border-[#DED4C8] bg-[#F7F5F2] px-7 py-8 text-center text-[#181614] shadow-[0_25px_80px_rgba(0,0,0,.27)]">
@@ -2116,7 +2191,7 @@ function KeepApp() {
         {mediaImport.compressionPercent !== undefined && <p className="mt-2 text-[12px] tabular-nums text-[#73695F]">{mediaImport.compressionPercent}% compressed</p>}
         <div className="mt-5 h-1.5 w-full overflow-hidden rounded-full bg-[#E7DED4]"><div className="h-full rounded-full bg-[#6A5849] transition-[width] duration-200" style={{ width: `${(mediaImport.completed / mediaImport.total) * 100}%` }} /></div>
         <p className="mt-3 text-xs tabular-nums text-[#73695F]">{mediaImport.completed} of {mediaImport.total} added</p>
-        <p className="mt-3 text-[11px] text-[#8B8177]">You can continue as soon as these finish saving.</p>
+        <p className="mt-3 text-[11px] text-[#8B8177]">{mediaImport.deviceBackedUp ? "Your originals are saved on this device. If interrupted, Keep will resume when you return." : "Keep this page open until your selection is safely backed up."}</p>
       </div>
     </div>}
     <div key={screen} className={`page-enter keep-screen keep-screen--${screen}`}
@@ -2601,6 +2676,9 @@ function KeepApp() {
     {(voiceFinalizing || screen === "recorded") && <KeepVoiceTransition
       isSaving={voiceFinalizing}
       isSyncing={captionSyncing}
+      saveProgress={voiceSaveProgress}
+      captionProgress={captionSyncProgress}
+      recordingDurationSec={captionSyncing ? rec?.durationSec : voiceFinalizing ? voiceWorkDuration : rec?.durationSec}
       hasCaptions={project.captionCues.length > 0}
       syncError={captionSyncError}
       isDemo={!!rec?.demo}
@@ -2663,10 +2741,25 @@ function KeepApp() {
       onClose={() => { setSelfieBackupOpen(false); if (screen === "framing") back(); }}
       onVoice={() => continueToRecording("photos")}
       onSelfie={() => continueToRecording("selfie")} />}
-    {screen === "storyStyle" && <>{top()}<KeepCreativeChoices
-      level={currentCreativeLevel} context={creativeMode} disabled={busy || !!project.restoreIncomplete}
-      onChange={(level) => patch({ creativeLevel: level, ...(project.creativeLevel === undefined ? { creativePreservePreferences: true } : {}) })}
-      onCreate={() => { stopVoiceSample(); stopMusicSample(); createStory(); }}
+    {screen === "storyStyle" && <>{top()}<KeepFinishingChoices
+      captionStyle={project.captionStyle}
+      musicMood={project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood}
+      visualStyle={project.visualStyle}
+      voiceTone={mix.voiceTone ?? "natural"}
+      tracks={tracks}
+      looks={styles}
+      previewMedia={personalMedia.find((moment) => !!moment.url)}
+      musicSampling={musicSampling}
+      voiceSampling={voiceSampling}
+      hasVoice={!!rec?.audioUrl && !rec.demo}
+      disabled={busy || !!project.restoreIncomplete}
+      onCaption={(captionStyle) => patch({ captionStyle })}
+      onMusic={(musicMood) => patch({ musicMood })}
+      onSample={(track) => { void toggleMusicSample(track); }}
+      onStyle={(visualStyle) => patch({ visualStyle })}
+      onVoice={(voiceTone) => patchMix({ voiceTone })}
+      onVoiceSample={(tone) => { void toggleVoiceSample(tone); }}
+      onCreate={() => { stopVoiceSample(); stopMusicSample(); setMusicSampling(""); createStory(); }}
     /></>}
     {screen === "generating" && <div className="flex keep-h-screen flex-col items-center justify-center px-8 text-center"><div className="relative mb-14 flex size-30 items-center justify-center"><div className="pulse-ring absolute inset-0 rounded-full border border-accent" /><Sparkles className="size-8 text-accent" /></div><h1 key={generation} className="display min-h-32 text-5xl page-enter">{["Gathering your moments…", "Bringing your voice and music together…", "Building your Keep…", "Your film is almost ready…"][generation]}</h1><p className="mt-8 max-w-xs text-xs leading-6 text-muted-foreground">Your words and moments are coming together into one personal film.</p></div>}
     {screen === "editor" && selected && <div className={`keep-studio ${editorExpanded ? "keep-studio--expanded" : "keep-studio--immersive"}`} style={{ "--keep-studio-stage-size": `${studioPreviewSize}%` } as CSSProperties}>
@@ -2681,7 +2774,7 @@ function KeepApp() {
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
-          <Button variant="bare" size="sm" className="text-muted-foreground" disabled={busy || publishing} onClick={() => { setViewingDemo(false); setPreviewChooserOpen(true); setReadArrangeOpen(false); }}><Play className="size-4" /> Preview</Button>
+          <Button variant="bare" size="sm" className="text-muted-foreground" disabled={busy || publishing} onClick={openCreatorPreview}><Play className="size-4" /> Preview</Button>
           <Button variant="keep" size="sm" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</Button>
         </div>
       </div>
@@ -2713,10 +2806,10 @@ function KeepApp() {
               {editorPlaying ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-8" fill="currentColor" />}
             </button>}
             <button type="button" aria-label={editorExpanded ? "Hide editing tools" : "Open editing tools"} aria-expanded={editorExpanded}
-              onClick={() => { if (editorExpanded) { setEditorPlaying(false); setEditorExpanded(false); setEditorPanel(null); } else changeCreativeLevel(currentCreativeLevel === "beautiful" ? "personal" : currentCreativeLevel); }}
+              onClick={() => { if (project.restoreIncomplete) return; setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false); setEditorExpanded((value) => !value); setEditorPanel(editorExpanded ? null : "Memories"); }}
               className="keep-studio-edit-toggle absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-xl bg-black/45 px-5 py-2 text-white backdrop-blur-sm">
               <ChevronRight className={`size-5 transition-transform ${editorExpanded ? "rotate-90" : "-rotate-90"}`} strokeWidth={3} />
-              <span className="text-[11px] font-semibold">{editorExpanded ? "Close tools" : "Personalize"}</span>
+              <span className="text-[11px] font-semibold">{editorExpanded ? "Close editor" : "Edit"}</span>
             </button>
           </div>
         </div>
@@ -2724,7 +2817,6 @@ function KeepApp() {
 
 
 
-      {!editorExpanded && currentCreativeLevel === "beautiful" && <KeepCreativeReady context={creativeMode} onPersonalize={()=>changeCreativeLevel("personal")} onDetail={()=>changeCreativeLevel("detail")} />}
       {!editorExpanded && <section className="keep-studio-preview-controls" aria-label="Preview playback">
         <button type="button" aria-label={editorPlaying ? "Pause preview" : "Play preview"}
           onClick={() => {
@@ -2743,10 +2835,9 @@ function KeepApp() {
 
       {editorExpanded && <KeepStudioResize size={studioPreviewSize} onSize={updateStudioPreviewSize} />}
       <div className="keep-studio-workspace" key={editorPanel ?? "preview"}>
-      <KeepCreativeLevelSelector level={currentCreativeLevel} onChange={changeCreativeLevel} />
       {(editorPanel === "Music" || editorPanel === "Captions" || editorPanel === "Style") && <div className={`border-t border-border/60 bg-card/55 backdrop-blur-md page-enter ${editorPanel === "Captions" || editorPanel === "Music" || editorPanel === "Style" ? "" : "px-5 py-3"}`}>
         {editorPanel === "Music" && <KeepMusicEditor
-          advanced={fineTuning}
+          advanced
           tracks={tracks}
           selected={project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood}
           sampling={musicSampling}
@@ -2765,7 +2856,7 @@ function KeepApp() {
           }}
         />}
         {editorPanel === "Captions" && <KeepCaptionEditor
-          advanced={fineTuning}
+          advanced
           cues={project.captionCues}
           time={editorTime}
           style={project.captionStyle}
@@ -2801,7 +2892,7 @@ function KeepApp() {
           onResync={() => void resyncCaptionsFromVoice()}
           onTroubleshoot={() => void resyncCaptionsFromVoice(true)}
           troubleshooting={captionTroubleshooting}
-          onPreviewSync={() => { setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(0); openCreatorPreview("watch"); }}
+          onPreviewSync={openCreatorPreview}
         />}
         {editorPanel === "Style" && <KeepStyleEditor
           looks={styles}
@@ -2815,9 +2906,9 @@ function KeepApp() {
       </div>}
 
       {editorPanel === "Memories" && <KeepPhotosEditor
-        advanced={fineTuning}
-        timing={fineTuning && frames.length ? sceneDuration(shown, frame % shown.length, editorDuration) : undefined}
-        timingBounds={fineTuning && frames.length ? photoTimingBounds(shown,frame % shown.length,editorDuration) : undefined}
+        advanced
+        timing={frames.length ? sceneDuration(shown, frame % shown.length, editorDuration) : undefined}
+        timingBounds={frames.length ? photoTimingBounds(shown,frame % shown.length,editorDuration) : undefined}
         onTiming={(seconds) => {
           const index=frame % shown.length;
           const moments=resizePhotoTiming(shown,index,seconds,editorDuration);
@@ -2863,7 +2954,7 @@ function KeepApp() {
       />}
 
       {editorPanel === "Voice" && <KeepVoiceEditor
-        advanced={fineTuning}
+        advanced
         hasVoice={!!rec?.audioUrl && !rec.demo}
         duration={rec?.durationSec}
         playing={editorPlaying}
@@ -2884,14 +2975,14 @@ function KeepApp() {
         }:undefined}
       />}
 
-      {editorPanel === "Words" && fineTuning && <section className="keep-studio-compact p-4" aria-label="Words and speaking order">
+      {editorPanel === "Words" && <section className="keep-studio-compact p-4" aria-label="Words and speaking order">
         <h2 className="font-display text-[25px]">Give your words the right flow.</h2>
         <p className="mt-2 text-sm leading-6 text-[#D7C2A6]">Paragraph ordering takes place before recording and approval, keeping every voice in sync with its words.</p>
         <button type="button" className="keep-studio-secondary-action mt-4 w-full justify-center" onClick={editWordsFromEditor}><BookOpen className="size-4"/> Review your message</button>
       </section>}
       </div>
-      <nav className={`keep-studio-tools ${fineTuning?"keep-creative-detail-tools":""}`} style={{gridTemplateColumns:fineTuning?"repeat(7,minmax(45px,1fr))":"repeat(4,minmax(0,1fr))"}} aria-label="Editing tools">
-        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).filter(({panel})=>visibleCreativeTools(currentCreativeLevel).includes(panel)).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
+      <nav className="keep-studio-tools keep-studio-tools--full" aria-label="Editing tools">
+        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
           stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false);
           // The caption and photo fields must not jump to another scene
           // mid-edit when the narration advances in the background.
@@ -2903,27 +2994,6 @@ function KeepApp() {
         }}><Icon /><span>{label}</span></button>)}
       </nav>
 
-      {previewChooserOpen && sheet("Preview your Keep", () => { setPreviewChooserOpen(false); setReadArrangeOpen(false); }, <div className="pb-2">
-        <div className="flex items-start justify-between gap-3"><p className="mt-2 text-xs leading-5 text-muted-foreground">Choose how you want to check it. Previewing is optional — you can come back and make changes anytime.</p><KeepCreativeHelp stage="preview" mode={isTogether?usesRemoteRecording(project)?"Remote creator":"Together":"Solo"}/></div>
-        <div className="mt-5 space-y-2">
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("watch")}><span className="flex items-center gap-3"><Images className="size-5" /><span><strong className="block font-normal">Watch, Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Voice, photos, videos, music &amp; captions</small></span></span><ArrowRight /></Button>
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("listen")}><span className="flex items-center gap-3"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("read")}><span className="flex items-center gap-3"><BookOpen className="size-5" /><span><strong className="block font-normal">Read</strong><small className="mt-1 block font-normal text-muted-foreground">Just the written message, no media</small></span></span><ArrowRight /></Button>
-          <KeepEditorCardPreview project={project} />
-        </div>
-
-        <div className="mt-5 border-t border-border pt-4">
-          <Button variant="bare" size="sm" className="w-full justify-between px-0 text-muted-foreground" onClick={() => setReadArrangeOpen((v) => !v)}><span>Arrange read-version photos</span>{readArrangeOpen ? <ChevronLeft className="size-4 -rotate-90" /> : <ChevronRight className="size-4 rotate-90" />}</Button>
-          {readArrangeOpen && <div className="mt-4 page-enter">
-            <div className="thin-scroll flex gap-2 overflow-x-auto pb-2">{readOrderedFrames.map((m, i) => <button key={m.id} type="button" onClick={() => setReadArrangeIndex(i)} className={`relative h-20 w-16 shrink-0 overflow-hidden rounded-md border ${i === readArrangeIndex ? "border-accent ring-1 ring-accent" : "border-border opacity-60"}`}><MediaView item={m} thumb alt={m.name ?? `Read memory ${i + 1}`} className="h-full w-full object-cover" /></button>)}</div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button variant="quiet" disabled={readArrangeIndex <= 0} onClick={() => moveReadMemory(readArrangeIndex, readArrangeIndex - 1)}><ChevronLeft /> Earlier</Button>
-              <Button variant="quiet" disabled={readArrangeIndex >= readOrderedFrames.length - 1} onClick={() => moveReadMemory(readArrangeIndex, readArrangeIndex + 1)}>Later <ChevronRight /></Button>
-            </div>
-            <p className="mt-3 text-[10px] leading-4 text-muted-foreground">This only changes the Read version. Your Watch order stays the same.</p>
-          </div>}
-        </div>
-      </div>)}
     </div>}
     {screen === "preview" && (viewingDemo
       ? <KeepPlayer name="HANNA" from="Alex" year="2026" onExit={back} onFinish={home} />
@@ -2936,7 +3006,6 @@ function KeepApp() {
       openingMessage={project.openingMessage}
       closingLine={project.closingLine}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs.length ? project.messageParagraphs : initialMessage.map((p) => withName(p, name))}
@@ -2951,9 +3020,10 @@ function KeepApp() {
       voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix}
       persistVisit={false}
       creatorPreview
-      initialExperience={creatorPreviewMode ?? "watch"}
-      onCreatorExit={() => { setCreatorPreviewMode(null); setHistory([]); setScreen("editor"); resetPageScroll(); }}
-      onCreatorContinue={() => { setCreatorPreviewMode(null); setScreen("editor"); resetPageScroll(); }}
+      initialExperience="watch"
+      filmOnlyPreview
+      onCreatorExit={closeCreatorPreview}
+      onCreatorContinue={closeCreatorPreview}
     />}
     {screen === "recipientReveal" && <KeepRecipientExperience
       name={(name || engraving[0] || "You").trim()}
@@ -2963,7 +3033,6 @@ function KeepApp() {
       closingLine={project.closingLine}
       subtitle={project.occasion}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs}

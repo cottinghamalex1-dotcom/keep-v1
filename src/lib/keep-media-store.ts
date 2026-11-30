@@ -13,9 +13,13 @@ function openDb(): Promise<IDBDatabase | null> {
     try {
       const req = indexedDB.open(DB_NAME, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => { db.close(); dbPromise = null; };
+        resolve(db);
+      };
+      req.onerror = () => { dbPromise = null; resolve(null); };
+      req.onblocked = () => { dbPromise = null; resolve(null); };
     } catch {
       resolve(null);
     }
@@ -30,7 +34,9 @@ function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<
         if (!db) return resolve(null);
         try {
           const tx = db.transaction(STORE, mode);
-          const req = fn(tx.objectStore(STORE));
+          let req: IDBRequest<T> | void;
+          try { req = fn(tx.objectStore(STORE)); }
+          catch { tx.abort(); return resolve(null); }
           tx.oncomplete = () => resolve(req ? (req.result as T) : (true as T));
           tx.onerror = () => resolve(null);
           tx.onabort = () => resolve(null);
@@ -76,4 +82,38 @@ export async function listStoredVoiceRecordings(maxAgeDays = 14, publicationId?:
     if (blob?.size) result.push({...item,size:blob.size,mimeType:blob.type});
   }
   return result;
+}
+
+
+/** A batch is committed with every original in one transaction, before any
+ * decoding, optimization, or network request. The manifest contains no URLs. */
+export type PendingMomentBatch = {
+  owner: string;
+  keepId: string;
+  replacementId?: string;
+  files: { id: string; name: string; type: string }[];
+};
+const pendingMomentsKey = (owner: string, keepId: string) =>
+  "pending-moments:" + encodeURIComponent(owner) + ":" + encodeURIComponent(keepId);
+
+export async function storePendingMoments(batch: PendingMomentBatch, files: File[]): Promise<boolean> {
+  if (batch.files.length !== files.length || !files.length) return false;
+  return (await run("readwrite", store => {
+    batch.files.forEach(({id}, index) => store.put(files[index]!, id));
+    store.put(batch, pendingMomentsKey(batch.owner, batch.keepId));
+  })) !== null;
+}
+
+export async function loadPendingMoments(owner: string, keepId: string): Promise<PendingMomentBatch | null> {
+  const pending = await run<PendingMomentBatch | undefined>("readonly", store => store.get(pendingMomentsKey(owner, keepId)));
+  return pending?.owner === owner && pending.keepId === keepId && Array.isArray(pending.files) ? pending : null;
+}
+
+/** Only after the project metadata is durably checkpointed. Keep originals
+ * referenced by the draft; remove just the manifest and rejected files. */
+export async function finishPendingMoments(batch: PendingMomentBatch, rejected: string[]): Promise<boolean> {
+  return (await run("readwrite", store => {
+    store.delete(pendingMomentsKey(batch.owner, batch.keepId));
+    rejected.forEach(id => store.delete(id));
+  })) !== null;
 }

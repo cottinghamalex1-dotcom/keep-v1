@@ -27,6 +27,52 @@ export async function publicationRequest(body: unknown, session?: KeepSession | 
   if (!res.ok) throw new Error(data.error || 'Your Keep could not be loaded. Please try again.');
   return data;
 }
+/**
+ * Viewer-only read: a stalled request must never leave the recipient waiting
+ * indefinitely. Retry a transient network/server failure once, but never retry
+ * a missing/private link. Each attempt obtains fresh short-lived media URLs.
+ * Do not use this retry policy for publication writes.
+ */
+export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<PublishedProject> {
+  const connectionError = "Your Keep is taking longer to open. Check your connection and try again.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const timeout = setTimeout(cancel, timeoutMs);
+    try {
+      let response: Response | undefined, data: any;
+      try {
+        response = await fetch(endpoint + "/functions/v1/keep-publish", {
+          method: "POST", headers: { apikey: publicKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "resolve", token }), signal: controller.signal, cache: "no-store",
+        });
+        data = await response.json();
+      } catch {
+        if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+        if (attempt === 0 && (!response || response.ok || response.status === 408 || response.status >= 500)) continue;
+        throw new Error(connectionError);
+      }
+      if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+      if (!response.ok) {
+        if (attempt === 0 && (response.status === 408 || response.status >= 500)) continue;
+        throw new Error(typeof data?.error === "string" ? data.error : connectionError);
+      }
+      // A malformed response is not an invitation to use demonstration media.
+      if (!data?.project || !Array.isArray(data.project.memories) || !Array.isArray(data.project.messageParagraphs) ||
+          !Array.isArray(data.project.captionCues) || !Array.isArray(data.project.readMemoryOrder) || !Array.isArray(data.project.cardEngraving)) {
+        if (attempt === 0) continue;
+        throw new Error("Your Keep couldn’t load fully. Please try again.");
+      }
+      return data.project as PublishedProject;
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  throw new Error(connectionError);
+}
 export function publicationSettings(p: KeepProject) {
   return { voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,
@@ -53,7 +99,32 @@ export async function publicationFingerprint(p: KeepProject): Promise<string | u
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical));
   return Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2,"0")).join("");
 }
-export async function publishKeep(p: KeepProject, keepId: string, progress: (message: string) => void): Promise<{keepId: string; token: string; unchanged?: boolean}> {
+// Only explicitly initiated saves are recoverable. Scope checkpoints to the
+// owner, Keep and exact creative fingerprint, never to a recipient link.
+const publishRecoveryKey = (owner:string,id:string) => "keep:publish-pending:"+owner+":"+id;
+type PublishRecovery = {fingerprint:string; paths:Record<string,string>};
+function readPublishRecovery(owner:string,id:string):PublishRecovery|null {
+  try { return JSON.parse(localStorage.getItem(publishRecoveryKey(owner,id))??"null"); }
+  catch { return null; }
+}
+function writePublishRecovery(owner:string,id:string,value:PublishRecovery) {
+  try { localStorage.setItem(publishRecoveryKey(owner,id),JSON.stringify(value)); } catch { /* device backup optional */ }
+}
+export function pendingPublicationFingerprint(owner:string,id:string):string|undefined {
+  return readPublishRecovery(owner,id)?.fingerprint;
+}
+export function clearPendingPublication(owner:string,id:string) {
+  try { localStorage.removeItem(publishRecoveryKey(owner,id)); } catch { /* best effort */ }
+}
+export async function markPendingPublication(p:KeepProject,keepId:string):Promise<void> {
+  if(!p.draftOwnerId)return;
+  const fingerprint=await publicationFingerprint(p);
+  if(!fingerprint)return;
+  const previous=readPublishRecovery(p.draftOwnerId,keepId);
+  if(previous?.fingerprint!==fingerprint)writePublishRecovery(p.draftOwnerId,keepId,{fingerprint,paths:{}});
+}
+
+export async function publishKeep(p: KeepProject, keepId: string, progress: (message: string) => void, recoverable = false): Promise<{keepId: string; token: string; unchanged?: boolean}> {
   const session = await activeKeepSession();
   if (!session) throw new Error('Sign in to your Keep account below, then return to publish. Your draft stays saved on this phone.');
   if (p.draftOwnerId && p.draftOwnerId !== session.user.id) throw new Error("Sign in to the account that owns this Keep.");
@@ -62,7 +133,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   if (!p.messageParagraphs.some(x => x.trim())) throw new Error('Add your message before publishing.');
   if (!p.memories.length) throw new Error('Create your story before publishing.');
   const sourceFingerprint = await publicationFingerprint(p);
-  if (sourceFingerprint && p.publicationToken) {
+  if (sourceFingerprint && (p.publicationToken || recoverable)) {
     progress("Checking your saved Keep…");
     const response = await boundedFetch(endpoint + "/rest/v1/keeps?select=id,recipient_token,published_project,published_at&id=eq." + encodeURIComponent(keepId) + "&owner_id=eq." + encodeURIComponent(session.user.id) + "&limit=1", {
       headers: {apikey:publicKey, Authorization:"Bearer "+session.access_token},
@@ -73,15 +144,26 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
       return {keepId:existing.id, token:existing.recipient_token, unchanged:true};
   }
   const prefix = `${session.user.id}/publications/${keepId}/${crypto.randomUUID()}`;
+  const recovery = recoverable && sourceFingerprint ? readPublishRecovery(session.user.id,keepId) : null;
+  const paths: Record<string,string> = recovery?.fingerprint === sourceFingerprint && recovery?.paths ? recovery.paths : {};
   let done = 0;
   const tone = p.audioMix?.voiceTone ?? "natural";
   const needsTreatment = tone !== "natural" && !p.audioMix?.voiceMuted;
   const total = new Set(p.memories.map(m => m.source === "upload" ? m.blobId ?? m.id : m.id)).size + 1 + Number(needsTreatment);
   async function upload(blob: Blob, name: string) {
     if (!blob.size) throw new Error('A saved file is empty. Return to the editor and restore that memory or recording before saving.');
+    const prior = paths[name];
+    if (typeof prior === "string" && prior.startsWith(`${session!.user.id}/publications/${keepId}/`) && prior.endsWith("/"+name)) {
+      progress(`Saving memories ${++done} of ${total}…`);
+      return prior;
+    }
     const path = `${prefix}/${name}`;
     const res = await boundedFetch(endpoint + '/storage/v1/object/keep-media/' + path, {method:'POST',headers:{apikey:publicKey,Authorization:'Bearer '+session!.access_token,'Content-Type':blob.type || 'application/octet-stream'},body:blob});
     if (!res.ok) throw new Error('A file could not upload. Keep this page open and try publishing again. Your existing link has not changed.');
+    if(recoverable && sourceFingerprint) {
+      paths[name]=path;
+      writePublishRecovery(session!.user.id,keepId,{fingerprint:sourceFingerprint,paths});
+    }
     progress(`Saving memories ${++done} of ${total}…`);
     return path;
   }
