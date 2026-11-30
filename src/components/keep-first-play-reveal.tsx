@@ -8,7 +8,7 @@ type Props = {
   coverPhotoUrl?: string | undefined;
   onOpen: () => void;
   opening?: boolean;
-  cinematic?: { seconds: number; lead: number; message?: string | undefined } | undefined;
+  cinematic?: { seconds: number; lead: number; message?: string | undefined; replay?: boolean | undefined } | undefined;
   visualStyle?: string | undefined;
   camera?: OpeningCoverCamera | undefined;
   matchRenderedFrame?: boolean | undefined;
@@ -80,7 +80,7 @@ export function KeepFirstPlayReveal({
         </blockquote>
       )}
 
-      <footer className="keep-first-play__footer" style={frame ? { opacity: frame.invitationOpacity, pointerEvents: "none" } : undefined}>
+      <footer className="keep-first-play__footer" style={frame ? { opacity: cinematic?.replay ? 0 : frame.invitationOpacity, pointerEvents: "none" } : undefined}>
         <button
           type="button"
           className="keep-first-play__open"

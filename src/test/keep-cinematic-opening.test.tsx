@@ -92,6 +92,8 @@ describe("cinematic photo opening", () => {
     expect(container.querySelector("video")).toBe(video);
     fireEvent.playing(video);
     expect(callback).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Show playback controls" }));
+    expect(screen.getByRole("slider", { name: "Seek through Keep" })).toBeVisible();
     video.currentTime = 1.7;
     fireEvent.timeUpdate(video);
     expect(screen.getByRole("blockquote")).toHaveAttribute("aria-label", message);
@@ -109,9 +111,98 @@ describe("cinematic photo opening", () => {
     expect(Number((container.querySelector(".keep-first-play__scrim") as HTMLElement).style.opacity)).toBeLessThan(1);
     video.currentTime = lead;
     fireEvent.timeUpdate(video);
-    expect(container.querySelector(".keep-first-play__cover")).toBeNull();
+    expect(container.querySelector(".keep-first-play__cover")).toBe(photo);
+    expect(photo).not.toBeVisible();
     expect(container.querySelector("video")).toBe(video);
-    expect(video.controls).toBe(true);
+    expect(video.controls).toBe(false);
+    expect(screen.getByRole("slider", { name: "Seek through Keep" })).toBeVisible();
+  });
+
+  it("restores the same authored photo and exact dedication timing on a paused backward seek, then hides it on forward seek", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} />);
+    const video = container.querySelector("video")!;
+    const photo = container.querySelector(".keep-first-play__cover")!;
+    const cover = photo.closest(".keep-first-play")!.parentElement!;
+    Object.defineProperty(video, "duration", { value: 150 + lead + 4.5 });
+    fireEvent.loadedMetadata(video);
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    fireEvent.playing(video);
+    video.currentTime = lead + 20;
+    fireEvent.timeUpdate(video);
+    expect(photo).not.toBeVisible();
+    fireEvent.pause(video);
+    const slider = screen.getByRole("slider", { name: "Seek through Keep" });
+    fireEvent.change(slider, { target: { value: "1.7" } });
+    expect(video.currentTime).toBeCloseTo(1.7);
+    expect(photo).toBeVisible();
+    expect(photo).toHaveClass("editor-image-warm");
+    expect(screen.getByRole("blockquote")).toHaveAttribute("aria-label", message);
+    expect(container.querySelector(".keep-first-play__eyebrow")).toHaveStyle({ opacity: "0" });
+    expect(cover).toHaveStyle({ opacity: "1" });
+    fireEvent.seeked(video);
+    // Seek into the dissolve while paused: hold the photo over any stale frame
+    // until the browser has actually resolved the seek, then use the exact fade.
+    video.currentTime = lead - .56;
+    fireEvent.seeking(video);
+    expect(cover).toHaveStyle({ opacity: "1" });
+    fireEvent.seeked(video);
+    expect(Number(cover.style.opacity)).toBeCloseTo(.5);
+    expect(photo).toHaveStyle(openingCoverCamera(props.media, 0, lead - .56, lead, 150)!);
+    video.currentTime = lead + 10;
+    fireEvent.seeking(video);
+    expect(photo).toBeVisible();
+    fireEvent.seeked(video);
+    expect(photo).not.toBeVisible();
+    expect(container.querySelector("video")).toBe(video);
+    expect(video.controls).toBe(false);
+  });
+
+  it("replays from the very beginning without reopening the disabled invitation or exposing native controls", () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} />);
+    const video = container.querySelector("video")!;
+    const photo = container.querySelector(".keep-first-play__cover")!;
+    Object.defineProperty(video, "duration", { value: 150 + lead + 4.5 });
+    fireEvent.loadedMetadata(video);
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    video.currentTime = lead + 10;
+    fireEvent.timeUpdate(video);
+    fireEvent.click(screen.getByRole("button", { name: "Replay from beginning" }));
+    expect(video.currentTime).toBe(0);
+    expect(photo).toBeVisible();
+    expect(container.querySelector(".keep-first-play__footer")).toHaveStyle({ opacity: "0" });
+    expect(photo).toHaveStyle(openingCoverCamera(props.media, 0, 0, lead, 150)!);
+    expect(container.querySelector("video")).toBe(video);
+    expect(play).toHaveBeenCalledTimes(2);
+    fireEvent.seeked(video);
+    video.currentTime = 1.7;
+    fireEvent.timeUpdate(video);
+    expect(screen.getByRole("blockquote")).toHaveAttribute("aria-label", message);
+    video.currentTime = lead;
+    fireEvent.timeUpdate(video);
+    expect(photo).not.toBeVisible();
+  });
+
+  it("restores the intro even when a browser reports only a backward time update", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} />);
+    const video = container.querySelector("video")!;
+    const photo = container.querySelector(".keep-first-play__cover")!;
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    video.currentTime = lead + 20;
+    fireEvent.timeUpdate(video);
+    expect(photo).not.toBeVisible();
+    video.currentTime = 0;
+    fireEvent.timeUpdate(video);
+    expect(photo).toBeVisible();
+    expect(container.querySelector(".keep-first-play__footer")).toHaveStyle({ opacity: "0" });
+    video.currentTime = lead + 20;
+    fireEvent.timeUpdate(video);
+    expect(photo).not.toBeVisible();
   });
 
   it.each(["in", "out", "left", "right"] as const)("keeps the saved focus, zoom and %s motion continuous on the film clock", motion => {
