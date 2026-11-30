@@ -11,24 +11,62 @@ import { defaultAudioMix } from "@/lib/keep-project";
 afterEach(() => {cleanup();vi.restoreAllMocks();});
 
 describe("resizable studio editing layout", () => {
-  it("allows sliding preview/control allocation without exceeding safe bounds", () => {
+  it("shows an unlabeled grip and supports keyboard resizing within safe bounds", () => {
     const change = vi.fn();
     render(<KeepStudioResize size={DEFAULT_PREVIEW_SIZE} onSize={change} />);
-    const range = screen.getByRole("slider",{name:"Preview height"});
-    expect(range).toHaveValue("46");
-    expect(range).toHaveAttribute("aria-valuetext", "46% preview height");
-    expect(screen.getAllByRole("slider")).toHaveLength(1);
+    const grip = screen.getByRole("separator", { name: "Preview height" });
+    expect(grip).toHaveAttribute("aria-valuenow", "46");
+    expect(grip).toHaveAttribute("aria-valuetext", "46% preview height");
+    expect(grip).toHaveTextContent(/^$/);
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.getByText("Effects")).toBeInTheDocument();
-    expect(screen.getByText("Preview")).toBeInTheDocument();
-    fireEvent.change(range,{target:{value:"59"}});
-    expect(change).toHaveBeenCalledWith(59);
-    fireEvent.change(range,{target:{value:"26"}});
+    fireEvent.keyDown(grip, { key: "ArrowDown" });
+    expect(change).toHaveBeenLastCalledWith(47);
+    fireEvent.keyDown(grip, { key: "ArrowUp" });
+    expect(change).toHaveBeenLastCalledWith(45);
+    fireEvent.keyDown(grip, { key: "Home" });
     expect(change).toHaveBeenLastCalledWith(26);
-    fireEvent.change(range,{target:{value:"67"}});
+    fireEvent.keyDown(grip, { key: "End" });
     expect(change).toHaveBeenLastCalledWith(67);
     expect(constrainPreviewSize(-20)).toBe(26);
     expect(constrainPreviewSize(100)).toBe(67);
+  });
+
+  it("resizes by dragging up and down, clamps at the limits, and stops on release", () => {
+    const change = vi.fn();
+    render(<div><KeepStudioResize size={DEFAULT_PREVIEW_SIZE} onSize={change} /></div>);
+    const grip = screen.getByRole("separator", { name: "Preview height" });
+    vi.spyOn(grip.parentElement!, "getBoundingClientRect").mockReturnValue({
+      height: 800,
+    } as DOMRect);
+    grip.setPointerCapture = vi.fn();
+    const pointer = (type: string, y: number, id = 1) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { clientY: y, pointerId: id, button: 0 });
+      fireEvent(grip, event);
+    };
+
+    pointer("pointerdown", 400);
+    expect(grip.setPointerCapture).toHaveBeenCalledWith(1);
+    expect(change).not.toHaveBeenCalled();
+    pointer("pointermove", 480);
+    expect(change).toHaveBeenLastCalledWith(56);
+    pointer("pointermove", 320);
+    expect(change).toHaveBeenLastCalledWith(36);
+    pointer("pointermove", 320, 2);
+    expect(change).toHaveBeenCalledTimes(2);
+    pointer("pointermove", 0);
+    expect(change).toHaveBeenLastCalledWith(26);
+    pointer("pointermove", 800);
+    expect(change).toHaveBeenLastCalledWith(67);
+    pointer("pointerup", 800);
+    pointer("pointermove", 400);
+    expect(change).toHaveBeenCalledTimes(4);
+
+    pointer("pointerdown", 400);
+    pointer("pointercancel", 400);
+    pointer("pointermove", 480);
+    expect(change).toHaveBeenCalledTimes(4);
   });
 });
 
