@@ -27,6 +27,52 @@ export async function publicationRequest(body: unknown, session?: KeepSession | 
   if (!res.ok) throw new Error(data.error || 'Your Keep could not be loaded. Please try again.');
   return data;
 }
+/**
+ * Viewer-only read: a stalled request must never leave the recipient waiting
+ * indefinitely. Retry a transient network/server failure once, but never retry
+ * a missing/private link. Each attempt obtains fresh short-lived media URLs.
+ * Do not use this retry policy for publication writes.
+ */
+export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<PublishedProject> {
+  const connectionError = "Your Keep is taking longer to open. Check your connection and try again.";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    const timeout = setTimeout(cancel, timeoutMs);
+    try {
+      let response: Response | undefined, data: any;
+      try {
+        response = await fetch(endpoint + "/functions/v1/keep-publish", {
+          method: "POST", headers: { apikey: publicKey, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "resolve", token }), signal: controller.signal, cache: "no-store",
+        });
+        data = await response.json();
+      } catch {
+        if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+        if (attempt === 0 && (!response || response.ok || response.status === 408 || response.status >= 500)) continue;
+        throw new Error(connectionError);
+      }
+      if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
+      if (!response.ok) {
+        if (attempt === 0 && (response.status === 408 || response.status >= 500)) continue;
+        throw new Error(typeof data?.error === "string" ? data.error : connectionError);
+      }
+      // A malformed response is not an invitation to use demonstration media.
+      if (!data?.project || !Array.isArray(data.project.memories) || !Array.isArray(data.project.messageParagraphs) ||
+          !Array.isArray(data.project.captionCues) || !Array.isArray(data.project.readMemoryOrder) || !Array.isArray(data.project.cardEngraving)) {
+        if (attempt === 0) continue;
+        throw new Error("Your Keep couldn’t load fully. Please try again.");
+      }
+      return data.project as PublishedProject;
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
+  throw new Error(connectionError);
+}
 export function publicationSettings(p: KeepProject) {
   return { voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,

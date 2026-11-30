@@ -8,7 +8,7 @@ import { canConfirmDelivery, deliveryEmail, emailRetryable, validDeliveryDate } 
 vi.mock("@/lib/keep-cloud",()=>({activeKeepSession:vi.fn(),readKeepSession:vi.fn()}));
 vi.mock("@/components/keep-player",()=>({
   memoryImages:[],
-  KeepPlayer:({onOpeningFrameReady,onExit}:{onOpeningFrameReady:()=>void;onExit:()=>void})=><div><button onClick={onOpeningFrameReady}>First frame ready</button><button onClick={onExit}>Exit player</button></div>,
+  KeepPlayer:({onOpeningFrameReady,onPlaybackStarted,onExit}:{onOpeningFrameReady:()=>void;onPlaybackStarted:()=>void;onExit:()=>void})=><div><button onClick={onOpeningFrameReady}>First frame ready</button><button onClick={onPlaybackStarted}>Narration started</button><button onClick={onExit}>Exit player</button></div>,
 }));
 const session={access_token:"access",refresh_token:"refresh",user:{id:"owner"}};
 const film={name:"Dad",from:"Alex",year:"2026",audioUrl:"/test.mp3",audioDuration:30,messageParagraphs:["I love you, Dad."],media:[{url:"/photo.jpg",kind:"image" as const}],persistVisit:false};
@@ -25,6 +25,8 @@ describe("intentional first experience milestone",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Experience your Keep"}));
     expect(callback).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"First frame ready"}));
+    expect(callback).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button",{name:"Narration started"}));
     expect(callback).toHaveBeenCalledTimes(1);
   });
   it("does not count loaded MP4 metadata as a view; counts actual playback",()=>{
@@ -41,6 +43,7 @@ describe("intentional first experience milestone",()=>{
     const callback=vi.fn();
     render(<KeepRecipientExperience {...film} creatorPreview initialExperience="watch" onFirstExperience={callback}/>);
     fireEvent.click(screen.getByRole("button",{name:"First frame ready"}));
+    fireEvent.click(screen.getByRole("button",{name:"Narration started"}));
     expect(callback).not.toHaveBeenCalled();
     expect(screen.queryByText(/creator can see when/i)).toBeNull();
   });
