@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { useRef } from "react";
 
 export const MIN_PREVIEW_SIZE = 26;
 export const MAX_PREVIEW_SIZE = 67;
@@ -8,27 +8,85 @@ export const constrainPreviewSize = (size: number) =>
 
 type Props = { size: number; onSize: (size: number) => void };
 
-/** A single, compact slider adjusts the vertical split on touch and keyboard. */
+/** Drag the divider itself vertically to resize the preview and editing tools. */
 export function KeepStudioResize({ size, onSize }: Props) {
-  const progress = (size - MIN_PREVIEW_SIZE) / (MAX_PREVIEW_SIZE - MIN_PREVIEW_SIZE) * 100;
+  const drag = useRef<{
+    pointerId: number;
+    startY: number;
+    startSize: number;
+    height: number;
+    lastSize: number;
+  } | null>(null);
+
   return (
-    <div className="keep-studio-splitter">
-      <span className="keep-studio-splitter__label">Effects</span>
-      <label className="keep-studio-splitter__range-label">
-        <span className="sr-only">Preview height</span>
-        <input
-          type="range"
-          aria-label="Preview height"
-          aria-valuetext={`${size}% preview height`}
-          min={MIN_PREVIEW_SIZE}
-          max={MAX_PREVIEW_SIZE}
-          step={1}
-          value={size}
-          style={{ "--keep-studio-split-fill": `${progress}%` } as CSSProperties}
-          onChange={(event) => onSize(constrainPreviewSize(Number(event.target.value)))}
-        />
-      </label>
-      <span className="keep-studio-splitter__label">Preview</span>
+    <div
+      className="keep-studio-splitter"
+      role="separator"
+      tabIndex={0}
+      aria-label="Preview height"
+      aria-orientation="horizontal"
+      aria-valuemin={MIN_PREVIEW_SIZE}
+      aria-valuemax={MAX_PREVIEW_SIZE}
+      aria-valuenow={size}
+      aria-valuetext={`${size}% preview height`}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || drag.current) return;
+        const height = event.currentTarget.parentElement?.getBoundingClientRect().height ?? 0;
+        if (height <= 0) return;
+        drag.current = {
+          pointerId: event.pointerId,
+          startY: event.clientY,
+          startSize: size,
+          height,
+          lastSize: size,
+        };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        event.currentTarget.focus({ preventScroll: true });
+        event.preventDefault();
+      }}
+      onPointerMove={(event) => {
+        const active = drag.current;
+        if (!active || active.pointerId !== event.pointerId) return;
+        const next = constrainPreviewSize(
+          active.startSize + ((event.clientY - active.startY) / active.height) * 100,
+        );
+        if (next !== active.lastSize) {
+          active.lastSize = next;
+          onSize(next);
+        }
+      }}
+      onPointerUp={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onPointerCancel={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.pointerId === event.pointerId) drag.current = null;
+      }}
+      onKeyDown={(event) => {
+        let next: number;
+        switch (event.key) {
+          case "ArrowUp":
+            next = size - 1;
+            break;
+          case "ArrowDown":
+            next = size + 1;
+            break;
+          case "Home":
+            next = MIN_PREVIEW_SIZE;
+            break;
+          case "End":
+            next = MAX_PREVIEW_SIZE;
+            break;
+          default:
+            return;
+        }
+        event.preventDefault();
+        onSize(constrainPreviewSize(next));
+      }}
+    >
+      <span className="keep-studio-splitter__grip" aria-hidden="true" />
     </div>
   );
 }
