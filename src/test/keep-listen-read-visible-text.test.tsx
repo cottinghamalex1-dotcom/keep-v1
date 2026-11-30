@@ -46,19 +46,23 @@ describe("Listen and Read: visible spoken words", () => {
     expect(onFirstExperience).toHaveBeenCalledOnce();
   });
 
-  it("writes words on the real voice clock, retaining earlier words and hiding all controls", async () => {
+  it("writes words on the real voice clock, retaining the logo and earlier words while hiding controls", async () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     const { container } = render(
       <KeepRecipientExperience {...props} creatorPreview initialExperience="listen" />
     );
     const voice = container.querySelector("audio")!;
+    const logo = screen.getByText("Keep", { selector: ".keep-wordmark" });
+    const header = logo.parentElement;
     expect(screen.queryByText(first)).not.toBeInTheDocument();
     expect(screen.queryByText(/^LISTEN & READ$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/listen to the message/i)).not.toBeInTheDocument();
     Object.defineProperty(voice, "duration", { configurable: true, value: 30 });
 
     fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
+    expect(logo.parentElement).toBe(header);
     expect(screen.queryByText("Trevor")).not.toBeInTheDocument();
     expect(screen.queryByText(/from Alex/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
@@ -82,16 +86,20 @@ describe("Listen and Read: visible spoken words", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
     const pausedText = letter.textContent;
+    expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(screen.getByRole("button", { name: "Resume narration" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     expect(letter.textContent).toBe(pausedText);
     fireEvent.change(screen.getByRole("slider", { name: "Narration position" }), { target: { value: "0" } });
     expect(letter.textContent).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Resume narration" }));
+    expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
 
     voice.currentTime = 30;
     fireEvent.ended(voice);
+    expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
+    expect(logo.parentElement).toBe(header);
     expect(letter.textContent).toContain(first);
     expect(letter.textContent).toContain(second);
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();

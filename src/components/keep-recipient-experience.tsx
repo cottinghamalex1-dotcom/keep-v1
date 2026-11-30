@@ -738,11 +738,13 @@ function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDurat
   return <main className="app-shell">
     <section className={`keep-living-letter ${introduction ? "keep-living-letter--intro" : ""} ${immersive ? "keep-living-letter--playing" : ""}`}
       aria-label={`Listen and read the Keep for ${name}`}>
-      {!immersive && !complete && <header className="keep-living-letter__header">
-        <button type="button" onClick={onBack} aria-label="Back to experiences" className="keep-living-letter__back"><ArrowLeft className="size-5" /></button>
-        {introduction && <span className="keep-wordmark !text-[29px]">Keep</span>}
+      <header className="keep-living-letter__header">
+        {!immersive && !complete
+          ? <button type="button" onClick={onBack} aria-label="Back to experiences" className="keep-living-letter__back"><ArrowLeft className="size-5" /></button>
+          : <span className="size-11" aria-hidden="true" />}
+        <span className="keep-wordmark !text-[29px]">Keep</span>
         <span className="size-11" aria-hidden="true" />
-      </header>}
+      </header>
       {audioUrl && <audio key={audioUrl} ref={audioRef} src={audioUrl} crossOrigin="anonymous" preload="auto"
         onLoadedMetadata={e => {const d=e.currentTarget.duration;if(Number.isFinite(d)&&d>0)onDuration(d);}}
         onPlay={() => onListening(true)}
