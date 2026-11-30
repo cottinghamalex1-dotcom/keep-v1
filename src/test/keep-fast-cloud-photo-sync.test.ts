@@ -38,7 +38,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("fast quality-first cloud draft uploads", () => {
-  it("sends the verified smaller photo, not the full local original", async () => {
+  it("sends the original even when an optimized viewing copy exists", async () => {
     vi.mocked(getBlob).mockImplementation(async id => {
       if (id === "family-photo") return original;
       if (id === keepOptimizedPhotoId("family-photo")) return optimized;
@@ -46,8 +46,8 @@ describe("fast quality-first cloud draft uploads", () => {
     });
     await saveCloudDraft(project("family-photo"), session("optimized"));
     expect(uploadedMedia()).toHaveLength(1);
-    expect(uploadedMedia()[0]![1]?.body).toBe(optimized);
-    expect(new Headers(uploadedMedia()[0]![1]?.headers).get("Content-Type")).toBe("image/webp");
+    expect(uploadedMedia()[0]![1]?.body).toBe(original);
+    expect(new Headers(uploadedMedia()[0]![1]?.headers).get("Content-Type")).toBe("image/jpeg");
     expect(getBlob).toHaveBeenCalledWith("family-photo");
   });
 

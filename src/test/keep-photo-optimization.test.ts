@@ -11,11 +11,11 @@ describe("Keep quality-first photo optimization", () => {
   it("sets visual quality, not 350KB, as the constraint", () => {
     expect(KEEP_PHOTO_LONG_EDGE).toBeGreaterThanOrEqual(2560);
     expect(KEEP_PHOTO_ZOOM_LONG_EDGE).toBeGreaterThan(KEEP_PHOTO_LONG_EDGE);
-    expect(KEEP_PHOTO_QUALITY_LEVELS).toEqual([0.85, 0.89, 0.93, 0.96]);
+    expect(KEEP_PHOTO_QUALITY_LEVELS).toEqual([0.92, 0.95, 0.97, 0.98]);
     expect(KEEP_PHOTO_MIN_SAVINGS).toBeLessThan(0.2);
-    expect(keepPhotoOutputSize(4032, 3024)).toEqual({width:2560,height:1920});
+    expect(keepPhotoOutputSize(4032, 3024)).toEqual({width:3840,height:2880});
     expect(keepPhotoOutputSize(800, 600)).toEqual({width:800,height:600});
-    expect(keepPhotoOutputSize(3024, 4032, KEEP_PHOTO_ZOOM_LONG_EDGE)).toEqual({width:2304,height:3072});
+    expect(keepPhotoOutputSize(3024, 4032, KEEP_PHOTO_ZOOM_LONG_EDGE)).toEqual({width:3024,height:4032});
     expect(keepPhotoMaxEdge(1.7)).toBe(KEEP_PHOTO_ZOOM_LONG_EDGE);
     expect(keepPhotoMaxEdge(1.1)).toBe(KEEP_PHOTO_LONG_EDGE);
   });

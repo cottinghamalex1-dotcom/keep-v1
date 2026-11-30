@@ -29,9 +29,12 @@ type Props = {
   captionCues?: CaptionCue[] | undefined; musicMood?: string | undefined; voiceMusicBalance?: string | undefined; voiceVolume?: number | undefined; musicVolume?: number | undefined; captionPosition?: "top" | "middle" | "bottom" | undefined; captionLines?: number | undefined; captionSize?: number | undefined; audioMix?: AudioMix | undefined;
   /** Notify the recipient experience once the first real photo/video frame can be displayed. */
   onOpeningFrameReady?: (() => void) | undefined;
+  externalCinematicOpening?: boolean;
+  onOpeningProgress?: ((seconds: number) => void) | undefined;
+  onOpeningBlocked?: (() => void) | undefined;
 };
 
-export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady }: Props) {
+export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, onOpeningProgress, onOpeningBlocked }: Props) {
   const cinematicOpening = !!recipient && !!audioUrl;
   const introSeconds = audioUrl ? keepOpeningLeadSeconds(openingMessage, cinematicOpening) : 0;
   const [scene, setScene] = useState(0);
@@ -207,9 +210,17 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       }
     };
     update();
+    if (onOpeningProgress) {
+      // Animate the actual music lead at display refresh rate while the cover
+      // is visible. The existing narration clock remains the single authority.
+      let raf = 0;
+      const tick = () => { update(); raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+      return () => cancelAnimationFrame(raf);
+    }
     const timer = window.setInterval(update, 100);
     return () => window.clearInterval(timer);
-  }, [audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds]);
+  }, [audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds, onOpeningProgress]);
 
   // Poll the audio's playback position at animation-frame cadence. Never run
   // an independent slideshow timer over a buffered or stalled recording.
@@ -371,6 +382,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const item = scene >= 0 ? items[Math.min(scene, items.length - 1)] : undefined;
   const nextItem = scene >= 0 ? items[scene + 1] : undefined;
   const finalWords = closingLine?.trim() || "You are so loved.";
+  // The selected cover is already mounted in the recipient shell. Keep its
+  // word reveal synchronized with our original music / narration clock.
+  useEffect(() => { onOpeningProgress?.(elapsedSeconds); }, [elapsedSeconds, onOpeningProgress]);
+  useEffect(() => { if (blocked) onOpeningBlocked?.(); }, [blocked, onOpeningBlocked]);
   const openingDedication = openingMessage?.trim() || "";
   const openingTransitioning = cinematicOpening && (voiceStarted || elapsedSeconds >= introSeconds - KEEP_OPENING_PHOTO_FADE_SECONDS);
   const openingTextVisible = cinematicOpening && openingMusicStarted && !openingTransitioning;
@@ -390,7 +405,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
-    {cinematicOpening && !end && <div
+    {cinematicOpening && !externalCinematicOpening && !end && <div
       aria-hidden={openingTransitioning}
       className={`pointer-events-none absolute inset-0 z-[25] flex items-center justify-center bg-[#171311] px-7 text-center text-[#F5EDE5] transition-opacity duration-[1500ms] ease-in-out motion-reduce:duration-0 ${openingTransitioning ? "opacity-0" : "opacity-100"}`}>
       <KeepFilmCard mode="opening" name={name} message={openingDedication} visible={openingTextVisible}/>
@@ -401,11 +416,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     {!end && <>
       {/* Keep's wordmark stays on screen throughout the film; only controls fade. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[29] h-32 bg-gradient-to-b from-black/45 via-black/15 to-transparent" />
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-[35] px-5 pt-[max(22px,env(safe-area-inset-top))]">
-        <div className="flex h-11 items-center justify-center">
-          <img src="/brand/keep-wordmark-ivory.svg" alt="Keep" className="h-9 w-[104px] object-contain drop-shadow-[0_2px_8px_rgba(0,0,0,.45)]" />
-        </div>
-      </div>
       <div inert={!controlsVisible} aria-hidden={!controlsVisible} className={`pointer-events-none absolute inset-x-0 top-0 z-30 bg-gradient-to-b from-black/65 via-black/25 to-transparent px-5 pb-12 pt-[max(22px,env(safe-area-inset-top))] transition-opacity duration-500 ease-out ${controlsVisible ? "opacity-100" : "opacity-0"}`}>
         <div className="flex items-center justify-between gap-3">
           <button type="button" aria-label="Exit preview" onClick={() => { leaveKeepFullscreen(); onExit(); }} className="pointer-events-auto flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/25 text-[#F7F5F2] shadow-sm backdrop-blur-md transition-colors hover:bg-black/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
@@ -436,6 +446,9 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         {playing ? <Pause className="size-5" fill="currentColor" /> : <Play className="ml-0.5 size-5" fill="currentColor" />}
       </button>
     </div></>}
+    <div className="pointer-events-none absolute inset-x-0 top-0 z-[46] h-full">
+      <img src="/brand/keep-film-wordmark.png" alt="Keep" className="absolute left-[40%] top-[5%] h-auto w-[20%]" />
+    </div>
     {/* The existing final frame fades into a quiet dark dedication while the
         original soundtrack completes. No extra blank photo or hard cut. */}
     <div aria-hidden={!closing}

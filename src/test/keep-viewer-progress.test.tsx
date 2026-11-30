@@ -19,8 +19,8 @@ describe("non-interactive Keep viewing progress", () => {
     const progress = screen.getByRole("progressbar", { name: "Keep playback progress" });
     expect(progress).toHaveAttribute("aria-valuenow", "0");
     expect(screen.getByText("0:00")).toBeInTheDocument();
-    // 2.8-second intro + 1:51 voice + 4.5-second outro.
-    expect(screen.getByText("−1:58")).toBeInTheDocument();
+    // 2.8-second intro + 1:51 voice + 6.5-second outro.
+    expect(screen.getByText("−2:00")).toBeInTheDocument();
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
     expect(container.querySelector('[role="progressbar"] input')).toBeNull();
     expect(progress.querySelectorAll("div")).toHaveLength(1);
@@ -68,6 +68,6 @@ describe("non-interactive Keep viewing progress", () => {
       initialExperience="watch" creatorPreview persistVisit={false}
     />);
     expect(screen.getByRole("progressbar", { name: "Keep playback progress" })).toBeInTheDocument();
-    expect(screen.getByText("−1:32")).toBeInTheDocument();
+    expect(screen.getByText("−1:34")).toBeInTheDocument();
   });
 });

@@ -70,8 +70,7 @@ import { KeepErrorBoundary } from "@/components/keep-error-boundary";
 import { KeepLengthGuide } from "@/components/keep-length-guide";
 import { KeepWritingStep } from "@/components/keep-writing-step";
 import { relationshipGroups, chosenKeepRecipientRelationship } from "@/lib/keep-recipient-categories";
-import { checkKeepVideo, KEEP_VIDEO_MAX_BYTES, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, readKeepVideoDuration } from "@/lib/keep-video-upload";
-import { compressKeepVideo, keepCompressedSizeText, shouldCompressKeepVideo } from "@/lib/keep-video-compression";
+import { checkKeepVideo, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, readKeepVideoDuration } from "@/lib/keep-video-upload";
 import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from "@/lib/keep-photo-optimization";
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
@@ -1309,10 +1308,10 @@ function KeepApp() {
           const kind = f.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(f.name) ? "video" as const : "image" as const;
           let displayDurationSec = 7;
           let videoDurationSec: number | undefined;
-          let savedFile = f;
+          const savedFile = f;
           if (kind === "video") {
             if (f.size > KEEP_VIDEO_MAX_SOURCE_BYTES) {
-              throw new Error("This source video is very large. Please trim it or export a smaller version in Photos.");
+              throw new Error("This source video is very large. Please trim the clip in Photos without reducing its resolution.");
             }
             setMediaImport({ total: supported.length, completed: processed, detail: "Checking video length…" });
             let seconds: number;
@@ -1322,32 +1321,9 @@ function KeepApp() {
             if (seconds > KEEP_VIDEO_MAX_SECONDS + 0.5) throw new Error("Please trim this clip to 90 seconds or less.");
             displayDurationSec = Math.max(1, seconds);
             videoDurationSec = seconds;
-            if (shouldCompressKeepVideo(f.size)) {
-              setMediaImport({ total: supported.length, completed: processed, detail: "Compressing video on your device…", compressionPercent: 0 });
-              const encoded = await compressKeepVideo(f, seconds, (percent) => {
-                setMediaImport({ total: supported.length, completed: processed, detail: "Compressing video on your device…", compressionPercent: percent });
-              });
-              if (encoded && encoded.size > 0 && encoded.size < f.size * 0.9) {
-                // Verify the result is actually decodable and the whole
-                // moment survived before replacing the user's source file.
-                let verified = false;
-                try {
-                  const resultSeconds = await readKeepVideoDuration(encoded);
-                  verified = Math.abs(resultSeconds - seconds) <= Math.max(1.5, seconds * 0.12);
-                } catch { /* Some devices create incompatible containers. */ }
-                if (verified) {
-                  savedFile = encoded;
-                  toast.success(`Video compressed — ${keepCompressedSizeText(f.size, encoded.size)}`);
-                }
-              }
-            }
-            setMediaImport({ total: supported.length, completed: processed, detail: "Saving your video…" });
+            setMediaImport({ total: supported.length, completed: processed, detail: "Saving original-quality video…" });
             const issue = checkKeepVideo(savedFile.size, seconds);
-            if (issue) {
-              throw new Error(savedFile === f
-                ? "This video couldn't be compressed enough on your device. Try a shorter clip or export it at 720p."
-                : issue);
-            }
+            if (issue) throw new Error(issue);
           }
           const id = newId("media");
           // Keep the original image for editing and account backup. A smaller

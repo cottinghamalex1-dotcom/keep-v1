@@ -187,7 +187,7 @@ it("uses matching on-demand controls to generate and preview closing lines witho
   expect(screen.getByLabelText("Preview of the front of your Keep card")).not.toHaveTextContent(options[1]!);
   fireEvent.click(within(closing).getByRole("button", { name: "Preview closing screen" }));
   expect(screen.getByRole("dialog", { name: "Closing screen preview" })).toHaveTextContent(options[1]!);
-  expect(screen.getByLabelText("Closing moment preview")).toHaveTextContent("With love, ALEX");
+  expect(screen.getByLabelText("Closing moment preview")).toHaveTextContent("With love, Alex");
   fireEvent.click(screen.getByRole("button", { name: "Close closing preview" }));
   fireEvent.click(within(closing).getByRole("button", { name: "Use default closing line" }));
   fireEvent.click(within(closing).getByRole("button", { name: "Preview closing screen" }));

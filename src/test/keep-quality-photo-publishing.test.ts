@@ -37,7 +37,7 @@ beforeEach(() => {
 });
 
 describe("quality-first publishing", () => {
-  it("publishes the optimized image while preserving the original in IndexedDB", async () => {
+  it("publishes the original even when an optimized preview exists", async () => {
     vi.mocked(getBlob).mockImplementation(async id => {
       if (id === "original-photo") return full;
       if (id === keepOptimizedPhotoId("original-photo")) return small;
@@ -47,14 +47,14 @@ describe("quality-first publishing", () => {
     await publishKeep(project(), publicationId, () => {});
     const requests = vi.mocked(fetch).mock.calls;
     expect(requests).toHaveLength(3);
-    expect(requests[0]![1]?.body).toBe(small);
-    expect(new Headers(requests[0]![1]?.headers).get("Content-Type")).toBe("image/webp");
+    expect(requests[0]![1]?.body).toBe(full);
+    expect(new Headers(requests[0]![1]?.headers).get("Content-Type")).toBe("image/jpeg");
     expect(vi.mocked(getBlob)).toHaveBeenCalledWith("original-photo");
-    expect(vi.mocked(getBlob)).toHaveBeenCalledWith(keepOptimizedPhotoId("original-photo"));
+    expect(vi.mocked(getBlob)).not.toHaveBeenCalledWith(keepOptimizedPhotoId("original-photo"));
     expect(optimizeKeepPhoto).not.toHaveBeenCalled();
   });
 
-  it("optimizes old drafts that have no derivative before publishing", async () => {
+  it("preserves old drafts that have no derivative before publishing", async () => {
     vi.mocked(getBlob).mockImplementation(async id => {
       if (id === "original-photo") return full;
       if (id === "voice-recording") return narration;
@@ -62,9 +62,9 @@ describe("quality-first publishing", () => {
     });
     vi.mocked(optimizeKeepPhoto).mockResolvedValue(small);
     await publishKeep(project(), publicationId, () => {});
-    expect(vi.mocked(fetch).mock.calls[0]![1]?.body).toBe(small);
-    expect(optimizeKeepPhoto).toHaveBeenCalledWith(full, { zoom: undefined, name: "photo.jpeg" });
-    expect(putBlob).toHaveBeenCalledWith(keepOptimizedPhotoId("original-photo"), small);
+    expect(vi.mocked(fetch).mock.calls[0]![1]?.body).toBe(full);
+    expect(optimizeKeepPhoto).not.toHaveBeenCalled();
+    expect(putBlob).not.toHaveBeenCalled();
   });
 
   it("keeps the original when the quality guard refuses compression", async () => {
@@ -80,7 +80,7 @@ describe("quality-first publishing", () => {
     expect(putBlob).not.toHaveBeenCalled();
   });
 
-  it("re-optimizes at higher resolution for heavily zoomed photographs", async () => {
+  it("preserves original pixels for heavily zoomed photographs", async () => {
     vi.mocked(getBlob).mockImplementation(async id => {
       if (id === "original-photo") return full;
       if (id === keepOptimizedPhotoId("original-photo")) return small;
@@ -91,7 +91,7 @@ describe("quality-first publishing", () => {
     const p = project();
     p.memories[0]!.zoom = 1.8;
     await publishKeep(p, publicationId, () => {});
-    expect(optimizeKeepPhoto).toHaveBeenCalledWith(full, { zoom: 1.8, name: "photo.jpeg" });
+    expect(optimizeKeepPhoto).not.toHaveBeenCalled();
     expect(vi.mocked(fetch).mock.calls[0]![1]?.body).toBe(full);
   });
 });

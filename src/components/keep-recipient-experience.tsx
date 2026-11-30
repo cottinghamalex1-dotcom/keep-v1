@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
 import { KeepReadLetter } from "@/components/keep-read-letter";
+import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
 import { makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
@@ -12,6 +13,8 @@ import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
 import "./keep-living-letter.css";
+import { cinematicOpeningFrame, renderedOpeningLead, openingCoverCamera } from "@/lib/keep-cinematic-opening";
+import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
 import { enterKeepFullscreen, leaveKeepFullscreen, startKeepVideoFullscreen, leaveKeepVideoFullscreen } from "@/lib/keep-fullscreen";
 
 export type KeepExperienceMode = "watch" | "listen" | "read";
@@ -26,6 +29,8 @@ type Props = {
   media?: PlayerMedia[] | undefined;
   /** Finished Keep library cover, independent of the film opening. */
   coverPhotoUrl?: string | undefined;
+  /** Index of the selected authored photo; IDs distinguish repeated URLs. */
+  coverPhotoIndex?: number | undefined;
   readMedia?: PlayerMedia[] | undefined;
   audioUrl?: string | undefined;
   renderedVideoUrl?: string | undefined;
@@ -71,6 +76,7 @@ export function KeepRecipientExperience({
   closingLine,
   media,
   coverPhotoUrl,
+  coverPhotoIndex,
   audioUrl,
   renderedVideoUrl,
   audioDuration = 150,
@@ -105,6 +111,30 @@ export function KeepRecipientExperience({
   const [openingFrameReady, setOpeningFrameReady] = useState(false);
   const renderedFilm = useRef<HTMLVideoElement>(null);
   const [renderedStarting, setRenderedStarting] = useState(false);
+  const [openingSeconds, setOpeningSeconds] = useState(0);
+  const [renderedDuration, setRenderedDuration] = useState(Number.NaN);
+  const [openingReplayed, setOpeningReplayed] = useState(false);
+  const [openingSeeking, setOpeningSeeking] = useState(false);
+  // Use the selected library cover only, not an unrelated demo or reordered photo.
+  const cinematicCover = !creatorPreview && !!coverPhotoUrl && !!(renderedVideoUrl || audioUrl);
+  const openingLead = renderedVideoUrl
+    ? renderedOpeningLead(openingMessage, audioDuration, renderedDuration)
+    : keepOpeningLeadSeconds(openingMessage, true);
+  const openingFrame = cinematicOpeningFrame(openingSeconds, openingLead, openingMessage);
+  const renderedCinematic = cinematicCover && !!renderedVideoUrl;
+  const syncRenderedOpening = (seconds: number, seeking = false) => {
+    if (!renderedCinematic || stage !== "experience") return;
+    if (seeking || seconds < openingSeconds - .05) setOpeningReplayed(true);
+    if (seeking) {
+      // A browser may display the previous decoded frame while seeking.
+      // Do not dissolve onto that stale frame when the seek crosses the intro.
+      setOpeningSeeking(pending => pending || !openingFrame.finished || seconds < openingLead);
+    }
+    // Let even a paused seek restore the overlay before the next paint.
+    // Outside the opening we hold its clock at the completed frame.
+    setOpeningSeconds(Math.min(openingLead, Math.max(0, seconds)));
+  };
+
   const [experience, setExperience] = useState<KeepExperienceMode>(initialExperience ?? "watch");
   const [listening, setListening] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -146,6 +176,22 @@ export function KeepRecipientExperience({
     const unlock = lockOriginalAudioRate(video);
     return () => { unlock(); video.pause(); };
   }, [renderedVideoUrl, renderedVisible]);
+  // A rendered Keep already contains the music lead. Follow its real playhead
+  // so slow connections, pauses, and buffering never race the dedication.
+  useEffect(() => {
+    if (!renderedCinematic || stage !== "experience" || experience !== "watch" || openingFrame.finished) return;
+    let raf = 0;
+    const frame = () => {
+      const video = renderedFilm.current;
+      if (video) setOpeningSeconds(Math.min(openingLead, video.currentTime));
+      raf = requestAnimationFrame(frame);
+    };
+    raf = requestAnimationFrame(frame);
+    return () => cancelAnimationFrame(raf);
+  }, [renderedCinematic, renderedVideoUrl, stage, experience, openingFrame.finished, openingLead]);
+  useEffect(() => {
+    if (cinematicCover && introHandoff && openingFrame.finished) setIntroHandoff(false);
+  }, [cinematicCover, introHandoff, openingFrame.finished]);
   const openingMoment = media?.[0];
   useEffect(() => {
     if (stage !== "reveal" || renderedVideoUrl || !openingMoment?.url) return;
@@ -239,7 +285,10 @@ export function KeepRecipientExperience({
     }
     const showExperience = () => {
       setOpeningFrameReady(false);
-      setIntroHandoff(!rendered);
+      setOpeningSeconds(0);
+      setOpeningReplayed(false);
+      setOpeningSeeking(false);
+      setIntroHandoff(cinematicCover || !rendered);
       setVisited(true);
       setExperience("watch");
       setListening(false);
@@ -252,7 +301,21 @@ export function KeepRecipientExperience({
       // Reveal the edge-to-edge player before requesting the native fullscreen
       // video, without losing the original tap's transient user activation.
       flushSync(showExperience);
-      void startKeepVideoFullscreen(rendered).catch(() => setRenderedStarting(false));
+      if (cinematicCover) {
+        // Native iPhone video fullscreen would hide the photo/title overlay.
+        // Start sound directly in the tap, then use DOM fullscreen if supported.
+        rendered.muted = false;
+        if (rendered.currentTime > 0) rendered.currentTime = 0;
+        void rendered.play().catch(() => {
+          setRenderedStarting(false);
+          setIntroHandoff(false);
+          setStage("reveal");
+          leaveKeepFullscreen();
+        });
+        enterKeepFullscreen();
+      } else {
+        void startKeepVideoFullscreen(rendered).catch(() => setRenderedStarting(false));
+      }
     } else {
       showExperience();
     }
@@ -387,21 +450,38 @@ export function KeepRecipientExperience({
 
   if (stage === "reveal" || (stage === "experience" && experience === "watch")) {
     const watching = stage === "experience";
-    return <main className="app-shell relative">
+    // The rendered intro is a function of the playhead, not a one-time flag.
+    // Keep its decoded photo mounted so a backward seek cannot reveal the
+    // older, baked-in opening card while another photo decodes.
+    const cinematicActive = watching && cinematicCover && (renderedCinematic ? !openingFrame.finished || openingSeeking : introHandoff);
+    const retainedOpening = watching && renderedCinematic;
+    const cinematicState = cinematicActive || retainedOpening ? { seconds: openingSeconds, lead: openingLead, message: openingMessage, replay: openingReplayed } : undefined;
+    const selectedIndex = coverPhotoIndex ?? media?.findIndex(item => item.kind === "image" && item.url === coverPhotoUrl) ?? -1;
+    const coverCamera = openingCoverCamera(media ?? [], selectedIndex, cinematicState ? openingSeconds : 0, openingLead, audioDuration);
+    // Cover and rendered film share the same responsive portrait rectangle.
+    // Phones crop the outer viewport edges consistently throughout playback;
+    // wider screens preserve the full authored portrait.
+    const matchRenderedFrame = renderedCinematic;
+    return <main className="app-shell relative" style={matchRenderedFrame ? { maxWidth: "max(540px, 56.25dvh)" } : undefined}>
       {renderedVideoUrl && <div key="rendered-film"
         className={`fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-black text-[#F7EEE6] ${watching ? "" : "invisible pointer-events-none"}`}
         aria-hidden={!watching} inert={!watching}>
-        {/* Omit playsInline so iPhone can enter its native video fullscreen
-            automatically even when the fullscreen call is waiting on metadata. */}
-        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching} preload="auto"
+        {/* Cinematic films must keep seeking and fullscreen within the page:
+            a native video-only player cannot show the authored cover overlay. */}
+        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} playsInline={cinematicCover} preload="auto"
+          disablePictureInPicture={renderedCinematic} disableRemotePlayback={renderedCinematic}
+          onLoadedMetadata={event => { setRenderedDuration(event.currentTarget.duration); if (renderedCinematic && watching) setOpeningSeconds(event.currentTarget.currentTime); }}
+          onTimeUpdate={event => syncRenderedOpening(event.currentTarget.currentTime)}
+          onSeeking={event => syncRenderedOpening(event.currentTarget.currentTime, true)}
+          onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
           onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
-          onError={() => setRenderedStarting(false)} onEnded={finishExperience}
-          className="h-full w-full bg-black object-contain" aria-label="Finished Keep film with seeking controls" />
-        {watching && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
+          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage("reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
+          className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
+        {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
           <ArrowLeft className="size-5" />
         </button>}
-        {watching && renderedStarting && <div role="status" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
+        {watching && renderedStarting && !cinematicActive && <div role="status" className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-white/80">
           <LoaderCircle className="size-7 animate-spin motion-reduce:animate-none" aria-hidden="true" />
           <span className="text-xs">Opening your Keep…</span>
         </div>}
@@ -414,18 +494,28 @@ export function KeepRecipientExperience({
         musicMood={musicMood} voiceMusicBalance={voiceMusicBalance}
         voiceVolume={voiceVolume} musicVolume={musicVolume}
         captionPosition={captionPosition} captionLines={captionLines} captionSize={captionSize}
-        audioMix={audioMix} onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
-      {(stage === "reveal" || (introHandoff && !renderedVideoUrl)) && <div key="recipient-intro"
-        aria-hidden={watching} inert={watching}
+        audioMix={audioMix}
+        externalCinematicOpening={cinematicCover}
+        onOpeningProgress={cinematicActive ? setOpeningSeconds : undefined}
+        onOpeningBlocked={cinematicActive ? () => setIntroHandoff(false) : undefined}
+        onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
+      {(stage === "reveal" || introHandoff || retainedOpening) && <div key="recipient-intro"
+        aria-hidden={watching && !cinematicActive} inert={watching && !cinematicActive}
         onTransitionEnd={event => {
-          if (watching && openingFrameReady && event.target === event.currentTarget) setIntroHandoff(false);
+          if (!cinematicCover && watching && openingFrameReady && event.target === event.currentTarget) setIntroHandoff(false);
         }}
-        className={`absolute inset-0 z-[70] transition-opacity duration-[850ms] ease-in-out motion-reduce:duration-0 ${watching && openingFrameReady ? "pointer-events-none opacity-0" : "opacity-100"}`}>
+        style={cinematicState ? { opacity: openingSeeking && retainedOpening ? 1 : openingFrame.coverOpacity, pointerEvents: "none", visibility: retainedOpening && !cinematicActive ? "hidden" : "visible" } : undefined}
+        className={`absolute inset-0 z-[70] ${cinematicState ? "" : "transition-opacity duration-[850ms] ease-in-out motion-reduce:duration-0"} ${watching && openingFrameReady && !cinematicActive ? "pointer-events-none opacity-0" : "opacity-100"}`}>
         <KeepFirstPlayReveal
           name={name} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
+          cinematic={cinematicState}
+          visualStyle={style}
+          camera={coverCamera}
+          matchRenderedFrame={matchRenderedFrame}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
         />
       </div>}
+      {retainedOpening && <KeepRenderedFilmControls videoRef={renderedFilm} opening={cinematicActive} onSeek={seconds => syncRenderedOpening(seconds, true)} onExit={backToChoose} />}
     </main>;
   }
 

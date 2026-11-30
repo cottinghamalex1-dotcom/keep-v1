@@ -125,6 +125,7 @@
 /* The photograph is decorative and never intercepts the tap. A consistent
    charcoal veil preserves the hierarchy over both dark and very bright photos. */
 .keep-first-play--photo {
+  height: 100dvh;
   color: #f7f5f2;
   background: #24201d;
 }
@@ -134,7 +135,45 @@
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  background: #000;
 }
+/* Put the cover and the baked film on exactly the same 9:16 surface.
+   The shared class is also applied to the video itself, so a responsive
+   crop never shifts the photo when the cover dissolves into the film. */
+.keep-first-play__photo-plane {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.keep-rendered-portrait-frame {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: min(100%, 56.25dvh);
+  max-width: none;
+  height: auto;
+  aspect-ratio: 9 / 16;
+  transform: translate(-50%, -50%);
+}
+/* A phone's available browser viewport often differs slightly from 9:16.
+   Fill it with a single uninterrupted photograph, not a contained photo
+   surrounded by an obviously darker duplicate. Scale the film identically.
+   On wide/desktop screens, retain the intentional portrait composition. */
+@media (max-width: 540px) and (orientation: portrait) {
+  .keep-rendered-portrait-frame {
+    width: max(100%, 56.25dvh);
+  }
+  .keep-first-play__ambient {
+    display: none;
+  }
+}
+.keep-first-play__ambient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  filter: blur(28px);
+  transform: scale(1.1);
+}
+.keep-first-play__ambient-photo,
 .keep-first-play__cover {
   position: absolute;
   inset: 0;
@@ -142,6 +181,14 @@
   height: 100%;
   object-fit: cover;
   object-position: center;
+}
+.keep-first-play__cover {
+  will-change: transform;
+  backface-visibility: hidden;
+}
+.keep-first-play__film-shade {
+  position: absolute;
+  inset: 0;
 }
 .keep-first-play__scrim {
   position: absolute;
@@ -159,3 +206,51 @@
 .keep-first-play--photo .keep-first-play__open:enabled:hover { background: #e6ded3; border-color: #e6ded3; }
 .keep-first-play--photo .keep-first-play__creator-exit { color: #f0e7dc; }
 .keep-first-play--photo :is(button):focus-visible { outline-color: #f7f5f2; }
+
+/* One uninterrupted photo surface. The invitation yields to a quiet,
+   word-by-word dedication; no typewriter cursor or simulated keyboard sound. */
+.keep-first-play--cinematic {
+  height: 100dvh;
+  min-height: 100dvh;
+  color: #f7f5f2;
+  background: #171311;
+}
+.keep-first-play--cinematic :is(.keep-first-play__header, .keep-first-play__eyebrow, .keep-first-play__name, .keep-first-play__footer) {
+  animation: none;
+}
+.keep-first-play--cinematic .keep-first-play__eyebrow,
+.keep-first-play--cinematic .keep-wordmark { color: #f7f5f2; }
+.keep-first-play__dedication {
+  position: absolute;
+  top: 55.5%;
+  left: 50%;
+  width: min(84%, 490px);
+  max-height: 65%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 400;
+  font-style: italic;
+  font-size: clamp(25px, 6.4vw, 38px);
+  line-height: 1.4;
+  letter-spacing: -.028em;
+  overflow-wrap: anywhere;
+  color: #fff8ee;
+  text-shadow: 0 2px 24px rgba(0,0,0,.55);
+}
+.keep-first-play__dedication--long { font-size: clamp(22px, 5.65vw, 32px); }
+@media (max-height: 600px) {
+  .keep-first-play__dedication { font-size: clamp(20px, 5.4vw, 32px); }
+  .keep-first-play__dedication--long { font-size: clamp(18px, 4.9vw, 27px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keep-first-play--cinematic .keep-first-play__name {
+    transform: translateY(-17.5dvh) scale(.58) !important;
+  }
+  .keep-first-play__dedication span { opacity: 1 !important; }
+}
+
+/* The identical brand asset and normalized geometry as the film export. */
+.keep-first-play--photo .keep-first-play__header { animation: none; }
+.keep-first-play__wordmark-plane { pointer-events: none; z-index: 2; }
+.keep-first-play__wordmark-plane img { position: absolute; width: 20%; height: auto; top: 5%; left: 40%; }

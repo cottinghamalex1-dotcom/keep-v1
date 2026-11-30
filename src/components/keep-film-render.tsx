@@ -3,13 +3,14 @@ import { ArrowRight, Check, Download, Loader2, RotateCcw } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { soundtrackPath, soundtrackDurationMatches } from "../../supabase/functions/keep-render/soundtrack";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-render";
+const endpoint = () => "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-render";
 const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 class FilmRequestError extends Error {}
 export type RenderResult = {
   id?: string;
   status: "not_started" | "queued" | "rendering" | "ready" | "failed";
   providerStatus?: string;
+  captionPreparation?: boolean;
   hasProviderRender?: boolean;
   videoUrl?: string;
   error?: string;
@@ -46,7 +47,31 @@ async function soundtrackLength(mood: string): Promise<number> {
   });
 }
 
-async function renderRequest(keepId: string, action: string, musicDurationSec?: number): Promise<RenderResult> {
+type CaptionPreparation = {captionRevision:string; captionFrames:Array<{height:number;y:number}>};
+
+async function prepareCaptionFrames(keepId:string):Promise<CaptionPreparation> {
+  const session=await activeKeepSession();
+  if(!session)throw new Error("Sign in to your Keep account to prepare the film.");
+  let cursor:number|null=0,revision="",frames:CaptionPreparation["captionFrames"]=[];
+  while(cursor!==null) {
+    const result=await fetch(endpoint(),{
+      signal:AbortSignal.timeout(45000),method:"POST",
+      headers:{apikey:publicKey,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
+      body:JSON.stringify({keepId,action:"prepare-captions",cursor,...(revision?{captionRevision:revision}:{})}),
+    });
+    const data=await result.json().catch(()=>({}));
+    if(!result.ok)throw new FilmRequestError(data.error??"Couldn't prepare caption artwork. Please retry.");
+    if(typeof data.revision!=="string" || (revision&&revision!==data.revision) || !Array.isArray(data.frames) ||
+      (data.nextCursor!==null && (!Number.isSafeInteger(data.nextCursor)||data.nextCursor<=cursor)))
+      throw new FilmRequestError("Your Keep changed during preparation. Please retry.");
+    revision=data.revision;
+    frames.push(...data.frames);
+    cursor=data.nextCursor;
+  }
+  return {captionRevision:revision,captionFrames:frames};
+}
+
+async function renderRequest(keepId: string, action: string, musicDurationSec?: number, preparation?:CaptionPreparation): Promise<RenderResult> {
   const session = await activeKeepSession();
   if (!session) throw new Error("Sign in to your Keep account to render this film.");
   // A stalled connection must not leave the creator waiting forever.
@@ -54,11 +79,11 @@ async function renderRequest(keepId: string, action: string, musicDurationSec?: 
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 90_000);
   try {
-    const result = await fetch(endpoint, {
+    const result = await fetch(endpoint(), {
       signal: controller.signal,
       method: "POST",
       headers: { apikey: publicKey, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
-      body: JSON.stringify({ keepId, action, ...(musicDurationSec !== undefined ? { musicDurationSec } : {}) }),
+      body: JSON.stringify({ keepId, action, ...(musicDurationSec !== undefined ? { musicDurationSec } : {}),...preparation }),
     });
     const data = await result.json().catch(() => ({})) as Partial<RenderResult>;
     if (!result.ok) throw new FilmRequestError(data.error ?? "The film service couldn't complete the request.");
@@ -221,7 +246,10 @@ export function KeepFilmRender({ keepId, musicMood, musicMuted = false, autoStar
     if (action === "start" || action === "retry") setStartedAt(Date.now());
     try {
       const musicDurationSec = !musicMuted && (action === "start" || action === "retry") ? await soundtrackLength(musicMood) : undefined;
-      setJob(await renderRequest(keepId, action, musicDurationSec));
+      // Only a quality-locked service advertises preparation. Legacy preview
+      // deployments retain their current behavior until coordinated rollout.
+      const prepared=job.captionPreparation && (action==="start" || action==="retry") ? await prepareCaptionFrames(keepId) : undefined;
+      setJob(await renderRequest(keepId, action, musicDurationSec, prepared));
     } catch (cause) {
       if (!(cause instanceof FilmRequestError)) {
         // The submission might have reached the server despite a lost response.
