@@ -165,6 +165,15 @@ Deno.serve(async(req:Request)=>{
       // Never return a timestamp, owner, viewer identity or tracking data publicly.
       return reply({ok:true});
     }
+    if(body?.action==="notify-ready-worker"){
+      // Only the trusted render service can dispatch existing opt-in notices.
+      // Never accept a supplied owner or audience from this internal request.
+      if(req.headers.get("Authorization")!=="Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))return fail("Unauthorized",401);
+      if(!uuid(body.keepId))return fail("Invalid Keep");
+      const keep=ensure(await admin.from("keeps").select("id,owner_id").eq("id",body.keepId).maybeSingle());
+      if(keep)await scheduleNotification(sendReady(keep.id,keep.owner_id));
+      return reply({ok:true});
+    }
     const actor=await identity(req);
     if(!actor) return fail("Sign in to Keep",401);
     if(["notification-settings","save-notification-settings","notify-ready"].includes(body?.action)){

@@ -56,7 +56,7 @@ export function KeepFinishingDialog({ keep, savingStatus, onReady, resume = fals
       ) : (
         <FinishingOverlay>
           <div className="mt-4 text-left">{content}</div>
-          <p className="mt-6 text-xs leading-5 text-[#6C5B4B]">You can return to this Keep from My Keeps if you need to leave.</p>
+          <p className="mt-6 text-xs leading-5 text-[#6C5B4B]">Your Keep is saved. You can leave now and we’ll continue finishing your film in the background. Return anytime in My Keeps.</p>
           <div className="mt-3 flex justify-center gap-5 text-xs font-medium text-[#6C5B4B]">
             <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="underline underline-offset-4">Back to editor</a>
             <a href="/app" className="underline underline-offset-4">My Keeps</a>
