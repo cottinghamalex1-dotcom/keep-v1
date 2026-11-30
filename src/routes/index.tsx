@@ -674,16 +674,27 @@ function KeepApp() {
     setAskLastInstruction(request);
     setAskLastScope(scope);
     try {
-      const speaker=project.collaborativeCreative?project.contributors?.find(p=>p.id===project.paragraphSpeakers?.[activeParagraph]):undefined;
-      const context=speaker?.story?{...aiContext(),relationship:speaker.story.relationship,contributors:[],answers:[...speaker.story.answers,...(speaker.story.written?[{question:"Your own words",transcript:speaker.story.written}]:[])]}:aiContext();
+      const context = aiContext();
       const reviewedContext = !project.collaborativeCreative && project.messageSource === "ai" && project.interviewSummary.trim()
         ? { ...context, approvedSummary: project.interviewSummary.trim(), originalSummary: project.interviewSummaryOriginal ?? project.interviewSummary }
         : context;
-      const suggestion = await fetchRevision(reviewedContext, project.collaborativeCreative?[project.messageParagraphs[activeParagraph]??""]:project.messageParagraphs, project.collaborativeCreative?0:activeParagraph, request, project.collaborativeCreative?"section":scope);
-      if(project.collaborativeCreative){const replacement=suggestion.paragraphs[0];suggestion.paragraphs=project.messageParagraphs.map((p,i)=>i===activeParagraph?replacement||p:p);suggestion.changedIndexes=replacement!==project.messageParagraphs[activeParagraph]?[activeParagraph]:[];}
+      // A group revision is one message, not a separate full-length speech
+      // for each person. Keep each person's own source and speaker mapping.
+      const voices = isTogether ? {
+        paragraphSpeakers: project.messageParagraphs.map((_, i) => speakerFor(i)),
+        speakers: (project.contributors ?? []).map(person => ({
+          id: person.id, name: person.name,
+          ...(project.collaborativeCreative && person.story ? {
+            relationship: person.story.relationship, answers: person.story.answers,
+            written: person.story.written ?? "",
+          } : {}),
+        })),
+        independentStories: !!project.collaborativeCreative,
+      } : undefined;
+      const suggestion = await fetchRevision(reviewedContext, project.messageParagraphs, activeParagraph, request, scope, voices);
       setAskSuggestion(suggestion);
     } catch {
-      setAskError("KEEP couldn't reshape that just now. Your words haven't changed.");
+      setAskError("Keep couldn’t refine your words just now. Your original message is safe.");
     } finally {
       setAskBusy(false);
     }
@@ -695,7 +706,8 @@ function KeepApp() {
     if (!changedIndexes.length) { toast.info("No changes were made to your message."); return; }
     setAppliedAiOriginal({ before: [...project.messageParagraphs], changedIndexes });
     setEditingAiParagraph(null);
-    patch({ messageParagraphs: askSuggestion.paragraphs, paragraphSpeakers: askSuggestion.paragraphs.map((_,i) => project.paragraphSpeakers?.[i] || project.contributors?.[i % Math.max(1,project.contributors.length)]?.id || "") });
+    patch({ messageParagraphs: askSuggestion.paragraphs, paragraphSpeakers: project.messageParagraphs.map((_, i) => speakerFor(i)) });
+    setRemoteReviewFinished(false);
     setActiveParagraph(changedIndexes[0] ?? activeParagraph);
     setAskOpen(false);
     setAskSuggestion(null);
@@ -2458,7 +2470,7 @@ function KeepApp() {
         <KeepLengthGuide text={project.messageParagraphs.join(" ")} className="mb-6" />
         <button type="button" onClick={openAskKeep} className="group mb-6 flex min-h-[82px] w-full items-center gap-4 rounded-2xl border border-[#C5B6A1] bg-[#28231F] px-5 text-left text-[#FAF8F5] shadow-[0_10px_26px_rgba(38,31,25,.13)] transition-transform active:scale-[.99]">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-[#C9B69C]/40 bg-[#C9B69C]/15"><Sparkles className="size-6 text-[#E7D4B7]" strokeWidth={1.6}/></span>
-          <span className="flex min-w-0 flex-1 flex-col gap-1"><strong className="text-[15px] font-medium">Ask Keep AI</strong><small className="text-[11px] leading-4 text-[#C8BCAD]">Make your message more personal, emotional or polished</small></span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1"><strong className="text-[15px] font-medium">Ask Keep AI</strong><small className="text-[11px] leading-4 text-[#C8BCAD]">Find the ideal length and make the words feel more like yours</small></span>
           <ArrowRight className="size-5 shrink-0 text-[#D9C6AA] transition-transform group-hover:translate-x-1"/>
         </button>
         {appliedAiOriginal && appliedAiOriginal.changedIndexes.length > 0 && <div className="mb-5 flex items-start gap-3 rounded-xl border border-[#C9B092] bg-[#F3E9DB] px-4 py-3">
@@ -2518,6 +2530,7 @@ function KeepApp() {
       {askOpen && <KeepAskAIModal
         paragraphs={project.messageParagraphs}
         activeParagraph={activeParagraph}
+        speakerNames={isTogether ? project.messageParagraphs.map((_, i) => project.contributors?.find(person => person.id === speakerFor(i))?.name ?? "") : undefined}
         onParagraph={setActiveParagraph}
         busy={askBusy}
         error={askError}
@@ -2526,6 +2539,7 @@ function KeepApp() {
         scope={askLastScope}
         onAction={(instruction, scope) => { void askKeep(instruction, scope); }}
         onApply={applyAskSuggestion}
+        onBackToChoices={() => { setAskSuggestion(null); setAskError(""); }}
         onDismiss={() => { if (askBusy) return; setAskOpen(false); setAskSuggestion(null); setAskError(""); }}
       />}
     </>}

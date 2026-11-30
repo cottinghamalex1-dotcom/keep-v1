@@ -553,12 +553,26 @@ export async function fetchDraft(ctx: InterviewContext) {
 }
 
 
+export type RevisionSpeaker = {
+  id: string;
+  name: string;
+  relationship?: string;
+  answers?: { question: string; transcript: string }[];
+  written?: string;
+};
+export type RevisionVoices = {
+  paragraphSpeakers: string[];
+  speakers: RevisionSpeaker[];
+  independentStories: boolean;
+};
+
 export async function fetchRevision(
   ctx: InterviewContext,
   messageParagraphs: string[],
   paragraphIndex: number,
   instruction: string,
   scope: "section" | "message" = "section",
+  voices?: RevisionVoices,
 ) {
   const r = await post<{ paragraphs?: string[]; changedIndexes?: number[]; note?: string }>(
     JSON.stringify({
@@ -568,14 +582,21 @@ export async function fetchRevision(
       paragraphIndex,
       instruction,
       scope,
+      ...(voices ? { revisionVoices: voices } : {}),
     }),
     true,
   );
-  const paragraphs = (r.paragraphs ?? []).map((p) => String(p).trim()).filter(Boolean);
-  if (!paragraphs.length) throw new Error("empty revision");
+  // Preserve the transcript's paragraph slots, including contributor assignments
+  // and blank drafts. Never shift a voice or silently remove a paragraph.
+  if (!Array.isArray(r.paragraphs) || r.paragraphs.length !== messageParagraphs.length ||
+      r.paragraphs.some((p, i) => typeof p !== "string" || (messageParagraphs[i]?.trim() && !p.trim()))) {
+    throw new Error("Invalid revision");
+  }
+  const paragraphs = r.paragraphs.map((p, i) =>
+    (scope === "section" && i !== paragraphIndex) || !messageParagraphs[i]?.trim() || p.trim() === messageParagraphs[i]?.trim() ? messageParagraphs[i]! : p.trim());
   return {
     paragraphs,
-    changedIndexes: (r.changedIndexes ?? []).filter((i) => Number.isInteger(i) && i >= 0 && i < paragraphs.length),
+    changedIndexes: paragraphs.flatMap((p, i) => p !== messageParagraphs[i] ? [i] : []),
     note: String(r.note ?? "").trim(),
   };
 }

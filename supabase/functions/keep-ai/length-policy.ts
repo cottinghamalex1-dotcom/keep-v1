@@ -8,6 +8,11 @@ export const KEEP_WORDS_PER_MINUTE = 195;
 export const KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS = 12;
 export const KEEP_TARGET_MIN_WORDS = 260;
 export const KEEP_TARGET_MAX_WORDS = 350;
+// The one-tap refinement prefers the upper half of the existing flexible
+// range (roughly 1:45–2:00 including the opening and ending).
+export const KEEP_IDEAL_REVISION_ACTION = "Make it the ideal length";
+export const KEEP_IDEAL_MIN_WORDS = 300;
+export const KEEP_IDEAL_AIM_WORDS = 320;
 export const KEEP_TARGET_WORD_RANGE = `${KEEP_TARGET_MIN_WORDS}–${KEEP_TARGET_MAX_WORDS}`;
 
 /** An approximate equal share of the whole message, not a quota. */
