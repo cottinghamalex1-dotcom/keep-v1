@@ -749,40 +749,6 @@ body:has(.keep-studio) {
 .keep-listen button:focus-visible, .keep-listen input:focus-visible { outline: 2px solid #F7F5F2; outline-offset: 4px; }
 @media (max-height: 730px) { .keep-listen__inner { gap: 24px; padding-top: 16px; padding-bottom: 25px; } .keep-listen__play { margin-top: 23px; } }
 
-/* Recipient Read: a beautifully typeset private letter, not a dump of text. */
-.keep-read__header {
-  position: sticky; top: 0; background: rgba(247,245,242,.94);
-  border-bottom: 1px solid rgba(80,67,52,.13); backdrop-filter: blur(16px);
-}
-.keep-read__back { color: #2F2925; border: 1px solid #DED6CC; }
-.keep-read__article { max-width: 680px; margin: 0 auto; padding: clamp(42px,8vh,85px) 27px 90px; }
-.keep-read__opening { text-align: center; }
-.keep-read__eyebrow { font-size: 10px; color: #857463; letter-spacing: .23em; font-weight: 500; }
-.keep-read__name { margin-top: 17px; font-family: var(--font-display), Georgia, serif; font-size: clamp(62px,14vw,100px); letter-spacing: -.048em; font-weight: 400; line-height: 1.04; }
-.keep-read__byline { margin-top: 16px; color: #796E64; font-size: 13px; letter-spacing: .065em; }
-.keep-read__rule { width: 1px; height: 54px; margin: 48px auto 54px; background: linear-gradient(transparent, #B8A89A, transparent); }
-.keep-read__story { display: flex; flex-direction: column; gap: clamp(35px,6vh,63px); }
-.keep-read__paragraph {
-  max-width: 610px; margin: 0 auto; font-family: var(--font-display), Georgia, serif;
-  font-size: clamp(24px,5.2vw,31px); letter-spacing: -.024em; font-weight: 400;
-  line-height: 1.48; color: #332D27; text-wrap: pretty; overflow-wrap: anywhere;
-}
-.keep-read__paragraph--opening::first-letter { font-size: 1.48em; line-height: .9; }
-.keep-read__figure { margin: 32px -5px 0; overflow: hidden; border-radius: 3px; box-shadow: 0 8px 25px rgba(50,37,25,.075); }
-.keep-read__photo { display: block; width: 100%; max-height: 480px; aspect-ratio: 4 / 3; object-fit: cover; background: #E6E0D8; }
-.keep-read__closing { display: flex; flex-direction: column; align-items: center; padding-top: 64px; text-align: center; }
-.keep-read__hairline { width: 45px; height: 1px; background: #AF9B85; }
-.keep-read__closing-words { max-width: 340px; margin-top: 32px; font-family: var(--font-display), Georgia, serif; font-size: clamp(30px,7.5vw,43px); line-height: 1.18; letter-spacing: -.035em; }
-.keep-read__closing-byline { margin-top: 16px; color: #8B7F73; font-size: 12px; letter-spacing: .05em; }
-.keep-read__finish {
-  display: inline-flex; align-items: center; justify-content: space-between; gap: 30px;
-  width: 100%; max-width: 390px; min-height: 56px; margin-top: 40px; padding: 14px 19px;
-  background: #201D1A; color: #F7F5F2; border: 1px solid #201D1A; border-radius: 6px;
-  font-size: 14px; font-weight: 500;
-}
-.keep-read :is(button):focus-visible { outline: 2px solid #42362C; outline-offset: 3px; }
-
-
 /* RESPONSIVE CREATOR v2
    The mobile-first experience remains unchanged on phones. On wider screens,
    use the canvas and side panels as real desktop workspace, not a 540px phone.

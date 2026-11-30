@@ -27,6 +27,8 @@ it("uses a Web Audio gain on iPhones so the Read-only music slider changes audib
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 
   render(<KeepReadingMusic musicMood="Warm + Nostalgic" />);
+  expect(screen.queryByRole("button", { name: "Play background music" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Music" }));
   fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
   await waitFor(() => expect(resume).toHaveBeenCalled());
   const slider = screen.getByRole("slider", { name: "Background music volume" });
