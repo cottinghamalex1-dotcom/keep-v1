@@ -1810,7 +1810,7 @@ function KeepApp() {
     if (!audio) return;
     let controller: ReturnType<typeof createKeepVoiceMix> = null;
     try {
-      controller = createKeepVoiceMix(audio, project.musicMood, project.voiceMusicBalance as MusicBalance, rec.durationSec, KEEP_MUSIC_LEAD_SECONDS, mix);
+      controller = createKeepVoiceMix(audio, project.musicMood, project.voiceMusicBalance as MusicBalance, rec.durationSec, KEEP_MUSIC_LEAD_SECONDS, mix, false, () => { cancelEditorIntro(); clearEditorOutro(); setEditorPlaying(false); });
       editorMixRef.current = controller;
       controller?.setLevels(project.voiceVolume ?? 60, project.musicVolume ?? 60);
       // A new audio element is a new transport, not the previous session clock.
