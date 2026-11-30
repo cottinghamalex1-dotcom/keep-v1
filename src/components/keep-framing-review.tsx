@@ -27,6 +27,10 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   const [failed, setFailed] = useState(false);
   const [duration, setDuration] = useState(moment.videoDurationSec ?? 0);
   const [trimOpen, setTrimOpen] = useState(() => moment.kind === "video" && !!onTrim && needsKeepVideoTrim(moment));
+  const [confirmedRange, setConfirmedRange] = useState<{ start: number; end: number } | null>(() =>
+    moment.kind === "video" && moment.videoEndSec !== undefined && !needsKeepVideoTrim(moment)
+      ? { start: moment.videoStartSec ?? 0, end: moment.videoEndSec }
+      : null);
   const video = useRef<HTMLVideoElement>(null);
   const sourceRange = videoWindow(moment, duration);
   const maxLength = Math.min(duration, KEEP_VIDEO_MAX_SECONDS);
@@ -35,6 +39,12 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   const start = Math.max(0, Math.min(duration - length, sourceRange.start));
   const range = videoWindow({ videoStartSec: start, videoEndSec: start + length }, duration);
   const trimAvailable = moment.kind === "video" && !!onTrim && !moment.isSelfie;
+  // Confirm the exact selected range only once it is reflected in the draft.
+  const clipSelected = confirmedRange !== null && !needsKeepVideoTrim(moment) &&
+    Math.abs((moment.videoStartSec ?? 0) - confirmedRange.start) < .001 &&
+    Math.abs((moment.videoEndSec ?? -1) - confirmedRange.end) < .001 &&
+    Math.abs(range.start - confirmedRange.start) < .001 &&
+    Math.abs(range.end - confirmedRange.end) < .001;
   const format = (seconds: number) => `${seconds.toFixed(1)}s`;
   const seek = (seconds: number) => {
     if (video.current) try { video.current.currentTime = Math.max(0, Math.min(seconds, duration - .02)); } catch { /* metadata may still be loading */ }
@@ -49,6 +59,7 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
       videoDurationSec: duration, displayDurationSec: Math.max(.01, next.length) });
     video.current?.pause();
     seek(next.start);
+    return next;
   };
   const keepInRange = (clip: HTMLVideoElement) => {
     if (duration > 0 && !clip.paused && (clip.currentTime < range.start || clip.currentTime >= range.end)) seek(range.start);
@@ -141,7 +152,9 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
         onClick={() => { setTrimOpen(open => !open); if (trimOpen) preview(); }}
         className="flex min-h-12 w-full items-center gap-2.5 px-3 text-left text-[#44382D] disabled:opacity-50">
         <Scissors className="size-4 shrink-0" aria-hidden="true" />
-        <span className="flex-1 text-[13px] font-medium">Trim video</span>
+        <span className="flex flex-1 items-center gap-1.5 text-[13px] font-medium">Trim video
+          {clipSelected && <><Check className="size-3.5 text-[#517349]" aria-hidden="true" /><span className="sr-only"> (Clip selected)</span></>}
+        </span>
         <span className="text-[11px] tabular-nums text-[#786450]">{duration > 0 ? (duration > KEEP_VIDEO_MAX_SECONDS ? `${format(range.length)} of ${format(duration)}` : format(range.length)) : "Loading…"}</span>
         <ChevronDown className={`size-4 transition-transform ${trimOpen ? "rotate-180" : ""}`} aria-hidden="true"/>
       </button>
@@ -154,19 +167,25 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
         <input id="clip-start" type="range" aria-label="Clip start" aria-valuetext={format(range.start)}
           min={0} max={Math.max(0, duration - range.length)} step="any" value={range.start}
           disabled={duration <= range.length}
-          onChange={event => {const next = Number(event.currentTarget.value); saveRange([next, next + range.length]);}}
+          onChange={event => {setConfirmedRange(null); const next = Number(event.currentTarget.value); saveRange([next, next + range.length]);}}
           className="h-11 w-full accent-[#9A8065]"/>
         <label className="block text-xs font-medium text-[#44382D]" htmlFor="clip-length">Clip length · {format(range.length)}</label>
         <input id="clip-length" type="range" aria-label="Clip length" aria-valuetext={format(range.length)}
           min={duration > KEEP_VIDEO_MAX_SECONDS ? minLength : Math.min(.5, duration)} max={maxLength} step="any" value={range.length}
           disabled={maxLength <= Math.min(.5, duration)}
-          onChange={event => {const next = Number(event.currentTarget.value); const nextStart = Math.min(range.start, duration - next); saveRange([nextStart, nextStart + next]);}}
+          onChange={event => {setConfirmedRange(null); const next = Number(event.currentTarget.value); const nextStart = Math.min(range.start, duration - next); saveRange([nextStart, nextStart + next]);}}
           className="h-11 w-full accent-[#9A8065]"/>
         <div className="mt-2 flex items-center justify-between gap-2">
           <button type="button" onClick={() => preview()} className="flex min-h-11 items-center gap-1.5 text-xs font-medium text-[#44382D]"><Play className="size-3.5"/> Preview clip</button>
-          <button type="button" onClick={() => { saveRange([range.start, range.end]); preview(); }} className="min-h-11 rounded-lg bg-[#211C18] px-3 text-xs font-medium text-white">Use this clip</button>
+          <button type="button" disabled={clipSelected || unavailable} onClick={() => {
+            setConfirmedRange(saveRange([range.start, range.end]));
+          }} className={`flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${clipSelected ? "bg-[#E5EBE1] text-[#41603B]" : "bg-[#211C18] text-white disabled:opacity-50"}`}>
+            {clipSelected ? <><Check className="size-4 shrink-0" aria-hidden="true" /> Clip selected</> : "Use this clip"}
+          </button>
         </div>
-        <p className="text-center text-[10px] text-[#746E67]">Saved automatically · Original stays unchanged</p>
+        <p role="status" aria-live="polite" className={`mt-1 text-center text-[10px] ${clipSelected ? "font-medium text-[#41603B]" : "text-[#746E67]"}`}>
+          {clipSelected ? `Your ${format(range.length)} clip is selected. Original stays unchanged.` : "Saved automatically · Original stays unchanged"}
+        </p>
       </div>}
     </div>}
   </div>;
