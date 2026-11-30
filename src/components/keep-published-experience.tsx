@@ -11,6 +11,8 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
   for(const m of project.memories) if(!readMedia.some(x=>x.id===m.id))readMedia.push(m);
   const speakers = project.voiceMode === 'together' ? (project.contributors ?? []).map(c=>c.name.trim()).filter(Boolean) : [];
   return <KeepRecipientExperience key={experienceKey} name={project.recipientName} from={speakers.length ? speakers.join(' & ') : (project.cardEngraving[1]||'').replace(/^FROM\s+/i,'')} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
+    paragraphSpeakers={project.voiceMode === 'together' ? project.paragraphSpeakers : undefined}
+    speakerHandoffs={project.voiceMode === 'together' ? project.speakerHandoffs : undefined}
     coverPhotoUrl={cover?.url} coverPhotoIndex={cover ? project.memories.findIndex(moment => moment.id === cover.id) : undefined} subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} preferOnline onRefreshMedia={onRefreshMedia} audioDuration={project.voiceDuration}
     messageParagraphs={project.messageParagraphs} style={project.visualStyle} captions={project.captionStyle} lines={project.captionCues.map(c=>c.text)} captionCues={project.captionCues}
     musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume}

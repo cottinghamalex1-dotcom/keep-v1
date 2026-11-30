@@ -10,6 +10,9 @@ export const manifestSchema = z.object({
   voiceMode: z.enum(['solo','together']).optional(),
   contributors: z.array(z.object({id:text(100),name:text(60)})).max(8).optional(),
   paragraphSpeakers: z.array(text(100)).max(100).optional(),
+  // Optional recording-clock boundaries; older published manifests remain valid.
+  speakerHandoffs: z.array(number(0.001,7200)).max(99)
+    .refine(times => times.every((t,i) => i === 0 || t > times[i-1]!)).optional(),
   cardEngraving: z.array(text(100)).max(3),
   cardEngravingLayout: z.object({
     title: text(100),

@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
-import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
+import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
 
 const first = "Trevor, you have been such a true friend through every season of life.";
 const second = "I will always remember how you showed up when it mattered most.";
@@ -38,7 +38,12 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.queryByText(/from Alex|2026/)).not.toBeInTheDocument();
     expect(screen.queryByRole("article", { name: "Written message" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Play narration" })).toBeInTheDocument();
+    const play = screen.getByRole("button", { name: "Play narration" });
+    expect(play).toBeInTheDocument();
+    expect(play.textContent).toBe("");
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+    expect(screen.queryByText("Let the words find you.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/begin listening/i)).not.toBeInTheDocument();
     expect(screen.queryByText("Some words deserve to be heard.")).not.toBeInTheDocument();
     expect(onFirstExperience).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
@@ -55,6 +60,8 @@ describe("Listen and Read: visible spoken words", () => {
     const voice = container.querySelector("audio")!;
     const logo = screen.getByText("Keep", { selector: ".keep-wordmark" });
     const header = logo.parentElement;
+    const livingLetter = container.querySelector(".keep-living-letter");
+    expect(livingLetter).toHaveClass("keep-living-letter--intro");
     expect(screen.queryByText(first)).not.toBeInTheDocument();
     expect(screen.queryByText(/^LISTEN & READ$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/listen to the message/i)).not.toBeInTheDocument();
@@ -63,6 +70,9 @@ describe("Listen and Read: visible spoken words", () => {
     fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(logo.parentElement).toBe(header);
+    expect(container.querySelector(".keep-living-letter")).toBe(livingLetter);
+    expect(livingLetter).toHaveClass("keep-living-letter--playing");
+    expect(livingLetter).not.toHaveClass("keep-living-letter--intro");
     expect(screen.queryByText("Trevor")).not.toBeInTheDocument();
     expect(screen.queryByText(/from Alex/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
@@ -86,6 +96,8 @@ describe("Listen and Read: visible spoken words", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
     const pausedText = letter.textContent;
+    expect(container.querySelector(".keep-living-letter")).toBe(livingLetter);
+    expect(livingLetter).not.toHaveClass("keep-living-letter--intro");
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(screen.getByRole("button", { name: "Resume narration" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
@@ -100,12 +112,66 @@ describe("Listen and Read: visible spoken words", () => {
     fireEvent.ended(voice);
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(logo.parentElement).toBe(header);
+    expect(container.querySelector(".keep-living-letter")).toBe(livingLetter);
     expect(letter.textContent).toContain(first);
     expect(letter.textContent).toContain(second);
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
     expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
+  });
+
+  it("reveals ink continuously on the audio clock without replacing the written word", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen" />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", { configurable: true, value: 30 });
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    voice.currentTime = 1.04;
+    fireEvent.timeUpdate(voice);
+    const ink = container.querySelector<HTMLElement>(".keep-living-letter__ink")!;
+    const initialClip = ink.style.clipPath;
+    expect(initialClip).toMatch(/inset/);
+    voice.currentTime = 1.12;
+    fireEvent.timeUpdate(voice);
+    expect(container.querySelector(".keep-living-letter__ink")).toBe(ink);
+    expect(ink.style.clipPath).not.toBe(initialClip);
+    const pausedClip = ink.style.clipPath;
+    fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
+    expect(ink.style.clipPath).toBe(pausedClip);
+    fireEvent.click(screen.getByRole("button", { name: "Resume narration" }));
+    voice.currentTime = 1.4;
+    fireEvent.timeUpdate(voice);
+    expect(container.querySelector(".keep-living-letter__ink")).toBe(ink);
+    expect(ink.style.clipPath).toBe("");
+    expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain("Trevor, you");
+  });
+
+  it("opens a new paragraph on each contributor handoff, even inside a caption cue", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen"
+      audioDuration={6} messageParagraphs={["You are so loved.", "I am proud of you.", "Always remember this."]}
+      paragraphSpeakers={["a", "b", "a"]} speakerNames={["Alex", "Hannah", "Alex"]}
+      captionCues={[{ text: "You are so loved. I am", start: 0.5, end: 2.5 },
+        { text: "proud of you. Always remember this.", start: 2.5, end: 5.5 }]} />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", { configurable: true, value: 6 });
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    const letter = screen.getByRole("article", { name: "Written message" });
+    voice.currentTime = 1.6;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(1);
+    voice.currentTime = 2.6;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(2);
+    expect(letter.querySelectorAll("p")[0]?.textContent).toBe("You are so loved.");
+    expect(letter.querySelectorAll("p")[1]?.textContent).toContain("I am");
+    voice.currentTime = 5;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(3);
+    expect(letter.querySelectorAll("p")[2]?.textContent).toContain("Always remember");
   });
 
   it("uses the saved message when caption timing is missing", () => {
@@ -148,6 +214,44 @@ describe("reading-specific cue selection", () => {
 });
 
 describe("living letter timing", () => {
+  it("uses contributor changes, not caption boundaries or identical names, to group words", () => {
+    const paragraphs = ["You are so loved.", "I am proud of you.", "Always remember this."];
+    const captions = [{ text: "You are so loved. I am", start: .5, end: 2.5 },
+      { text: "proud of you. Always remember this.", start: 2.5, end: 5.5 }];
+    const textOf = (groups: ReturnType<typeof makeTimedLetter>) => groups.map(g=>g.map(w=>w.text).join(" "));
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","b","a"]))).toEqual(paragraphs);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","b"]))).toEqual([
+      "You are so loved. I am proud of you.", "Always remember this."]);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","a"]))).toEqual([paragraphs.join(" ")]);
+  });
+
+  it("aligns old recordings to the script despite inserted or omitted words", () => {
+    const script = ["You mean so much to me.", "Thank you for being here.", "We love you."];
+    const captions = [{ text: "You really mean much to me. Thank you for being here.", start: 0, end: 4 },
+      { text: "We love you.", start: 4, end: 5.5 }];
+    const groups = makeTimedLetter(captions, script, 6, ["a","b","a"]);
+    expect(groups.map(g=>g.map(w=>w.text).join(" "))).toEqual([
+      "You really mean much to me.", "Thank you for being here.", "We love you."]);
+  });
+
+  it("uses actual recording handoffs when the transcript differs from the script", () => {
+    const captions = [{ text: "We love you", start: .5, end: 2 },
+      { text: "Thank you for everything", start: 5, end: 7 }];
+    const groups = makeTimedLetter(captions, ["Different first script.", "Different second script."], 8, ["a","b"], [4.8]);
+    expect(groups.map(g=>g.map(w=>w.text).join(" "))).toEqual(["We love you","Thank you for everything"]);
+    expect(groups[1]?.[0]?.start).toBe(5);
+    const withoutCaptions = makeTimedLetter([], ["A short part.", "A much longer second part."], 10, ["a","b"], [6.3]);
+    expect(withoutCaptions[1]?.[0]?.start).toBeCloseTo(6.3);
+  });
+
+  it("interpolates the reveal smoothly without overshooting the spoken word's timing", () => {
+    const word = { text: "Love", start: 1, end: 1.2 };
+    expect(letterWordRevealAtTime(word, .99)).toBe(0);
+    expect(letterWordRevealAtTime(word, 1.05)).toBeCloseTo(.25);
+    expect(letterWordRevealAtTime(word, 1.1)).toBeCloseTo(.5);
+    expect(letterWordRevealAtTime(word, 1.2)).toBe(1);
+    expect(letterWordRevealAtTime(word, 2)).toBe(1);
+  });
   it("paces words inside the original caption intervals and preserves silence", () => {
     const letter = makeTimedLetter(cues, [first, second], 30);
     const text = (time: number) => letterAtTime(letter, time).flat().map(word => word.text).join(" ");

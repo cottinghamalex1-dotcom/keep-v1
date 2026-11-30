@@ -1,7 +1,9 @@
 /* A private, uninterrupted letter. The shell stays fixed as the words grow,
    while the controls are absent from the visual and keyboard flow in play. */
 .keep-living-letter {
-  --letter-ivory: #F7F5F2;
+  --letter-ivory: #F7F2E9;
+  --letter-dark: #151310;
+  --letter-metal: #B29A7D;
   position: relative;
   isolation: isolate;
   display: flex;
@@ -9,8 +11,11 @@
   height: 100dvh;
   min-height: 0;
   overflow: hidden;
-  background: var(--letter-ivory);
-  color: #28221E;
+  /* The same warm-ink atmosphere remains mounted from the first tap through
+     the final word. Only the ink and controls change, never the backdrop. */
+  background: radial-gradient(ellipse at 50% 52%, #393027 0%, #211d19 34%, #151310 69%, #11100f 100%);
+  color: var(--letter-ivory);
+  color-scheme: dark;
 }
 .keep-living-letter__header {
   position: absolute;
@@ -21,22 +26,25 @@
   align-items: center;
   justify-content: space-between;
   padding: max(16px, env(safe-area-inset-top)) 24px 12px;
-  background: linear-gradient(var(--letter-ivory) calc(100% - 12px), transparent);
+  background: transparent;
 }
+.keep-living-letter__header .keep-wordmark { color: #F7F5F2; }
 .keep-living-letter__back {
   display: grid;
   place-items: center;
   width: 44px;
   height: 44px;
-  border: 1px solid #D9CDC0;
+  border: 1px solid #75665a;
   border-radius: 50%;
-  background: var(--letter-ivory);
+  background: rgba(255, 250, 243, .035);
+  color: var(--letter-ivory);
 }
 .keep-living-letter__scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   scrollbar-width: none;
   mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 85%, transparent 100%);
 }
@@ -56,13 +64,25 @@
   letter-spacing: -.022em;
 }
 .keep-living-letter__paragraph:last-child { margin-bottom: 0; }
+/* Reserve each word's full width before revealing its ink. The visible
+   portion and pen position are both driven by the narration clock. */
+.keep-living-letter__word {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
 .keep-living-letter__ink {
   display: inline-block;
-  animation: keep-letter-write .18s steps(7, end) both;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
-@keyframes keep-letter-write {
-  from { clip-path: inset(0 100% 0 0); opacity: .65; }
-  to { clip-path: inset(0 0 0 0); opacity: 1; }
+.keep-living-letter__word .keep-living-letter__anchor,
+.keep-living-letter__word .keep-living-letter__pen {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .keep-living-letter__anchor, .keep-living-letter__pen {
   display: inline-block;
@@ -71,7 +91,7 @@
   vertical-align: -.06em;
 }
 .keep-living-letter__pen {
-  border-left: 1px solid #A68B73;
+  border-left: 1px solid #BDA68D;
   margin-left: 3px;
 }
 /* The entire reading surface is a real accessible Pause button. It is
@@ -95,7 +115,7 @@
   inset: auto 0 0;
   z-index: 2;
   padding: 24px 28px max(28px, env(safe-area-inset-bottom));
-  background: linear-gradient(transparent, var(--letter-ivory) 24%);
+  background: linear-gradient(transparent, var(--letter-dark) 24%);
   text-align: center;
   animation: keep-letter-controls-in .4s ease both;
 }
@@ -114,25 +134,45 @@
   width: 68px;
   height: 68px;
   margin: 0 auto;
-  border: 1px solid #51463B;
+  border: 1px solid var(--letter-metal);
   border-radius: 50%;
-  background: linear-gradient(155deg, #302B26, #151311);
-  color: #FAF6EF;
-  box-shadow: 0 7px 24px #2B201824, inset 0 1px 0 #FFEFD823;
-  transition: transform .2s ease;
+  background: radial-gradient(ellipse at 34% 16%, #55483b, #28231e 68%);
+  color: var(--letter-ivory);
+  box-shadow: 0 0 0 8px #bda68d0c, 0 0 0 9px #bda68d29,
+    0 8px 30px #0008, inset 0 1px 0 #fff2dc35;
+  cursor: pointer;
+  transition: transform .2s ease, box-shadow .25s ease;
+}
+.keep-living-letter--intro .keep-living-letter__play {
+  width: 80px;
+  height: 80px;
+}
+.keep-living-letter--intro .keep-living-letter__play svg {
+  width: 26px;
+  height: 26px;
+}
+.keep-living-letter__play:hover {
+  box-shadow: 0 0 0 8px #bda68d18, 0 0 0 9px #bda68d55,
+    0 8px 36px #0009, inset 0 1px 0 #fff2dc48;
 }
 .keep-living-letter__play:active { transform: scale(.96); }
+.keep-living-letter__back:focus-visible,
+.keep-living-letter__play:focus-visible,
+.keep-living-letter__return-button:focus-visible {
+  outline: 2px solid #BDA68D;
+  outline-offset: 5px;
+}
 .keep-living-letter__progress {
   display: flex;
   align-items: center;
   gap: 12px;
   max-width: 360px;
   margin: 18px auto 0;
-  color: #877869;
+  color: #D7C5AF;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
-.keep-living-letter__progress input { flex: 1; min-width: 0; accent-color: #79634E; cursor: pointer; }
+.keep-living-letter__progress input { flex: 1; min-width: 0; accent-color: #BDA68D; cursor: pointer; }
 .keep-living-letter__return { animation-duration: .9s; }
 .keep-living-letter__return-button {
   display: inline-flex;
@@ -141,18 +181,22 @@
   gap: 12px;
   min-height: 48px;
   padding: 12px 22px;
-  border: 1px solid #D9CDC0;
+  border: 1px solid #75665a;
   border-radius: 99px;
-  background: var(--letter-ivory);
-  color: #51463B;
+  background: rgba(255, 250, 243, .035);
+  color: var(--letter-ivory);
   font-size: 13px;
   letter-spacing: .015em;
 }
 @keyframes keep-letter-controls-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .keep-living-letter__ink, .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
+  .keep-living-letter__ink { clip-path: none !important; }
+  .keep-living-letter__word .keep-living-letter__pen { left: 100% !important; }
+  .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
   .keep-living-letter__play { transition: none; }
+  .keep-living-letter__play:active { transform: none; }
 }
 @media (max-height: 480px) {
   .keep-living-letter__play { width: 52px; height: 52px; }
+  .keep-living-letter--intro .keep-living-letter__play { width: 60px; height: 60px; }
 }

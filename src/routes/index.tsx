@@ -75,7 +75,7 @@ import { checkKeepVideo, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, KE
 import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from "@/lib/keep-photo-optimization";
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
-import { joinKeepVoiceParts } from "@/lib/keep-collaborative-audio";
+import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings, storePendingMoments, loadPendingMoments, finishPendingMoments, type PendingMomentBatch } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
@@ -1056,7 +1056,8 @@ function KeepApp() {
       const old = project;
       const updated = {...old,stage:"recorded",
         memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
-        finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+        finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
+          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
@@ -1130,7 +1131,8 @@ function KeepApp() {
       const updated = {...old,stage:"recorded",messageParagraphs:reviewedParagraphs,voiceParts:imported,groupVoiceSignature:signature,
         memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId,audioUrl:URL.createObjectURL(joined.blob),
-          durationSec:joined.durationSec,mimeType:"audio/wav",demo:false},
+          durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
+          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},
         captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
@@ -3022,6 +3024,8 @@ function KeepApp() {
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs.length ? project.messageParagraphs : initialMessage.map((p) => withName(p, name))}
       speakerNames={isTogether ? project.messageParagraphs.map((_,i)=>speakerName(i)) : undefined}
+      paragraphSpeakers={isTogether ? project.messageParagraphs.map((_,i)=>speakerFor(i)) : undefined}
+      speakerHandoffs={isTogether ? rec?.speakerHandoffs : undefined}
       style={project.visualStyle}
       captions={project.captionStyle}
       lines={captionLines}
@@ -3047,6 +3051,8 @@ function KeepApp() {
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs}
       speakerNames={isTogether ? project.messageParagraphs.map((_,i)=>speakerName(i)) : undefined}
+      paragraphSpeakers={isTogether ? project.messageParagraphs.map((_,i)=>speakerFor(i)) : undefined}
+      speakerHandoffs={isTogether ? rec?.speakerHandoffs : undefined}
       style={project.visualStyle} captions={project.captionStyle} lines={captionLines} captionCues={project.captionCues}
       musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume}
       captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix}

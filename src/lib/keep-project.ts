@@ -52,7 +52,7 @@ export type CreativeAnswer = { question: string; transcript: string };
 export type CreativeStory = { relationship: string; answers: CreativeAnswer[]; question?: string | undefined; written?: string | undefined; completed: boolean; unfinishedAnswer?: string | undefined; interviewMode?: "choice" | "guided" | "written" };
 export type KeepContributor = { id: string; name: string; relationship?: string | undefined; story?: CreativeStory | undefined };
 export type KeepVoicePart = { paragraphIndex: number; contributorId: string; textFingerprint: string; audioId: string; audioUrl?: string; durationSec: number; mimeType?: string };
-export type VoiceRecording = { audioId?: string | undefined; audioUrl?: string | undefined; durationSec: number; mimeType?: string | undefined; demo: boolean };
+export type VoiceRecording = { audioId?: string | undefined; audioUrl?: string | undefined; durationSec: number; mimeType?: string | undefined; demo: boolean; speakerHandoffs?: number[] };
 export type CaptionCue = { text: string; start: number; end: number };
 /** A phrase entry carries the provider's real phrase bounds, not per-word timing. */
 export type CaptionWord = { word: string; start: number; end: number; phrase?: true };
