@@ -244,7 +244,6 @@ describe("one cover across recipient and library views", () => {
         name="Emma"
         coverPhotoUrl="/bad.jpg"
         onOpen={onOpen}
-        showExperienceNotice
       />,
     );
     fireEvent.error(container.querySelector(".keep-first-play__cover")!);
@@ -255,7 +254,6 @@ describe("one cover across recipient and library views", () => {
         name="Emma"
         coverPhotoUrl="/good.jpg"
         onOpen={onOpen}
-        showExperienceNotice
       />,
     );
     expect(container.querySelector(".keep-first-play__cover")).toHaveAttribute("src", "/good.jpg");

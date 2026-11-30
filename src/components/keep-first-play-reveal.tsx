@@ -8,7 +8,6 @@ type Props = {
   onOpen: () => void;
   opening?: boolean;
   onCreatorExit?: (() => void) | undefined;
-  showExperienceNotice?: boolean;
 };
 
 /**
@@ -21,7 +20,6 @@ export function KeepFirstPlayReveal({
   onOpen,
   opening = false,
   onCreatorExit,
-  showExperienceNotice = false,
 }: Props) {
   const recipient = name.trim() || "You";
   const [failedCover, setFailedCover] = useState<string | undefined>();
@@ -72,11 +70,6 @@ export function KeepFirstPlayReveal({
             <ArrowRight size={19} strokeWidth={1.6} aria-hidden="true" />
           )}
         </button>
-        {showExperienceNotice && (
-          <p className="keep-first-play__notice mx-auto mt-3 max-w-xs text-center text-[10px] leading-4">
-            The creator can see when this Keep is first experienced.
-          </p>
-        )}
         {onCreatorExit && (
           <button type="button" className="keep-first-play__creator-exit" onClick={onCreatorExit}>
             <ArrowLeft size={14} strokeWidth={1.6} aria-hidden="true" />

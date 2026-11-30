@@ -21,7 +21,7 @@ describe("intentional first experience milestone",()=>{
     const callback=vi.fn();
     render(<KeepRecipientExperience {...film} onFirstExperience={callback}/>);
     expect(callback).not.toHaveBeenCalled();
-    expect(screen.getByText(/creator can see when/i)).toBeInTheDocument();
+    expect(screen.queryByText(/creator can see when/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Experience your Keep"}));
     expect(callback).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"First frame ready"}));

@@ -415,7 +415,6 @@ export function KeepRecipientExperience({
         <KeepFirstPlayReveal
           name={name} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
-          showExperienceNotice={!creatorPreview && !!onFirstExperience}
         />
       </div>}
     </main>;

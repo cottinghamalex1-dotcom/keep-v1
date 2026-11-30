@@ -129,7 +129,6 @@
   inset: 0;
   background: linear-gradient(180deg, rgba(0,0,0,.66) 0%, rgba(0,0,0,.57) 34%, rgba(0,0,0,.59) 63%, rgba(0,0,0,.76) 100%);
 }
-.keep-first-play__notice { color: #8D7B6A; }
 .keep-first-play--photo .keep-wordmark { color: #f7f5f2; }
 .keep-first-play--photo .keep-first-play__eyebrow { color: #f7f5f2; }
 .keep-first-play--photo .keep-first-play__name { text-shadow: 0 2px 24px rgba(0,0,0,.2); }
@@ -139,6 +138,5 @@
   color: #211c1a;
 }
 .keep-first-play--photo .keep-first-play__open:hover { background: #e6ded3; border-color: #e6ded3; }
-.keep-first-play--photo .keep-first-play__notice { color: #f0e7dc; }
 .keep-first-play--photo .keep-first-play__creator-exit { color: #f0e7dc; }
 .keep-first-play--photo :is(button):focus-visible { outline-color: #f7f5f2; }
