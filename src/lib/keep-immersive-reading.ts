@@ -120,3 +120,11 @@ export function letterAtTime(letter: LetterWord[][], time: number, finished = fa
   return letter.map(passage => passage.filter(word => word.start <= time + 0.001))
     .filter(passage => passage.length > 0);
 }
+
+/** A continuous left-to-right reveal, bounded by the original spoken word.
+ *  It finishes within the authored interval and never advances on a pause. */
+export function letterWordRevealAtTime(word: LetterWord, time: number): number {
+  if (!Number.isFinite(time)) return 0;
+  const duration = Math.min(.24, Math.max(.001, word.end - word.start));
+  return Math.min(1, Math.max(0, (time - word.start) / duration));
+}

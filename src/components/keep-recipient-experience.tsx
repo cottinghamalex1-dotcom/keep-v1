@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
@@ -8,7 +8,7 @@ import { KeepReturnCover } from "@/components/keep-return-cover";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
-import { makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
+import { makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
@@ -510,7 +510,7 @@ export function KeepRecipientExperience({
         setListening(false);
         setListenComplete(true);
       }
-    }, 50);
+    }, 16);
   };
 
   if (stage === "reveal" || (publicCover && stage === "choose") || (stage === "experience" && experience === "watch")) {
@@ -681,10 +681,18 @@ function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDurat
   listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
+  // Reuse settled word elements. The visible word changes only its reveal,
+  // not its layout, so earlier lines remain still as the next word appears.
+  const settledWords = useMemo(() => letter.map(passage => passage.map((word, index) =>
+    <Fragment key={index}>{index > 0 ? " " : ""}<span className="keep-living-letter__word">
+      <span className="keep-living-letter__ink">{word.text}</span>
+    </span></Fragment>
+  )), [letter]);
   const [started, setStarted] = useState(false);
   const scroll = useRef<HTMLDivElement>(null);
   const pen = useRef<HTMLSpanElement>(null);
   const scrollGoal = useRef<number | null>(null);
+  const scrollFrame = useRef<number | null>(null);
   const pauseControl = useRef<HTMLButtonElement>(null);
   const resumeControl = useRef<HTMLButtonElement>(null);
   const wasPlaying = useRef(false);
@@ -699,36 +707,78 @@ function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDurat
     if (listening || progress > 0) setStarted(true);
   }, [listening, progress]);
 
-  // The audio element, not a CSS animation timer, is the source of truth.
-  // Sample more frequently than native timeupdate so the handwriting feels
-  // fluid, but never advance through a music intro, buffer, or pause.
+  // Sample on paint frames and derive the reveal from the actual voice clock.
+  // Nothing runs ahead during the music lead, buffering, a pause, or a seek.
   useEffect(() => {
     if (!immersive || !audioUrl) return;
+    let frame = 0;
+    let lastTime = -1;
     const sample = () => {
       const el = audioRef.current;
-      if (!el || el.paused || el.ended) return;
-      const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
-      onProgress(Math.min(100, el.currentTime / duration * 100));
+      if (el && !el.paused && !el.ended && el.currentTime !== lastTime) {
+        lastTime = el.currentTime;
+        const duration = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : seconds;
+        onProgress(Math.min(100, el.currentTime / duration * 100));
+      }
+      frame = window.requestAnimationFrame(sample);
     };
-    const interval = window.setInterval(sample, 50);
-    return () => window.clearInterval(interval);
+    frame = window.requestAnimationFrame(sample);
+    return () => window.cancelAnimationFrame(frame);
   }, [immersive, audioUrl, audioRef, seconds, onProgress]);
 
-  // Keep the writing point comfortably below the center. Move only when
-  // another line forms (or a seek changes the position), never on each tick.
+  // Follow the writing point using one continuous, retargetable glide.
+  // A new line changes the destination, rather than restarting native smooth
+  // scroll on every word. Pauses preserve position; a paused seek snaps to it.
+  useEffect(() => () => {
+    if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = null;
+  }, []);
   useEffect(() => {
     const viewport = scroll.current;
     const cursor = pen.current;
-    if (!viewport || introduction) { scrollGoal.current = null; return; }
-    if (!cursor) { viewport.scrollTop = 0; scrollGoal.current = null; return; }
+    const stop = () => {
+      if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
+      scrollFrame.current = null;
+    };
+    if (!viewport || introduction || !cursor) {
+      stop();
+      if (viewport && !cursor) viewport.scrollTop = 0;
+      scrollGoal.current = null;
+      return;
+    }
     const top = viewport.getBoundingClientRect().top;
-    const goal = Math.max(0, viewport.scrollTop + cursor.getBoundingClientRect().bottom - top - viewport.clientHeight * .62);
-    if (scrollGoal.current !== null && Math.abs(goal - scrollGoal.current) < 12) return;
-    scrollGoal.current = goal;
+    const rawGoal = viewport.scrollTop + cursor.getBoundingClientRect().bottom - top - viewport.clientHeight * .62;
+    const goal = Math.max(0, Math.min(rawGoal, viewport.scrollHeight - viewport.clientHeight));
+    const changed = scrollGoal.current === null || Math.abs(goal - scrollGoal.current) >= 12;
+    if (changed) scrollGoal.current = goal;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (typeof viewport.scrollTo === "function") viewport.scrollTo({ top: goal, behavior: reduced ? "auto" : "smooth" });
-    else viewport.scrollTop = goal;
-  }, [wordCount, introduction, complete]);
+    if (reduced || (!immersive && !complete)) {
+      stop();
+      if (changed || reduced) viewport.scrollTop = goal;
+      return;
+    }
+    if (scrollFrame.current !== null || Math.abs((scrollGoal.current ?? goal) - viewport.scrollTop) < 1) return;
+    let lastFrame = performance.now();
+    const glide = (now: number) => {
+      if (scroll.current !== viewport || scrollGoal.current === null) {
+        scrollFrame.current = null;
+        return;
+      }
+      const target = scrollGoal.current;
+      const distance = target - viewport.scrollTop;
+      if (Math.abs(distance) <= 1) {
+        viewport.scrollTop = target;
+        scrollFrame.current = null;
+        return;
+      }
+      const dt = Math.max(1, Math.min(64, now - lastFrame));
+      lastFrame = now;
+      const step = Math.min(Math.abs(distance), Math.max(1, Math.abs(distance) * (1 - Math.exp(-dt / 115))));
+      viewport.scrollTop += Math.sign(distance) * step;
+      scrollFrame.current = window.requestAnimationFrame(glide);
+    };
+    scrollFrame.current = window.requestAnimationFrame(glide);
+  }, [wordCount, introduction, immersive, complete]);
 
   useEffect(() => {
     if (immersive) pauseControl.current?.focus({ preventScroll: true });
@@ -763,13 +813,20 @@ function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDurat
           {visible.map((passage, i) => {
             const current = i === visible.length - 1;
             const last = passage[passage.length - 1]!;
-            return <p key={i} className="keep-living-letter__paragraph">
-              {current ? <>{passage.slice(0, -1).map(word => word.text).join(" ")}{passage.length > 1 ? " " : ""}
-                <span key={passage.length} className={immersive ? "keep-living-letter__ink" : undefined}
-                  style={{ animationDuration: `${Math.min(.24, Math.max(.04, last.end - last.start))}s` }}>{last.text}</span>
-                <span ref={pen} className={immersive ? "keep-living-letter__pen" : "keep-living-letter__anchor"} aria-hidden="true" />
-              </> : passage.map(word => word.text).join(" ")}
-            </p>;
+            const lastIndex = passage.length - 1;
+            const reveal = complete ? 1 : letterWordRevealAtTime(last, elapsed);
+            const words = settledWords[i]?.slice(0, current ? lastIndex : passage.length) ?? [];
+            if (current) words.push(
+              <Fragment key={lastIndex}>{lastIndex > 0 ? " " : ""}
+                <span className="keep-living-letter__word">
+                  <span className="keep-living-letter__ink"
+                    style={reveal < 1 ? { clipPath: `inset(0 ${(1 - reveal) * 100}% 0 0)` } : undefined}>{last.text}</span>
+                  <span ref={pen} className={immersive ? "keep-living-letter__pen" : "keep-living-letter__anchor"}
+                    style={{ left: `${reveal * 100}%` }} aria-hidden="true" />
+                </span>
+              </Fragment>
+            );
+            return <p key={i} className="keep-living-letter__paragraph">{words}</p>;
           })}
         </article>
       </div>}

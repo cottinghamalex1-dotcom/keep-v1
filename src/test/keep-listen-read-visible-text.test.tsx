@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
-import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
+import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
 
 const first = "Trevor, you have been such a true friend through every season of life.";
 const second = "I will always remember how you showed up when it mattered most.";
@@ -121,6 +121,33 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
   });
 
+  it("reveals ink continuously on the audio clock without replacing the written word", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen" />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", { configurable: true, value: 30 });
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    voice.currentTime = 1.04;
+    fireEvent.timeUpdate(voice);
+    const ink = container.querySelector<HTMLElement>(".keep-living-letter__ink")!;
+    const initialClip = ink.style.clipPath;
+    expect(initialClip).toMatch(/inset/);
+    voice.currentTime = 1.12;
+    fireEvent.timeUpdate(voice);
+    expect(container.querySelector(".keep-living-letter__ink")).toBe(ink);
+    expect(ink.style.clipPath).not.toBe(initialClip);
+    const pausedClip = ink.style.clipPath;
+    fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
+    expect(ink.style.clipPath).toBe(pausedClip);
+    fireEvent.click(screen.getByRole("button", { name: "Resume narration" }));
+    voice.currentTime = 1.4;
+    fireEvent.timeUpdate(voice);
+    expect(container.querySelector(".keep-living-letter__ink")).toBe(ink);
+    expect(ink.style.clipPath).toBe("");
+    expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain("Trevor, you");
+  });
+
   it("uses the saved message when caption timing is missing", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -161,6 +188,14 @@ describe("reading-specific cue selection", () => {
 });
 
 describe("living letter timing", () => {
+  it("interpolates the reveal smoothly without overshooting the spoken word's timing", () => {
+    const word = { text: "Love", start: 1, end: 1.2 };
+    expect(letterWordRevealAtTime(word, .99)).toBe(0);
+    expect(letterWordRevealAtTime(word, 1.05)).toBeCloseTo(.25);
+    expect(letterWordRevealAtTime(word, 1.1)).toBeCloseTo(.5);
+    expect(letterWordRevealAtTime(word, 1.2)).toBe(1);
+    expect(letterWordRevealAtTime(word, 2)).toBe(1);
+  });
   it("paces words inside the original caption intervals and preserves silence", () => {
     const letter = makeTimedLetter(cues, [first, second], 30);
     const text = (time: number) => letterAtTime(letter, time).flat().map(word => word.text).join(" ");

@@ -44,6 +44,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  overflow-anchor: none;
   scrollbar-width: none;
   mask-image: linear-gradient(to bottom, transparent 0%, black 12%, black 85%, transparent 100%);
 }
@@ -63,13 +64,25 @@
   letter-spacing: -.022em;
 }
 .keep-living-letter__paragraph:last-child { margin-bottom: 0; }
+/* Reserve each word's full width before revealing its ink. The visible
+   portion and pen position are both driven by the narration clock. */
+.keep-living-letter__word {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
 .keep-living-letter__ink {
   display: inline-block;
-  animation: keep-letter-write .18s steps(7, end) both;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
-@keyframes keep-letter-write {
-  from { clip-path: inset(0 100% 0 0); opacity: .65; }
-  to { clip-path: inset(0 0 0 0); opacity: 1; }
+.keep-living-letter__word .keep-living-letter__anchor,
+.keep-living-letter__word .keep-living-letter__pen {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 .keep-living-letter__anchor, .keep-living-letter__pen {
   display: inline-block;
@@ -177,7 +190,9 @@
 }
 @keyframes keep-letter-controls-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
-  .keep-living-letter__ink, .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
+  .keep-living-letter__ink { clip-path: none !important; }
+  .keep-living-letter__word .keep-living-letter__pen { left: 100% !important; }
+  .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
   .keep-living-letter__play { transition: none; }
   .keep-living-letter__play:active { transform: none; }
 }
