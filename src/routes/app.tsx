@@ -125,6 +125,8 @@ function KeepDashboard() {
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
+    // The My Keeps entry opens this same sign-in card, then returns to the collection.
+    if (destination === "my-keeps") { window.location.replace("/my-keeps"); return; }
     if (destination === "admin" || destination === "support") window.location.replace("/" + destination);
     if (destination === "collaboration") {
       const token = sessionStorage.getItem(COLLABORATION_SIGN_IN_TOKEN);
