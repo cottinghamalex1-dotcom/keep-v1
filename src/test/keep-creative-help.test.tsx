@@ -43,12 +43,12 @@ describe("contextual creative concierge", () => {
     const onOpen = vi.fn();
     render(<KeepCreativeHelp stage="getting-started" inMenu onOpen={onOpen} />);
     const menu = screen.getByRole("button", { name: "Open navigation menu" });
-    expect(screen.queryByRole("button", { name: "Need a hand?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     menu.focus();
     fireEvent.click(menu);
     expect(screen.getByRole("dialog", { name: "Keep app navigation" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    fireEvent.click(screen.getByRole("button", { name: "Help creating this Keep" }));
     expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Need a hand?" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Where do I start/ })).toBeInTheDocument();
@@ -60,7 +60,7 @@ describe("contextual creative concierge", () => {
   it("keeps the menu available without offering help when help is locked", () => {
     render(<KeepCreativeHelp stage="recording" inMenu disabled />);
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
-    expect(screen.queryByRole("button", { name: "Need a hand?" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
   });
   it("never opens a modal or modifies a draft automatically; offers a dismissible nudge", () => {

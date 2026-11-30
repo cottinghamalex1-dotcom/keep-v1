@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CircleHelp, Gift, Home, Layers, Menu, Plus, UserRound, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, Gift, Home, Layers, Menu, Plus, Sparkles, UserRound, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import "./keep-app-menu.css";
@@ -113,6 +113,11 @@ export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
                 className={`${linkClass} keep-app-menu__option--primary`}>
                 <MenuIcon icon={Plus} /><span className="keep-app-menu__label">Create a new Keep</span><MenuArrow />
               </a>
+              {onCreativeHelp && <button type="button" className="keep-app-menu__creative-help"
+                onClick={() => { pendingHelp.current = true; close(); }}>
+                <Sparkles className="keep-app-menu__creative-help-icon" aria-hidden="true" strokeWidth={1.65} />
+                <span className="keep-app-menu__label">Help creating this Keep</span><MenuArrow />
+              </button>}
               <a href="/my-keeps" onClick={close} className={linkClass}>
                 <MenuIcon icon={Layers} /><span className="keep-app-menu__label">See all my Keeps</span><MenuArrow />
               </a>
@@ -122,10 +127,6 @@ export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
               onClick={event => { close(); if (onAccount) { event.preventDefault(); onAccount(); } }}>
               <MenuIcon icon={UserRound} /><span className="keep-app-menu__label">Account</span><MenuArrow />
             </a>
-            {onCreativeHelp && <button type="button" className={linkClass}
-              onClick={() => { pendingHelp.current = true; close(); }}>
-              <MenuIcon icon={CircleHelp} /><span className="keep-app-menu__label">Need a hand?</span><MenuArrow />
-            </button>}
             <a href="mailto:support@keep.com" className={linkClass} onClick={close}>
               <MenuIcon icon={CircleHelp} /><span className="keep-app-menu__label">Help &amp; Support</span><MenuArrow />
             </a>

@@ -112,6 +112,40 @@
   padding: 7px 10px;
 }
 
+/* Contextual help is a quiet secondary action for the Keep already in progress. */
+.keep-app-menu__creative-help {
+  display: flex;
+  width: calc(100% - 10px);
+  min-height: 44px;
+  margin-left: 10px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  color: #725A43;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.keep-app-menu__creative-help:hover {
+  background: #F3EBE1;
+  color: #382E26;
+}
+
+.keep-app-menu__creative-help:focus-visible {
+  outline: 2px solid #8D745C;
+  outline-offset: 2px;
+}
+
+.keep-app-menu__creative-help-icon {
+  flex: 0 0 17px;
+  width: 17px;
+  height: 17px;
+}
+
 /* A single dark, finely framed primary action, just like the home CTA. */
 .keep-app-menu__option--primary,
 .keep-app-menu__option--primary:hover {

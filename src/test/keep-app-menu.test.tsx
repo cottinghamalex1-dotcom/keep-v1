@@ -22,10 +22,30 @@ describe("Keep creator app navigation", () => {
     expect(screen.getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/app#account");
     expect(screen.getByRole("link", { name: "Help & Support" }).getAttribute("href")).toBe("mailto:support@keep.com");
 
+    expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     expect(screen.queryByText("Shop Basic Keep")).toBeNull();
     expect(screen.queryByText("Shop Signature Keep")).toBeNull();
     expect(screen.queryByText("Explore Keep packages")).toBeNull();
     expect(screen.queryByText("The experience")).toBeNull();
+  });
+
+  it("nests clearly labeled creative help immediately after Create a new Keep", () => {
+    const creativeHelp = vi.fn();
+    render(<KeepAppMenu onCreativeHelp={creativeHelp} />);
+    const trigger = screen.getByRole("button", { name: "Open navigation menu" });
+    fireEvent.click(trigger);
+    const create = screen.getByRole("link", { name: "+ Create a new Keep" });
+    const help = screen.getByRole("button", { name: "Help creating this Keep" });
+    const allKeeps = screen.getByRole("link", { name: "See all my Keeps" });
+    expect(create.nextElementSibling).toBe(help);
+    expect(help.nextElementSibling).toBe(allKeeps);
+    expect(screen.getByRole("link", { name: "Help & Support" })).toHaveAttribute("href", "mailto:support@keep.com");
+    fireEvent.click(screen.getByRole("button", { name: "My Keeps" }));
+    expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "My Keeps" }));
+    fireEvent.click(screen.getByRole("button", { name: "Help creating this Keep" }));
+    expect(creativeHelp).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
   });
 
   it("supports the submenu, Escape and closing without leaving the creator flow", () => {
