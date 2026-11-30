@@ -88,7 +88,7 @@ export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, mus
         }}>
           <KeepReadingMusic musicMood={musicMood} expanded={panel === "music"} onExpandedChange={open => setPanel(open ? "music" : null)} />
           <button type="button" className="keep-read__tool keep-read__settings-trigger" aria-expanded={panel === "settings"} aria-controls={settingsId} onClick={() => setPanel(panel === "settings" ? null : "settings")}>
-            <span aria-hidden="true" className="keep-read__aa">Aa</span> Reading settings <ChevronDown size={13} aria-hidden="true" />
+            Reading settings <ChevronDown size={13} aria-hidden="true" />
           </button>
           <div id={settingsId} hidden={panel !== "settings"} className="keep-read__panel keep-read__settings">
             <div className="keep-read__panel-heading">

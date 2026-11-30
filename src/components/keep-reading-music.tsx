@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronDown, Music2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
 import { claimSoundtrackFocus, releaseSoundtrackFocus, lockOriginalAudioRate } from "@/lib/keep-audio-rate";
 
@@ -95,9 +95,9 @@ export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Prop
       onPause={e => { releaseSoundtrackFocus(e.currentTarget); setPlaying(false); }} onPlay={() => setPlaying(true)}
       onError={() => setError("This soundtrack could not load. Please try again.")} />
     <button type="button" className="keep-read__tool keep-read__music-trigger" aria-expanded={open} aria-controls={panelId}
+      aria-description={playing ? "Background music is playing" : undefined}
       onClick={() => { if (onExpandedChange) onExpandedChange(!open); else setLocalExpanded(!open); }}>
-      <Music2 size={15} strokeWidth={1.6} aria-hidden="true" /> Music
-      {playing && <span className="keep-read__music-indicator" aria-label="Playing" />}
+      Music
       <ChevronDown size={13} aria-hidden="true" />
     </button>
     <section id={panelId} hidden={!open} className="keep-read__panel keep-read__music-panel" aria-label="Optional background music">

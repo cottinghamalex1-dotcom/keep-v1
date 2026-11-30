@@ -49,8 +49,6 @@
 .keep-read__tool[aria-expanded="true"] { color: var(--read-ink); }
 .keep-read__music-trigger { grid-column: 1; grid-row: 1; justify-self: start; }
 .keep-read__settings-trigger { grid-column: 2; grid-row: 1; justify-self: end; }
-.keep-read__aa { font-family: var(--font-display), Georgia, serif; font-size: 20px; line-height: 1; letter-spacing: -.05em; }
-.keep-read__music-indicator { width: 5px; height: 5px; border-radius: 50%; background: var(--read-accent); }
 .keep-read__panel {
   grid-column: 1 / -1;
   grid-row: 2;

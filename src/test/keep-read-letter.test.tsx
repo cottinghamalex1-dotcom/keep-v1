@@ -19,6 +19,13 @@ it("opens directly to the letter, with discreet optional music and a personal si
   expect(screen.getByText("With love,")).toBeTruthy();
   expect(screen.getByText("Alex")).toHaveClass("keep-read__signature");
   const music = screen.getByRole("button", { name: "Music" });
+  const settings = screen.getByRole("button", { name: "Reading settings" });
+  for (const [trigger, label] of [[music, "Music"], [settings, "Reading settings"]] as const) {
+    expect(trigger.textContent?.trim()).toBe(label);
+    expect(trigger.querySelectorAll("svg")).toHaveLength(1);
+    expect(trigger.querySelector("svg")).toHaveClass("lucide-chevron-down");
+  }
+  expect(container.querySelector(".keep-read__aa, .keep-read__music-indicator")).toBeNull();
   expect(music).toHaveAttribute("aria-expanded", "false");
   expect(container.querySelector("audio")?.autoplay).toBe(false);
   fireEvent.click(music);
