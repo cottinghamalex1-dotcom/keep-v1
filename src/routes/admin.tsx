@@ -6,6 +6,7 @@ import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
+import { KeepAdminEngraving, KeepAdminEngravingTest } from "@/components/keep-admin-engraving";
 import "@/components/keep-account.css";
 import "@/components/keep-admin.css";
 
@@ -52,10 +53,11 @@ const encodeCsv = (value: unknown) => {
 const label = "keep-admin-field-label";
 const control = "keep-admin-field";
 
-function OrderCard({ row, purchase, keepToken, onPatch, saving }: {
+function OrderCard({ row, purchase, keepToken, onPatch, saving, verifiedSession }: {
   row: Fulfillment; purchase?: Purchase | undefined; keepToken?: string | undefined;
   onPatch: (id:string, changes: Partial<Fulfillment>) => Promise<void>;
   saving: boolean;
+  verifiedSession: () => Promise<KeepSession>;
 }) {
   const [fields, setFields] = useState({
     engraving_1:row.engraving_1,
@@ -91,8 +93,9 @@ function OrderCard({ row, purchase, keepToken, onPatch, saving }: {
         <span>{stepLabel}</span>
       </label>)}
     </div>
+    <KeepAdminEngraving purchaseId={row.purchase_id} enabled={canEdit && !saving} verifiedSession={verifiedSession}/>
     <div className="keep-admin-form-grid">
-      <label className={label}>Engraving — card 1
+      <label className={label}>Legacy engraving note (not used in SVG)
         <textarea rows={2} maxLength={80} className={control + " mt-2 normal-case tracking-normal"} value={fields.engraving_1} disabled={locked || row.engraved || !(row.engraving_required || row.package_tier==="signature" || purchase?.basic_engraving_upgrade)} onChange={e=>set("engraving_1",e.target.value)} placeholder={row.package_tier==="basic"?"Keep logo only":"Engraved message"}/>
       </label>
       <div className="keep-admin-card-detail">
@@ -285,10 +288,11 @@ function KeepAdmin() {
                 <span className="keep-admin-icon"><ShoppingBag size={21} aria-hidden="true"/></span>
                 <div><h2 id="keep-admin-orders-title">Orders</h2><p>Review purchases and manage card fulfillment.</p></div>
               </div>
+              <KeepAdminEngravingTest/>
               <label className="keep-admin-search"><span className="sr-only">Find an order</span><Search size={18} aria-hidden="true"/><input className={control} placeholder="Order number, email, recipient…" value={orderSearch} onChange={e => setOrderSearch(e.target.value)}/></label>
               {queue.length === 0 ? <AdminEmpty icon={PackageCheck} title="No orders yet" description="Verified paid purchases appear here after checkout verification."/> :
                 visibleOrders.length === 0 ? <AdminEmpty icon={Search} title="No matching orders" description="Try another order number, email, or recipient."/> :
-                visibleOrders.map(row => { const purchase = purchases.find(p => p.id === row.purchase_id); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keepToken={purchase?.keep_id ? tokens[purchase.keep_id] : undefined} saving={working === row.purchase_id} onPatch={patchOrder}/>; })}
+                visibleOrders.map(row => { const purchase = purchases.find(p => p.id === row.purchase_id); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keepToken={purchase?.keep_id ? tokens[purchase.keep_id] : undefined} saving={working === row.purchase_id} onPatch={patchOrder} verifiedSession={verifiedSession}/>; })}
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
             </section> : section === "support" ? <section aria-labelledby="keep-admin-support-title" className="keep-admin-section">
               <div className="keep-admin-section-heading">

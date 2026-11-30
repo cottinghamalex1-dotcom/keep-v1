@@ -26,3 +26,15 @@ export function orderedEngravingLines(engraving: readonly string[], layout?: Car
   const values = engravingValues(engraving, layout);
   return engravingLayout(layout).order.map(field => values[field].trim()).filter(Boolean);
 }
+
+/** One authored footer split shared by the customer mockup and physical artwork. */
+export function engravingFooter(engraving: readonly string[], layout?: CardEngravingLayout) {
+  const lines = orderedEngravingLines(engraving, layout);
+  const split = Math.max(1, Math.floor(lines.length / 2));
+  return {
+    lines,
+    leftDetails: lines.slice(0, split).join(" • "),
+    rightDetails: lines.slice(split).join(" • "),
+    denseDetails: lines.join(" ").length > 105,
+  };
+}
