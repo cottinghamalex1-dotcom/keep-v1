@@ -86,6 +86,13 @@ describe("shared creator film preview", () => {
     expect(tools).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
+    const help = screen.getByRole("button", { name: "Help" });
+    expect(screen.getByRole("button", { name: "Back" }).nextElementSibling).toContainElement(help);
+    fireEvent.click(help);
+    expect(screen.getByRole("dialog", { name: "Need a hand?" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Something sounds or looks wrong/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close help" }));
     expect(within(tools).getAllByRole("button").map((button) => button.textContent)).toEqual(["Photos", "Captions", "Music", "Voice", "Style"]);
     expect(within(tools).queryByRole("button", { name: "Words" })).not.toBeInTheDocument();
     fireEvent.click(within(tools).getByRole("button", { name: "Captions" }));

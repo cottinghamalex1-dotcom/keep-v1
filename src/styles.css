@@ -3077,3 +3077,49 @@ label.keep-message-paragraph__head {
 .keep-creative-help-nudge { position:absolute; z-index:39; right:0; top:calc(100% + 8px); display:grid; gap:5px; width:min(245px,75vw); padding:12px; border-radius:14px; border:1px solid #dfd5cb; background:#fbf8f3; color:#3e332a; box-shadow:0 10px 28px #32271c26; text-align:left; font-size:11px; white-space:normal; }
 .keep-creative-help-nudge strong { font-size:12px; font-weight:600; }
 .keep-studio .keep-creative-help-nudge { right:auto; left:0; }
+
+/* The studio has standalone help, never the app navigation drawer. */
+.keep-creative-help-direct {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  color: #F7F5F2;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 500;
+  cursor: pointer;
+}
+.keep-creative-help-direct:hover { background: #ffffff12; }
+.keep-creative-help-direct:focus-visible { outline: 2px solid #E8E1D7; outline-offset: -2px; }
+.keep-creative-help-direct:disabled { opacity: .5; cursor: not-allowed; }
+@media (max-width: 480px) {
+  .keep-studio-header { padding-inline: 10px; gap: 4px; }
+  .keep-studio-header__leading, .keep-studio-header__actions { gap: 2px; flex-shrink: 0; }
+  .keep-studio-header button[aria-label="Back"],
+  .keep-studio-header button[aria-label="Undo"],
+  .keep-studio-header button[aria-label="Redo"],
+  .keep-studio-header button[aria-label="Collaboration space"] { width: 34px; flex-shrink: 0; }
+  .keep-studio-header__preview { padding-inline: 8px; }
+  .keep-studio-header__done { padding-inline: 8px; }
+}
+@media (max-width: 420px) {
+  .keep-studio-header__preview { width: 34px; padding-inline: 0; }
+  .keep-studio-header__preview span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}
+@media (max-width: 350px) {
+  .keep-studio-header { padding-inline: 6px; }
+  .keep-studio-header button[aria-label="Back"],
+  .keep-studio-header button[aria-label="Undo"],
+  .keep-studio-header button[aria-label="Redo"],
+  .keep-studio-header button[aria-label="Collaboration space"],
+  .keep-studio-header__preview { width: 32px; }
+  .keep-creative-help-direct { width: 36px; }
+  .keep-studio-header__done { gap: 3px; padding-inline: 6px; }
+  .keep-studio-header__done .lucide-check { display: none; }
+}

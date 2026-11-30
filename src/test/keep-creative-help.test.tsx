@@ -66,6 +66,33 @@ describe("contextual creative concierge", () => {
     await waitFor(() => expect(menu).toHaveFocus());
     expect(document.body.style.overflow).toBe("");
   });
+  it("opens editing help directly without mounting a navigation menu and returns focus", async () => {
+    const onOpen = vi.fn();
+    const recommend = vi.fn();
+    render(<KeepCreativeHelp stage="editing" trigger="button" onOpen={onOpen} onBeautiful={recommend} />);
+    const help = screen.getByRole("button", { name: "Help" });
+    expect(help).toHaveTextContent("Help");
+    expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
+    help.focus();
+    fireEvent.click(help);
+    expect(screen.getByRole("dialog", { name: "Need a hand?" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /How do I make it look right/ }));
+    expect(screen.getByText(/Tap Edit to open the Photos, Captions, Music, Voice and Style tools/)).toBeInTheDocument();
+    expect(recommend).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Close help" }));
+    await waitFor(() => expect(help).toHaveFocus());
+    expect(help).toHaveAttribute("aria-expanded", "false");
+  });
+  it("keeps direct help visible but disabled when help is locked", () => {
+    render(<KeepCreativeHelp stage="editing" trigger="button" disabled />);
+    const help = screen.getByRole("button", { name: "Help" });
+    expect(help).toBeDisabled();
+    fireEvent.click(help);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
+  });
   it("keeps the menu available without offering help when help is locked", () => {
     render(<KeepCreativeHelp stage="recording" disabled />);
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));

@@ -2134,7 +2134,7 @@ function KeepApp() {
     toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
   };
   const creativeHelp = () => <KeepCreativeHelp
-    key={screen} stage={creativeHelpStage(screen)} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
+    key={screen} stage={creativeHelpStage(screen)} trigger={screen === "editor" ? "button" : "menu"} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
     disabled={helpLocked || viewingDemo}
     stepKey={screen === "interview" ? q : screen}
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
@@ -2772,12 +2772,12 @@ function KeepApp() {
         </Button>
       </div>}
       <div className="keep-studio-header flex items-center justify-between px-5 pt-[max(14px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
-        <div className="flex items-center gap-1">
+        <div className="keep-studio-header__leading flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{creativeHelp()}{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
+        <div className="keep-studio-header__actions flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
-          <Button variant="bare" size="sm" className="text-muted-foreground" disabled={busy || publishing} onClick={openCreatorPreview}><Play className="size-4" /> Preview</Button>
-          <Button variant="keep" size="sm" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</Button>
+          <Button variant="bare" size="sm" className="keep-studio-header__preview text-muted-foreground" aria-label="Preview" disabled={busy || publishing} onClick={openCreatorPreview}><Play className="size-4" /> <span>Preview</span></Button>
+          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</Button>
         </div>
       </div>
 

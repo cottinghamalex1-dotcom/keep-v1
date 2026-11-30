@@ -32,6 +32,8 @@ type Props = {
   mode?: HelpMode | undefined;
   /** Optional header slot for a child step whose help is owned by that step. */
   menuTarget?: HTMLElement | null | undefined;
+  /** The video editor uses an explicit Help button instead of app navigation. */
+  trigger?: "menu" | "button";
   disabled?: boolean | undefined;
   idle?: boolean | undefined;
   issue?: Issue | undefined;
@@ -113,7 +115,7 @@ const topics: Record<HelpStage, [string, string, string][]> = {
     [
       "How do I make it look right?",
       "Keep editing simple",
-      "Start with a natural photo style, gentle dissolves, readable captions and music that feels right for the occasion. Your voice should remain the focus. Preview before finalizing.",
+      "Tap Edit to open the Photos, Captions, Music, Voice and Style tools. Start with a natural photo style, readable captions and music that feels right. Your voice should remain the focus. Use Undo if you change your mind, and Preview before finalizing.",
     ],
     [
       "Something sounds or looks wrong",
@@ -177,6 +179,7 @@ export function KeepCreativeHelp({
   stage,
   mode = "Solo",
   menuTarget,
+  trigger = "menu",
   disabled,
   idle,
   issue,
@@ -392,7 +395,20 @@ export function KeepCreativeHelp({
   };
   const menu = (
       <span ref={anchorRef} className="keep-creative-help-anchor">
-        <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />
+        {trigger === "button" ? (
+          <button
+            type="button"
+            aria-label="Help"
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            disabled={disabled}
+            onClick={show}
+            className="keep-creative-help-direct"
+          >
+            <CircleHelp size={19} aria-hidden="true" />
+            <span>Help</span>
+          </button>
+        ) : <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />}
         {prompt && !disabled && (
           <span className="keep-creative-help-nudge" role="status">
             <strong>
@@ -433,7 +449,7 @@ export function KeepCreativeHelp({
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             anchorRef.current
-              ?.querySelector<HTMLButtonElement>('button[aria-label="Open navigation menu"]')
+              ?.querySelector<HTMLButtonElement>(trigger === "button" ? 'button[aria-label="Help"]' : 'button[aria-label="Open navigation menu"]')
               ?.focus();
           }}
           onEscapeKeyDown={(e) => {
