@@ -115,7 +115,9 @@ async function sendReady(keepId:string,ownerId:string) {
   // and verify that a completed render is actually accessible.
   const keep=ensure(await admin.from("keeps").select("published_project").eq("id",keepId).eq("owner_id",ownerId)
     .eq("status","ready").not("published_at","is",null).maybeSingle());
-  if(!keep?.published_project)return;
+  // Only a finished collaborative Keep needs a ready announcement. A solo
+  // Keep may still have an old audience saved before its recording mode changed.
+  if(keep?.published_project?.voiceMode!=="together")return;
   const hashes=await Promise.all([renderRevisionHash(keep.published_project),...LEGACY_RENDER_COMPOSITION_VERSIONS.map(v=>renderRevisionHash(keep.published_project,v))]);
   const films=ensure(await admin.from("keep_render_jobs").select("render_path").eq("keep_id",keepId).eq("owner_id",ownerId)
     .eq("status","ready").in("revision_hash",hashes).not("render_path","is",null).limit(1))??[];

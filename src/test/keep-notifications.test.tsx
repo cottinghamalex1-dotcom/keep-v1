@@ -32,7 +32,7 @@ describe("optional gift notifications",()=>{
   it("defaults to no notifications, saves only explicit preferences, and offers creator inclusion",async()=>{
     vi.mocked(loadKeepNotificationSettings).mockResolvedValue(defaults);
     vi.mocked(saveKeepNotificationSettings).mockResolvedValue({...defaults,readyEmails:["creator@example.com","helper@example.com"],firstOpen:true});
-    render(<KeepNotificationSettingsPanel keepId="keep-1"/>);
+    render(<KeepNotificationSettingsPanel keepId="keep-1" allowReadyNotifications={true}/>);
     fireEvent.click(screen.getByRole("button",{name:/Notifications/}));
     const check=await screen.findByRole("checkbox");
     expect(check).not.toBeChecked();
@@ -45,9 +45,24 @@ describe("optional gift notifications",()=>{
     await waitFor(()=>expect(saveKeepNotificationSettings).toHaveBeenCalledWith("keep-1",["creator@example.com","helper@example.com"],true));
     expect(await screen.findByRole("button",{name:"Preferences saved"})).toBeInTheDocument();
   });
+  it("shows only the first-experience opt-in for solo Keeps and clears any pending ready recipients on save",async()=>{
+    vi.mocked(loadKeepNotificationSettings).mockResolvedValue({...defaults,readyEmails:["helper@example.com"]});
+    vi.mocked(saveKeepNotificationSettings).mockResolvedValue({...defaults,firstOpen:true});
+    render(<KeepNotificationSettingsPanel keepId="keep-1" allowReadyNotifications={false}/>);
+    fireEvent.click(screen.getByRole("button",{name:/Notifications/}));
+    const check=await screen.findByRole("checkbox",{name:/Tell me when my Keep is first experienced/});
+    expect(screen.queryByText("Let everyone know when it’s ready")).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Include me"})).not.toBeInTheDocument();
+    expect(check).not.toBeChecked();
+    fireEvent.click(check);
+    fireEvent.click(screen.getByRole("button",{name:"Save notification preferences"}));
+    await waitFor(()=>expect(saveKeepNotificationSettings).toHaveBeenCalledWith("keep-1",[],true));
+    expect(await screen.findByRole("button",{name:"Preferences saved"})).toBeInTheDocument();
+  });
   it("locks sent ready notices and prior first experiences",async()=>{
     vi.mocked(loadKeepNotificationSettings).mockResolvedValue({...defaults,readyEmails:["helper@example.com"],readyState:"sent",firstExperiencedAt:"2026-11-29T13:00:00Z"});
-    render(<KeepNotificationSettingsPanel keepId="keep-1"/>);
+    render(<KeepNotificationSettingsPanel keepId="keep-1" allowReadyNotifications={true}/>);
     fireEvent.click(screen.getByRole("button",{name:/Notifications/}));
     expect(await screen.findByRole("textbox")).toBeDisabled();
     expect(screen.getByRole("checkbox")).toBeDisabled();

@@ -8,7 +8,7 @@ import type { GiftActivity } from "@/lib/keep-gift-activity";
 export type KeepLibraryItem = {
   id: string; recipient_name: string | null; occasion?: string | null;
   status: string; recipient_token: string; published_at: string | null;
-  created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null;
+  created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null; voice_mode?: string|null;
   published_project?: KeepDetailsProject | null;
   cover_photo_id?: string | null;
 };

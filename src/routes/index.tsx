@@ -2988,7 +2988,7 @@ function KeepApp() {
       <KeepFinalTouchNavigation />
       {!project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
       <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} />
-      {project.publicationId&&!publishing&&<div className="mt-5"><KeepNotificationSettingsPanel key={project.publicationId} keepId={project.publicationId}/></div>}
+      {project.publicationId&&!publishing&&<div className="mt-5"><KeepNotificationSettingsPanel key={project.publicationId} keepId={project.publicationId} allowReadyNotifications={project.voiceMode==="together"}/></div>}
       <div className="keep-final-footer">
         <button type="button" className="keep-message-actions__primary w-full" disabled={publishing} aria-busy={publishing} onClick={() => void finishAndShare()}>
           <span>{publishing ? "Saving your Keep…" : project.publicationToken ? "Save changes & continue" : "Save my Keep"}</span>
