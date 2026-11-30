@@ -6,7 +6,7 @@ import * as lengthPolicy from "../../supabase/functions/keep-ai/length-policy";
 import * as interviewPolicy from "../../supabase/functions/keep-ai/interview-policy";
 function mockEdge(outputs: unknown[]) {
   let handler!: (request: Request) => Promise<Response>;
-  const requests: { instructions: string; input: string; text: { format: { name: string } } }[] = [];
+  const requests: { instructions: string; input: string; text: { format: { name: string; schema?: { properties: Record<string, unknown> } } } }[] = [];
   const fetch = vi.fn(async (_url: string, options: RequestInit) => {
     requests.push(JSON.parse(String(options.body)));
     return new Response(JSON.stringify({ output_text: JSON.stringify(outputs.shift()) }), { status: 200 });
@@ -59,13 +59,15 @@ describe("ideal-length revision and voice safeguards", () => {
     expect(edge.requests).toHaveLength(2);
     expect(JSON.parse(edge.requests[0]!.input)).toMatchObject({currentWordCount:700,preferredWordCount:320,validWordRange:[300,350]});
     expect(edge.requests[1]!.instructions).toContain("420 words");
+    expect(edge.requests[0]!.text.format.schema?.properties["paragraphs"]).toMatchObject({required:["p0","p1"],additionalProperties:false,properties:{p0:{type:"string",pattern:expect.stringContaining("{0,174}")},p1:{type:"string"}}});
+    expect(JSON.parse(edge.requests[1]!.input)).toMatchObject({previousRevision:[words(210),words(210)],paragraphWordTargets:[160,160]});
   });
   it("expands a short transcript when enough real material exists", async () =>{
-    const edge=mockEdge([revision([words(160),words(155)])]);
+    const edge=mockEdge([{paragraphs:{p0:words(160),p1:words(155)},changedIndexes:[0,1],note:"Refined."}]);
     const result=await edge.post({...request,messageParagraphs:[words(70),words(80)]});
     expect(result.status).toBe(200);
     expect((await result.json()).paragraphs).toEqual([words(160),words(155)]);
-    expect(edge.requests[0]!.instructions).toContain("never pad, repeat, or invent");
+    expect(edge.requests[0]!.instructions).toContain("Never pad, repeat, or invent");
   });
   it("does not rewrite an already ideal transcript", async () =>{
     const edge=mockEdge([]);
@@ -85,7 +87,14 @@ describe("ideal-length revision and voice safeguards", () => {
     const result=await edge.post({...request,messageParagraphs:[words(300),words(270)],revisionVoices});
     expect(await result.json()).toMatchObject({paragraphs:[words(160),words(160)]});
     expect(JSON.parse(edge.requests[0]!.input)).toMatchObject({revisionVoices,revisionScope:"message"});
-    expect(edge.requests[0]!.instructions).toContain("Never move a personal memory");
+    expect(edge.requests[0]!.instructions).toContain("Never transfer personal experiences");
+  });
+  it("leaves original words intact when both model attempts return an invalid structure", async()=>{
+    const paragraphs=[words(70),words(80)];
+    const edge=mockEdge([revision([words(320)]),revision([words(350)])]);
+    const result=await edge.post({...request,messageParagraphs:paragraphs});
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({paragraphs,changedIndexes:[],note:expect.stringContaining("original message is unchanged")});
   });
   it("never modifies an unselected paragraph or shifts a blank slot",async()=>{
     const edge=mockEdge([revision(["Changed incorrectly","Changed incorrectly","Better words"])]);
