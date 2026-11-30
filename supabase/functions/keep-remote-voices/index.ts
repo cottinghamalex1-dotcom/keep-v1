@@ -36,7 +36,7 @@ function normalizeFraming(value:unknown, duration?:number|null):Framing|null {
     typeof v==="number"&&Number.isFinite(v)?Math.min(max,Math.max(min,v)):fallback;
   const start=framing.videoStartSec, end=framing.videoEndSec;
   const trim=typeof start==="number" && typeof end==="number" && Number.isFinite(start) && Number.isFinite(end)
-    && start>=0 && end>start && end<=90.5 && (duration===undefined || (duration!==null && end<=duration+.15)) ? {videoStartSec:start,videoEndSec:end} : {};
+    && start>=0 && end>start && end<=7200 && (duration===undefined || (duration!==null && end<=duration+.15)) ? {videoStartSec:start,videoEndSec:end} : {};
   return {...trim,focusX:bounded(framing.focusX,0,100,50),focusY:bounded(framing.focusY,0,100,50),
     zoom:bounded(framing.zoom,1.03,1.35,1.08)};
 }
@@ -492,8 +492,8 @@ Deno.serve(async req => {
         return error(kind==="video"?"Please share a video under 40 MB.":"Please share a photo under 15 MB.");
       if(purpose==="selfie"&&(kind!=="video"||!Number.isInteger(paragraphIndex)||!scriptPart(invite,paragraphIndex!)))
         return error("Selfie videos must belong to one of your assigned speaking parts.",403);
-      if(kind==="video"&&(duration===null||!Number.isFinite(duration)||duration>(purpose==="selfie"?300:90.5)||duration<=0))
-        return error(purpose==="selfie"?"Please keep your selfie recording under five minutes.":"Please trim videos to 90 seconds or less.");
+      if(kind==="video"&&(duration===null||!Number.isFinite(duration)||duration>(purpose==="selfie"?300:7200)||duration<=0))
+        return error(purpose==="selfie"?"Please keep your selfie recording under five minutes.":"Choose a shorter source video, then trim your favorite 3–5 seconds in Keep.");
       if((invite.media_upload_attempts??0)>=60)return error("This link reached its upload limit. Ask for a fresh invitation.",429);
       if(purpose!=="selfie"&&guestMedia.filter(item=>(item.purpose??"moment")!=="selfie").length>=25)return error("You've shared 25 moments. The creator can add more from their own phone.");
       const mediaId=crypto.randomUUID();

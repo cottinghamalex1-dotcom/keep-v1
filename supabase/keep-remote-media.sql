@@ -12,7 +12,7 @@ create table if not exists public.keep_remote_media (
   original_name text not null,
   content_type text not null,
   size_bytes bigint not null check (size_bytes > 0 and size_bytes <= 41943040),
-  duration_seconds numeric check (duration_seconds is null or (duration_seconds > 0 and duration_seconds <= 90.5)),
+  duration_seconds numeric check (duration_seconds is null or (duration_seconds > 0 and duration_seconds <= 7200)),
   uploaded_at timestamptz not null default now()
 );
 create index if not exists keep_remote_media_invite_idx

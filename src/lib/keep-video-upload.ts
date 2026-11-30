@@ -1,6 +1,33 @@
-/** Short videos are recommended; original clips are preserved without automatic transcoding. */
-export const KEEP_VIDEO_RECOMMENDED_SECONDS = 10;
-export const KEEP_VIDEO_MAX_SECONDS = 90;
+/** Moment clips are short; the original source is preserved for framing. */
+export const KEEP_VIDEO_RECOMMENDED_SECONDS = 3;
+export const KEEP_VIDEO_MAX_SECONDS = 5;
+export const KEEP_VIDEO_LIMIT = 5;
+// The publishing schema supports source metadata up to two hours. This is a
+// technical source guard, not a recommended clip length.
+export const KEEP_VIDEO_MAX_SOURCE_SECONDS = 7200;
+
+export function isKeepVideoFile(file: Pick<File, "type" | "name">) {
+  return file.type.startsWith("video/") || /\.(mov|mp4|m4v|webm)$/i.test(file.name);
+}
+export function countKeepVideos(items: readonly { kind: string; isSelfie?: boolean | undefined }[]) {
+  return items.filter(item => item.kind === "video" && !item.isSelfie).length;
+}
+export function remainingKeepVideos(items: readonly { kind: string; isSelfie?: boolean | undefined }[]) {
+  return Math.max(0, KEEP_VIDEO_LIMIT - countKeepVideos(items));
+}
+export const KEEP_VIDEO_LIMIT_MESSAGE = "Each Keep can include up to five video clips. Choose photos for the rest.";
+
+export function needsKeepVideoTrim(item: { kind: string; isSelfie?: boolean | undefined; videoDurationSec?: number | undefined; videoStartSec?: number | undefined; videoEndSec?: number | undefined }) {
+  if (item.kind !== "video" || item.isSelfie) return false;
+  const duration = item.videoDurationSec;
+  if (!duration || !Number.isFinite(duration)) return true;
+  const start = item.videoStartSec ?? 0;
+  const end = item.videoEndSec ?? duration;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end > duration + .001) return true;
+  const length = end - start;
+  return length <= 0 || length > KEEP_VIDEO_MAX_SECONDS + .001 ||
+    (duration > KEEP_VIDEO_MAX_SECONDS && length < KEEP_VIDEO_RECOMMENDED_SECONDS - .001);
+}
 export const KEEP_VIDEO_MAX_SOURCE_BYTES = 100 * 1024 * 1024;
 export const KEEP_VIDEO_MAX_BYTES = KEEP_VIDEO_MAX_SOURCE_BYTES;
 export const KEEP_REMOTE_VIDEO_MAX_BYTES = 40 * 1024 * 1024;
@@ -9,7 +36,7 @@ export function checkKeepVideo(sizeBytes: number, durationSeconds: number, maxBy
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "This video appears to be empty.";
   if (sizeBytes > maxBytes) return `This video exceeds ${Math.round(maxBytes / 1024 / 1024)} MB. Trim the clip without reducing its resolution, then try again.`;
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) return "Couldn't read this video's length. Try a short MP4 or MOV clip.";
-  if (durationSeconds > KEEP_VIDEO_MAX_SECONDS + 0.5) return "This video is longer than 90 seconds. Trim it to a shorter moment in Photos and try again.";
+  if (durationSeconds > KEEP_VIDEO_MAX_SOURCE_SECONDS) return "This source video is too long to open. Choose a shorter original, then trim your favorite 3–5 seconds in Keep.";
   return null;
 }
 
