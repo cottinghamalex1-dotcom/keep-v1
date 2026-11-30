@@ -605,7 +605,7 @@ export function KeepRecipientExperience({
         aria-hidden={!watching} inert={!watching}>
         {/* Cinematic films must keep seeking and fullscreen within the page:
             a native video-only player cannot show the authored cover overlay. */}
-        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} playsInline={cinematicCover} preload={stage === "choose" ? "metadata" : "auto"}
+        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} controlsList="nofullscreen" playsInline={cinematicCover} preload={stage === "choose" ? "metadata" : "auto"}
           disablePictureInPicture={renderedCinematic} disableRemotePlayback={renderedCinematic}
           onLoadedMetadata={event => { setRenderedDuration(event.currentTarget.duration); if (renderedCinematic && watching) setOpeningSeconds(event.currentTarget.currentTime); }}
           onTimeUpdate={event => syncRenderedOpening(event.currentTarget.currentTime)}
