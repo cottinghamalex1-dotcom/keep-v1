@@ -20,6 +20,17 @@ describe("Keep autosave checkpoints",()=>{
     unmount();
     expect(loadDraft("keep-id")).toMatchObject({stage:"write",recipientName:"Emma",writtenText:"Unsubmitted words"});
   });
+  it("checkpoints summary edits and their original wording for device and account resume", async()=>{
+    const original="Celebrate kindness and work.";
+    const review=draft({stage:"summary",interviewSummary:original});
+    const {rerender}=renderHook(({p})=>useKeepAutosave(p,"summary",true,true,()=>{}),{initialProps:{p:review}});
+    await advance(1);
+    const edited={...review,interviewSummary:"Celebrate kindness.",interviewSummaryOriginal:original};
+    rerender({p:edited});
+    expect(loadDraft("keep-id")).toMatchObject({stage:"summary",interviewSummary:edited.interviewSummary,interviewSummaryOriginal:original});
+    await advance(700);
+    expect(saveCloudDraft).toHaveBeenLastCalledWith(expect.objectContaining({interviewSummary:edited.interviewSummary,interviewSummaryOriginal:original}),session,expect.any(Number));
+  });
   it("coalesces edits during slow saves and only confirms the latest snapshot",async()=>{
     let finish!:()=>void;
     vi.mocked(saveCloudDraft).mockReturnValueOnce(new Promise<void>(resolve=>{finish=resolve;}));
