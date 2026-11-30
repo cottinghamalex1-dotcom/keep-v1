@@ -191,7 +191,7 @@ function KeepDashboard() {
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
     /> : <>
-      {tab === "home" && <section className="keep-horizon-hero relative mb-9 pt-11 text-center"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></section>}
+      {tab === "home" && <section className="relative isolate mb-9 overflow-hidden pt-5 text-center"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></section>}
       {tab === "home" && <div className="space-y-4">
 
         {(keeps.length > 0 || cloudDraft?.active) && <section aria-labelledby="your-creations-heading" className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
