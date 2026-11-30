@@ -8,6 +8,9 @@ import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
 import { KeepTranscriptOrder } from "@/components/keep-transcript-order";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
+import { KeepContributorPricing } from "@/components/keep-contributor-pricing";
+import { readContributorPayment, contributorPaymentRequest, contributorUpgradeQuote, type ContributorPaymentStatus } from "@/lib/keep-contributor-commerce";
+import { keepMoney } from "@/lib/keep-pricing";
 import { KeepCollaborativeVoices } from "@/components/keep-collaborative-voices";
 import { KeepOccasionChoices, KeepHeartAndFeelings, chosenKeepOccasion } from "@/components/keep-occasion-and-feelings";
 import { KeepFilmCaption } from "@/components/keep-film-caption";
@@ -511,9 +514,59 @@ function KeepApp() {
     }
   };
 
+  const [contributorStatus,setContributorStatus] = useState<ContributorPaymentStatus|null>(null);
+  const [contributorError,setContributorError] = useState("");
+  const [contributorBusy,setContributorBusy] = useState(false);
+  const [contributorRefresh,setContributorRefresh] = useState(0);
+  const contributorLock = useRef(false);
+  const selectedVoices = project.voiceMode==="together" ? Math.min(8,Math.max(2,project.contributors?.length??2)) : 1;
+  const contributorQuote = contributorStatus?.entitlement ? contributorUpgradeQuote(contributorStatus.entitlement,selectedVoices) : null;
+  const invalidContributors = project.voiceMode==="together" && ((project.contributors?.length??0)<2 || (project.contributors?.length??0)>8 || (project.contributors??[]).some(p=>!p.name.trim()) || new Set((project.contributors??[]).map(p=>p.name.trim().toLowerCase())).size !== (project.contributors?.length??0));
+  const contributorBlocked = !contributorStatus || !!contributorError || contributorBusy || contributorStatus.review ||
+    (contributorStatus.required&&!contributorStatus.entitlement) ||
+    (!!contributorQuote?.totalCents&&(!contributorStatus.available || contributorStatus.signaturePending || (contributorQuote.upgrade&&!contributorStatus.canUpgradeTier))) ||
+    (!!contributorStatus.pending&&contributorStatus.pending.targetVoices!==selectedVoices);
+  useEffect(()=>{
+    if(!hydrated||screen!=="voices"||!project.publicationId)return;
+    const controller=new AbortController();
+    setContributorStatus(null);setContributorError("");
+    void readContributorPayment(project.publicationId,controller.signal).then(result=>{
+      if(!controller.signal.aborted)setContributorStatus(result);
+    }).catch(()=>{if(!controller.signal.aborted)setContributorError("Couldn't check your paid contributor allowance. Please try again.");});
+    return()=>controller.abort();
+  },[hydrated,screen,project.publicationId,contributorRefresh]);
+  const cancelContributorPayment=async()=>{
+    if(!project.publicationId||contributorLock.current)return;
+    contributorLock.current=true;setContributorBusy(true);
+    try{setContributorStatus(await contributorPaymentRequest(project.publicationId,"cancel"));setContributorError("");}
+    catch(error){setContributorError(error instanceof Error?error.message:"Couldn't cancel checkout. Try again.");}
+    finally{contributorLock.current=false;setContributorBusy(false);}
+  };
+  const continueContributors=async()=>{
+    if(contributorBlocked||invalidContributors||contributorLock.current||!project.publicationId)return;
+    contributorLock.current=true;setContributorBusy(true);
+    try{
+      const latest=await readContributorPayment(project.publicationId);
+      setContributorStatus(latest);
+      if(latest.review||(latest.required&&!latest.entitlement))return;
+      const quote=latest.entitlement?contributorUpgradeQuote(latest.entitlement,selectedVoices):null;
+      if(latest.pending&&latest.pending.targetVoices!==selectedVoices)return;
+      if(quote?.totalCents||latest.pending){
+        if(!latest.available||latest.signaturePending||(quote?.upgrade&&!latest.canUpgradeTier))return;
+        if(!saveDraft({...project,stage:"voices"}))throw new Error("Couldn't save your selections. Please retry.");
+        await autosave.flush();
+        const result=await contributorPaymentRequest(project.publicationId,"start",selectedVoices);
+        setContributorStatus(result);
+        if(result.url)window.location.assign(result.url);
+        return;
+      }
+      go("intent");
+    }catch(error){setContributorError(error instanceof Error?error.message:"Couldn't verify payment. Please try again.");}
+    finally{contributorLock.current=false;setContributorBusy(false);}
+  };
   const resetPageScroll = () => window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setScreen(next); resetPageScroll(); };
-  const back = () => { if (publishingLock.current) return; const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? project.framingReviewOrigin ?? "memories" : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
+  const back = () => { if (publishingLock.current || contributorLock.current) return; const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? project.framingReviewOrigin ?? "memories" : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
   const home = () => { window.location.assign("/app"); };
   const discard = (p: KeepProject) => { releaseUrls(projectObjectUrls(p)); void deleteBlobs(projectBlobIds(p)); };
   const startProject = (p: KeepProject, at: Screen) => {
@@ -2278,7 +2331,7 @@ function KeepApp() {
     {screen === "voices" && <>{top("03 / 05")}<div className="mx-auto max-w-[620px] px-7 pb-12 pt-9">
       {title("The voices behind it", "Will anyone create this Keep with you?", "Most Keeps are made by one person. You can also bring several voices together in one gift.")}
       <div className="grid gap-3 sm:grid-cols-2" role="group" aria-label="Choose how many voices">
-        <button type="button" aria-pressed={project.voiceMode !== "together"} onClick={() => patch({voiceMode:"solo"})}
+        <button type="button" aria-pressed={project.voiceMode !== "together"} disabled={contributorBusy} onClick={() => patch({voiceMode:"solo"})}
           className={`keep-step-choice group ${project.voiceMode !== "together" ? "keep-step-choice--active" : "keep-step-choice--light"}`}>
           <span className="keep-step-choice__top">
             <span className="keep-step-choice__icon"><Mic className="size-6" strokeWidth={1.6}/></span>
@@ -2288,7 +2341,7 @@ function KeepApp() {
           <strong className="keep-step-choice__title">Just me</strong>
           <span className="keep-step-choice__description">One voice, one heartfelt message.</span>
         </button>
-        <button type="button" aria-pressed={project.voiceMode === "together"} onClick={() => patch({voiceMode:"together",contributors:(project.contributors?.length ?? 0) >= 2 ? project.contributors : [{id:newId("speaker"),name:""},{id:newId("speaker"),name:""}]})}
+        <button type="button" aria-pressed={project.voiceMode === "together"} disabled={contributorBusy} onClick={() => patch({voiceMode:"together",contributors:(project.contributors?.length ?? 0) >= 2 ? (project.contributors??[]) : [{id:newId("speaker"),name:""},{id:newId("speaker"),name:""}]})}
           className={`keep-step-choice group ${project.voiceMode === "together" ? "keep-step-choice--active" : "keep-step-choice--light"}`}>
           <span className="keep-step-choice__top">
             <span className="keep-step-choice__icon font-display text-3xl leading-none">♡</span>
@@ -2300,6 +2353,8 @@ function KeepApp() {
         </button>
       </div>
       {project.voiceMode === "together" && <KeepCollaborativeVoices
+        disabled={contributorBusy}
+        addPriceLabel={selectedVoices<8&&contributorStatus&&(contributorQuote&&contributorStatus.entitlement?contributorUpgradeQuote(contributorStatus.entitlement,selectedVoices+1).totalCents>contributorQuote.totalCents:!contributorStatus.required&&selectedVoices>=2)?"+$19":undefined}
         contributors={project.contributors ?? []}
         location={project.voiceRecordingLocation}
         onRename={(id, name) => patch({ contributors: (project.contributors ?? []).map(person => person.id === id ? { ...person, name } : person) })}
@@ -2308,11 +2363,11 @@ function KeepApp() {
         onRemove={(id) => patch({ contributors: (project.contributors ?? []).filter(person => person.id !== id) })}
         onLocationChange={(voiceRecordingLocation) => patch({ voiceRecordingLocation })}
       />}
+      <KeepContributorPricing status={contributorStatus} requested={selectedVoices} error={contributorError} busy={contributorBusy} onRetry={()=>setContributorRefresh(v=>v+1)} onCancel={()=>void cancelContributorPayment()}/>
       <div className="mt-7">
-        <Button type="button" variant="keep" size="touch" className="keep-voices-continue"
-          onClick={() => go("intent")}
-          disabled={project.voiceMode === "together" && ((project.contributors?.length ?? 0) < 2 || (project.contributors ?? []).some(p => !p.name.trim()) || new Set((project.contributors ?? []).map(p => p.name.trim().toLowerCase())).size !== (project.contributors?.length ?? 0))}>
-          Continue <span className="keep-voices-continue__arrow" aria-hidden="true"><ArrowRight strokeWidth={1.6} /></span>
+        <Button type="button" variant="keep" size="touch" className="keep-voices-continue" onClick={()=>void continueContributors()} disabled={contributorBlocked||invalidContributors}>
+          {contributorBusy?"Checking payment…":contributorStatus?.pending?"Resume secure checkout":contributorQuote?.totalCents?contributorStatus?.available?`Review & pay ${keepMoney(contributorQuote.totalCents)}`:"Payment required":"Continue"}
+          <span className="keep-voices-continue__arrow" aria-hidden="true"><ArrowRight strokeWidth={1.6}/></span>
         </Button>
       </div>
     </div></>}

@@ -84,6 +84,10 @@ Deno.serve(async(req:Request)=>{
       if (senderName) project.senderName = senderName;
     }
     let paths:string[];try {paths=ownedPaths(project,user.id,body.keepId);} catch{return fail('These memories do not belong to this Keep.',403);}
+    const requestedVoices=project.voiceMode==='together'?Math.max(2,project.contributors?.length??2):1;
+    const {data:capacity,error:capacityError}=await admin.rpc('keep_validate_contributor_capacity',{p_owner:user.id,p_keep:body.keepId,p_voices:requestedVoices,p_required:Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT')==='true'});
+    if(capacityError)return fail('Could not verify contributor payment. Please try again.',503);
+    if(!capacity)return fail('Your Keep includes voices that have not been purchased.',402);
     // Paid enforcement is enabled only when the Stripe checkout rollout has passed testing.
     if (Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT') === 'true') {
       // Checkout happened before creation. Price/engraving entitlements are
@@ -95,7 +99,7 @@ Deno.serve(async(req:Request)=>{
         !['basic','signature'].includes(purchase.package_tier))
         return fail('A verified Stripe purchase is required before publishing.',402);
       const voices=project.voiceMode==='together' ? (project.contributors?.length ?? 2) : 1;
-      const includedVoices=purchase.package_tier==='signature' ? Math.max(2,purchase.voice_count) : 1;
+      const includedVoices=Math.max(purchase.package_tier==='signature'?2:1,purchase.voice_count);
       if(voices>includedVoices)
         return fail('Your Keep includes voices that have not been purchased.',402);
       // The optional preview is purely creative. It cannot change physical

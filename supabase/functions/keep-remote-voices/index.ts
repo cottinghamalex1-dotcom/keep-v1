@@ -195,6 +195,13 @@ Deno.serve(async req => {
       const keepId=small(body.keepId,80);
       const keep=await ownedKeep(keepId,user.id);
       if(!keep) return error("This Keep could not be found in your account.",404);
+      if(["owner-create","owner-release","owner-review"].includes(action)){
+        const saved=keep.draft_project as {contributors?:unknown[]}|null;
+        const {data:capacity,error:capacityError}=await admin.rpc("keep_validate_contributor_capacity",{p_owner:user.id,p_keep:keepId,p_voices:Math.max(2,saved?.contributors?.length??2),p_required:Deno.env.get("KEEP_REQUIRE_STRIPE_PAYMENT")==="true"});
+        if(capacityError)return error("Could not verify contributor payment. Please try again.",503);
+        if(!capacity)return error("These contributors exceed your paid allowance. Return to contributor selection.",402);
+      }
+
 
       if(action==="owner-collaboration") {
         const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",keepId).eq("owner_id",user.id);

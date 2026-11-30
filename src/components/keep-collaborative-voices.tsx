@@ -22,6 +22,8 @@ const recordingChoices = [
 /** The same collaborative setup, presented as a compact pair of editorial sections. */
 export function KeepCollaborativeVoices({
   contributors,
+  disabled = false,
+  addPriceLabel,
   location,
   onRename,
   onRelationship,
@@ -30,6 +32,8 @@ export function KeepCollaborativeVoices({
   onLocationChange,
 }: {
   contributors: KeepContributor[];
+  disabled?: boolean;
+  addPriceLabel?: string | undefined;
   location?: RecordingLocation | undefined;
   onRename: (id: string, name: string) => void;
   onRelationship?: (id: string, relationship: string) => void;
@@ -55,6 +59,7 @@ export function KeepCollaborativeVoices({
                 <span className="keep-collaborative-voices__field-content">
                   <span className="keep-collaborative-voices__label">{i === 0 ? "You · creator" : "Contributor " + (i + 1)}</span>
                   <input
+                    disabled={disabled}
                     aria-label={`Voice ${i + 1} name`}
                     placeholder={i === 0 ? "Enter your name" : "Enter their name"}
                     maxLength={60}
@@ -64,10 +69,11 @@ export function KeepCollaborativeVoices({
                   />
                 </span>
               </label>
-              {onRelationship && <input aria-label={`${person.name || "Contributor " + (i + 1)} relationship to recipient`} placeholder="Relationship (e.g. daughter)" value={person.relationship ?? ""} maxLength={100} onChange={event => onRelationship(person.id, event.target.value)} className="order-last min-h-11 w-full rounded-lg border border-[#DDD5CB] bg-white px-3 text-base" />}
+              {onRelationship && <input disabled={disabled} aria-label={`${person.name || "Contributor " + (i + 1)} relationship to recipient`} placeholder="Relationship (e.g. daughter)" value={person.relationship ?? ""} maxLength={100} onChange={event => onRelationship(person.id, event.target.value)} className="order-last min-h-11 w-full rounded-lg border border-[#DDD5CB] bg-white px-3 text-base" />}
               {contributors.length > 2 && i > 0 && (
                 <button
                   type="button"
+                  disabled={disabled}
                   className="keep-collaborative-voices__remove"
                   aria-label={`Remove ${person.name || `voice ${i + 1}`}`}
                   onClick={() => onRemove(person.id)}
@@ -79,11 +85,11 @@ export function KeepCollaborativeVoices({
           ))}
         </div>
         {contributors.length < 8 && (
-          <button type="button" className="keep-collaborative-voices__add" onClick={onAdd}>
+          <button type="button" disabled={disabled} className="keep-collaborative-voices__add" onClick={onAdd}>
             <span className="keep-collaborative-voices__add-icon" aria-hidden="true">
               <Plus size={16} strokeWidth={1.6} />
             </span>
-            Add another contributor
+            Add another contributor {addPriceLabel && <span className="text-xs font-medium">· {addPriceLabel}</span>}
           </button>
         )}
       </div>
@@ -96,6 +102,7 @@ export function KeepCollaborativeVoices({
               <button
                 key={value}
                 type="button"
+                disabled={disabled}
                 aria-pressed={selected}
                 onClick={() => onLocationChange(value)}
                 className={`keep-recording-choice${selected ? " keep-recording-choice--selected" : ""}`}
