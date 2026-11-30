@@ -58,14 +58,13 @@ import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, Headphones, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { KeepPlayer, memoryImages, memoryLabels } from "@/components/keep-player";
-import { KeepRecipientExperience, type KeepExperienceMode } from "@/components/keep-recipient-experience";
+import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import { KeepOpeningPersonalization } from "@/components/keep-opening-personalization";
 import { engravingLayout } from "@/lib/keep-card-engraving";
-import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
 import { KeepFinalTouchGuide } from "@/components/keep-final-touch-guide";
 import { KeepFinalTouchNavigation } from "@/components/keep-final-touch-navigation";
 import { KeepErrorBoundary } from "@/components/keep-error-boundary";
@@ -219,10 +218,6 @@ function KeepApp() {
     try { window.localStorage.setItem("keep-studio-preview-size", String(size)); } catch { /* Optional */ }
   };
   const [compareOriginalStyle, setCompareOriginalStyle] = useState(false);
-  const [previewChooserOpen, setPreviewChooserOpen] = useState(false);
-  const [creatorPreviewMode, setCreatorPreviewMode] = useState<KeepExperienceMode | null>(null);
-  const [readArrangeOpen, setReadArrangeOpen] = useState(false);
-  const [readArrangeIndex, setReadArrangeIndex] = useState(0);
   const returnToEditorAfterRecording=!!project.returnToEditorAfterRecording;
   const setReturnToEditorAfterRecording=(value:boolean)=>setProject(p=>({...p,returnToEditorAfterRecording:value}));
   const groupPartIndex=Math.min(project.groupPartIndex??0,Math.max(0,project.messageParagraphs.length-1));
@@ -1636,37 +1631,22 @@ function KeepApp() {
     if(at<1||duration-at<1){toast.error("Move the playhead inside the clip to split it.");return;}
     void duplicateMoment(index,Math.round(at*2)/2,Math.round((duration-at)*2)/2);
   };
-  const readOrderedFrames = (() => {
-    const base = frames.length ? frames : shown;
-    if (!project.readMemoryOrder.length) return base;
-    const byId = new Map(base.map((m) => [m.id, m]));
-    const ordered = project.readMemoryOrder.map((id) => byId.get(id)).filter((m): m is MediaItem => !!m);
-    const used = new Set(ordered.map((m) => m.id));
-    return [...ordered, ...base.filter((m) => !used.has(m.id))];
-  })();
-  const moveReadMemory = (from: number, to: number) => {
-    const ids = readOrderedFrames.map((m) => m.id);
-    if (from < 0 || to < 0 || from >= ids.length || to >= ids.length || from === to) return;
-    const [id] = ids.splice(from, 1);
-    if (!id) return;
-    ids.splice(to, 0, id);
-    patch({ readMemoryOrder: ids });
-    setReadArrangeIndex(to);
-  };
-  const openCreatorPreview = (mode: KeepExperienceMode) => {
+  const openCreatorPreview = () => {
+    setViewingDemo(false);
     setEditorPlaying(false);
     cancelEditorIntro();
     clearEditorOutro();
     editorAudioRef.current?.pause();
     void editorMixRef.current?.pause();
     stopMusicSample();
+    stopVoiceSample();
     setMusicSampling("");
     seekEditor(0);
-    setPreviewChooserOpen(false);
-    setReadArrangeOpen(false);
-    setCreatorPreviewMode(mode);
-    setHistory((h) => [...h, "editor"]);
     setScreen("recipientPreview");
+    resetPageScroll();
+  };
+  const closeCreatorPreview = () => {
+    setScreen("editor");
     resetPageScroll();
   };
   const stopVoiceSample = () => {
@@ -2134,7 +2114,7 @@ function KeepApp() {
   const isRecording = recorder.status === "recording" || recorder.status === "paused";
   const recordingPreparing = recorder.status === "countdown" || recorder.status === "requesting";
   const showCollaborationSpace=!!project.publicationId&&project.collaborativeCreative&&usesRemoteRecording(project);
-  const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || previewChooserOpen || (screen === "interview" && !project.interviewWelcomeSeen);
+  const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || (screen === "interview" && !project.interviewWelcomeSeen);
   const canChangeQuestion = screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !currentAnswer?.audioId;
   const applyBeautiful = () => {
     if (helpLocked) return;
@@ -2182,11 +2162,8 @@ function KeepApp() {
     </div>
   </main>;
   const onCaptionRecovery = (troubleshoot = false) => {
-    setPreviewChooserOpen(false);
-    setReadArrangeOpen(false);
     if (screen === "preview" || screen === "recipientPreview" || screen === "recipientReveal") {
       leaveKeepFullscreen();
-      setCreatorPreviewMode(null);
       setHistory([]);
       setScreen("editor");
       resetPageScroll();
@@ -2200,7 +2177,7 @@ function KeepApp() {
       {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
     </div>}
     {!cloudSyncAllowed && !project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">This Keep has newer changes on another device. Cloud backup is paused to protect the latest version. Your local edits have not been uploaded. <button type="button" className="font-semibold underline" onClick={()=>window.location.reload()}>Review latest version</button></div>}
-    {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) && !(screen === "recipientPreview" && creatorPreviewMode === "read") && !previewChooserOpen &&
+    {recoveryStatus && recoveryStatus !== "ready" && recoveryScreen && !project.restoreIncomplete && !publishing && !mediaImport && !voiceFinalizing && !(screen === "preview" && viewingDemo) &&
       <KeepCaptionRecovery key={`${screen}:${rec?.audioId ?? rec?.audioUrl ?? ""}`} status={recoveryStatus} progress={captionSyncProgress} errorMessage={captionSyncErrorMessage} troubleshooting={captionTroubleshooting} onResync={() => onCaptionRecovery()} onTroubleshoot={() => onCaptionRecovery(true)} /> }
     {mediaPendingError && !mediaImport && <div role="alert" className="mx-4 mt-3 rounded-xl border border-[#AD8F66] bg-[#FFF9F1] px-4 py-3 text-xs leading-5 text-[#594C40]">{mediaPendingError} <button type="button" className="font-semibold underline" onClick={() => void runMomentImport()}>Resume adding moments</button></div>}
     {publishing && <KeepFinishingDialog savingStatus={publishStatus} />}
@@ -2795,7 +2772,7 @@ function KeepApp() {
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
-          <Button variant="bare" size="sm" className="text-muted-foreground" disabled={busy || publishing} onClick={() => { setViewingDemo(false); setPreviewChooserOpen(true); setReadArrangeOpen(false); }}><Play className="size-4" /> Preview</Button>
+          <Button variant="bare" size="sm" className="text-muted-foreground" disabled={busy || publishing} onClick={openCreatorPreview}><Play className="size-4" /> Preview</Button>
           <Button variant="keep" size="sm" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</Button>
         </div>
       </div>
@@ -2913,7 +2890,7 @@ function KeepApp() {
           onResync={() => void resyncCaptionsFromVoice()}
           onTroubleshoot={() => void resyncCaptionsFromVoice(true)}
           troubleshooting={captionTroubleshooting}
-          onPreviewSync={() => { setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(0); openCreatorPreview("watch"); }}
+          onPreviewSync={openCreatorPreview}
         />}
         {editorPanel === "Style" && <KeepStyleEditor
           looks={styles}
@@ -3015,27 +2992,6 @@ function KeepApp() {
         }}><Icon /><span>{label}</span></button>)}
       </nav>
 
-      {previewChooserOpen && sheet("Preview your Keep", () => { setPreviewChooserOpen(false); setReadArrangeOpen(false); }, <div className="pb-2">
-        <div className="flex items-start justify-between gap-3"><p className="mt-2 text-xs leading-5 text-muted-foreground">Choose how you want to check it. Previewing is optional — you can come back and make changes anytime.</p><KeepCreativeHelp stage="preview" mode={isTogether?usesRemoteRecording(project)?"Remote creator":"Together":"Solo"}/></div>
-        <div className="mt-5 space-y-2">
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("watch")}><span className="flex items-center gap-3"><Images className="size-5" /><span><strong className="block font-normal">Watch, Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Voice, photos, videos, music &amp; captions</small></span></span><ArrowRight /></Button>
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("listen")}><span className="flex items-center gap-3"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
-          <Button variant="quiet" className="h-auto w-full justify-between p-4 text-left" onClick={() => openCreatorPreview("read")}><span className="flex items-center gap-3"><BookOpen className="size-5" /><span><strong className="block font-normal">Read</strong><small className="mt-1 block font-normal text-muted-foreground">Just the written message, no media</small></span></span><ArrowRight /></Button>
-          <KeepEditorCardPreview project={project} />
-        </div>
-
-        <div className="mt-5 border-t border-border pt-4">
-          <Button variant="bare" size="sm" className="w-full justify-between px-0 text-muted-foreground" onClick={() => setReadArrangeOpen((v) => !v)}><span>Arrange read-version photos</span>{readArrangeOpen ? <ChevronLeft className="size-4 -rotate-90" /> : <ChevronRight className="size-4 rotate-90" />}</Button>
-          {readArrangeOpen && <div className="mt-4 page-enter">
-            <div className="thin-scroll flex gap-2 overflow-x-auto pb-2">{readOrderedFrames.map((m, i) => <button key={m.id} type="button" onClick={() => setReadArrangeIndex(i)} className={`relative h-20 w-16 shrink-0 overflow-hidden rounded-md border ${i === readArrangeIndex ? "border-accent ring-1 ring-accent" : "border-border opacity-60"}`}><MediaView item={m} thumb alt={m.name ?? `Read memory ${i + 1}`} className="h-full w-full object-cover" /></button>)}</div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button variant="quiet" disabled={readArrangeIndex <= 0} onClick={() => moveReadMemory(readArrangeIndex, readArrangeIndex - 1)}><ChevronLeft /> Earlier</Button>
-              <Button variant="quiet" disabled={readArrangeIndex >= readOrderedFrames.length - 1} onClick={() => moveReadMemory(readArrangeIndex, readArrangeIndex + 1)}>Later <ChevronRight /></Button>
-            </div>
-            <p className="mt-3 text-[10px] leading-4 text-muted-foreground">This only changes the Read version. Your Watch order stays the same.</p>
-          </div>}
-        </div>
-      </div>)}
     </div>}
     {screen === "preview" && (viewingDemo
       ? <KeepPlayer name="HANNA" from="Alex" year="2026" onExit={back} onFinish={home} />
@@ -3048,7 +3004,6 @@ function KeepApp() {
       openingMessage={project.openingMessage}
       closingLine={project.closingLine}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs.length ? project.messageParagraphs : initialMessage.map((p) => withName(p, name))}
@@ -3061,9 +3016,10 @@ function KeepApp() {
       voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix}
       persistVisit={false}
       creatorPreview
-      initialExperience={creatorPreviewMode ?? "watch"}
-      onCreatorExit={() => { setCreatorPreviewMode(null); setHistory([]); setScreen("editor"); resetPageScroll(); }}
-      onCreatorContinue={() => { setCreatorPreviewMode(null); setScreen("editor"); resetPageScroll(); }}
+      initialExperience="watch"
+      filmOnlyPreview
+      onCreatorExit={closeCreatorPreview}
+      onCreatorContinue={closeCreatorPreview}
     />}
     {screen === "recipientReveal" && <KeepRecipientExperience
       name={(name || engraving[0] || "You").trim()}
@@ -3073,7 +3029,6 @@ function KeepApp() {
       closingLine={project.closingLine}
       subtitle={project.occasion}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs}

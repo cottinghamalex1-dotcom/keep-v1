@@ -57,6 +57,8 @@ type Props = {
   /** Stable identity of this published Keep, never a recipient name. */
   visitId?: string;
   creatorPreview?: boolean;
+  /** The editor previews only the primary film, including on replay. */
+  filmOnlyPreview?: boolean;
   initialExperience?: KeepExperienceMode | undefined;
   onCreatorExit?: () => void;
   onCreatorContinue?: () => void;
@@ -105,6 +107,7 @@ export function KeepRecipientExperience({
   persistVisit = true,
   visitId,
   creatorPreview = false,
+  filmOnlyPreview = false,
   initialExperience,
   onCreatorExit,
   onCreatorContinue,
@@ -682,7 +685,7 @@ export function KeepRecipientExperience({
           <p className="mt-10 font-display text-[17px] italic text-[#8D7763]">{from ? `With love, ${from}` : "With love"}{year ? ` · ${year}` : ""}</p>
         </div>
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
-          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage("choose");}}>
+          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage(filmOnlyPreview ? "experience" : "choose");}}>
             <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
             <span className="keep-completion-replay__label">Experience it again</span>
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
