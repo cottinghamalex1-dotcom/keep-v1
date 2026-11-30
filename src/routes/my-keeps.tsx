@@ -2,7 +2,7 @@ import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, BookOpen, LockKeyhole } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { KeepAppMenu } from "@/components/keep-app-menu";
@@ -44,7 +44,11 @@ function MyKeeps() {
       try {
         const current = await activeKeepSession();
         if(cancelled)return;
-        if(!current) { setLoading(false); return; }
+        if(!current) {
+          // Reuse the canonical sign-in screen instead of an intermediate prompt.
+          window.location.replace("/app?next=my-keeps");
+          return;
+        }
         const [records,cards]=await Promise.all([
           request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,recipient_token,published_at,created_at,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
           request("/rest/v1/keep_cards?select=keep_id&creator_id=eq."+encodeURIComponent(current.user.id),current.access_token)
@@ -91,14 +95,7 @@ function MyKeeps() {
         <ArrowLeft className="size-4" aria-hidden="true" strokeWidth={1.6}/> Back to home
       </Link>
 
-      {!session ? <div className="mt-6 rounded-[24px] border border-[#DDD0C2] bg-[#FFFCF8] px-7 py-12 text-center">
-        <LockKeyhole className="mx-auto size-7 text-[#8A735B]" strokeWidth={1.4} aria-hidden="true"/>
-        <h1 className="mt-5 font-display text-[29px] text-[#32251D]">Your Keeps are waiting.</h1>
-        <p className="mt-3 text-[13px] leading-6 text-[#746758]">Sign in to see your personal collection.</p>
-        <Link to="/app" className="mt-7 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#211B17] text-[13px] font-medium text-[#FFF9F1]">
-          Sign in to view them <ArrowRight className="size-4" aria-hidden="true"/>
-        </Link>
-      </div> : error ? <div role="alert" className="mt-6 rounded-[20px] border border-[#DECABB] bg-[#FFF9F3] px-6 py-8 text-[13px] leading-6 text-[#805442]">{error}</div> :
+      {error ? <div role="alert" className="mt-6 rounded-[20px] border border-[#DECABB] bg-[#FFF9F3] px-6 py-8 text-[13px] leading-6 text-[#805442]">{error}</div> : session ?
       <KeepMyKeepsCollection
         keeps={keeps} thumbnails={thumbs} giftActivities={gift.activities} giftActivityFailed={gift.failed}
         expandedId={expanded} copiedId={copied} deletingId={deleting}
@@ -116,7 +113,7 @@ function MyKeeps() {
           toast.success("Cover photo updated.");
         }}
         onDelete={keep=>{ const selected = keeps.find(item=>item.id===keep.id); if (selected) void remove(selected); }}
-      />}
+      /> : null}
     </div>
   </main>;
 }
