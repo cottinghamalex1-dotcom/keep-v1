@@ -22,15 +22,19 @@ export function renderedOpeningLead(message: string | undefined, narration: numb
 export function cinematicOpeningFrame(seconds: number, lead: number, message: string | undefined) {
   const words = (message ?? "").trim().split(/\s+/).filter(Boolean);
   const short = lead < 5;
-  const introductionEnd = short ? .4 : 1.15;
-  const wordStart = short ? .45 : 1.05;
+  // Let the card identity and invitation fade in place before the name moves.
+  // Begin the message only after the name has settled.
+  const invitationEnd = short ? .22 : .55;
+  const introductionEnd = short ? .46 : 1.3;
+  const wordStart = short ? .48 : 1.3;
   const textExitStart = Math.max(wordStart + .25, lead - (short ? 1.15 : 2.5));
   const textExitEnd = lead - (short ? .68 : 1.4);
   // Keep the whole phrase in its final arrangement while each word emerges,
   // reserving a quiet reading beat before the name and words fade together.
   const wordStep = short ? 0 : Math.min(.22, Math.max(.055, (textExitStart - wordStart - 1.65 - .36) / Math.max(1, words.length - 1)));
   const textFade = between(seconds, textExitStart, textExitEnd);
-  const nameLift = between(seconds, .04, introductionEnd);
+  const invitationFade = between(seconds, 0, invitationEnd);
+  const nameLift = between(seconds, invitationEnd, introductionEnd);
   const veilLift = between(seconds, textExitEnd, lead - (short ? .05 : .12));
   // The existing rendered title is gone ~1.5s before narration. Dissolve
   // onto its emerging photography only after the dedication is fully gone.
@@ -38,8 +42,9 @@ export function cinematicOpeningFrame(seconds: number, lead: number, message: st
   const dissolve = between(seconds, Math.max(textExitEnd, lead - (short ? .45 : 1.12)), lead);
   return {
     words,
-    invitationOpacity: 1 - between(seconds, 0, short ? .32 : .8),
-    eyebrowOpacity: 1 - between(seconds, 0, short ? .28 : .65),
+    invitationOpacity: 1 - invitationFade,
+    eyebrowOpacity: 1 - invitationFade,
+    detailsOpacity: 1 - invitationFade,
     nameOpacity: 1 - textFade,
     nameLift,
     quoteOpacity: 1 - textFade,

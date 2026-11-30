@@ -659,13 +659,13 @@ export function KeepRecipientExperience({
         style={cinematicState ? { opacity: openingSeeking && retainedOpening ? 1 : openingFrame.coverOpacity, pointerEvents: "none", visibility: retainedOpening && !cinematicActive ? "hidden" : "visible" } : undefined}
         className={`absolute inset-0 z-[70] ${cinematicState ? "" : "transition-opacity duration-[850ms] ease-in-out motion-reduce:duration-0"} ${watching && openingFrameReady && !cinematicActive ? "pointer-events-none opacity-0" : "opacity-100"}`}>
         <KeepFirstPlayReveal
-          name={publicCover && !watching ? coverName : name} details={publicCover && !watching ? identity : undefined} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
+          name={publicCover ? coverName : name} details={publicCover ? identity : undefined} coverPhotoUrl={creatorPreview ? undefined : coverPhotoUrl} onOpen={enter} opening={watching}
           cinematic={cinematicState}
           visualStyle={style}
           camera={coverCamera}
           matchRenderedFrame={matchRenderedFrame}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
-          onOtherWays={publicCover && !watching ? openOtherWays : undefined}
+          onOtherWays={publicCover ? openOtherWays : undefined}
         />
       </div>}
       {retainedOpening && <KeepRenderedFilmControls videoRef={renderedFilm} opening={cinematicActive} onSeek={seconds => syncRenderedOpening(seconds, true)} onExit={backToChoose} />}

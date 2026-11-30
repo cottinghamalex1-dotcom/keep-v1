@@ -32,6 +32,10 @@
   margin: 0 auto;
   padding: 40px 0;
 }
+.keep-first-play__details {
+  display: flex;
+  width: 100%;
+}
 .keep-first-play__eyebrow {
   color: #947e6e;
   font-size: 11px;
@@ -244,14 +248,17 @@
   .keep-first-play__dedication--long { font-size: clamp(18px, 4.9vw, 27px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .keep-first-play--cinematic .keep-first-play__name {
-    transform: translateY(-17.5dvh) scale(.58) !important;
+  .keep-first-play--cinematic .keep-first-play__name:not([data-name-settled="true"]) {
+    transform: none !important;
   }
+  .keep-first-play__dedication[data-reveal-started="false"] { visibility: hidden; }
   .keep-first-play__dedication span { opacity: 1 !important; }
 }
 
 /* The identical brand asset and normalized geometry as the film export. */
-.keep-first-play--photo .keep-first-play__header { animation: none; }
+/* The still cover and first cinematic frame have identical transforms and
+   opacity, even on a fast tap before the old entrance animation could finish. */
+.keep-first-play--photo :is(.keep-first-play__header, .keep-first-play__eyebrow, .keep-first-play__name, .keep-first-play__footer) { animation: none; }
 .keep-first-play__wordmark-plane { pointer-events: none; z-index: 2; }
 .keep-first-play__wordmark-plane img { position: absolute; width: 20%; height: auto; top: 5%; left: 40%; }
 

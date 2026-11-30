@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { cinematicOpeningFrame, type OpeningCoverCamera } from "@/lib/keep-cinematic-opening";
 import { ArrowLeft, LoaderCircle, Play } from "lucide-react";
 import { KeepCoverDetails, type KeepCoverDetails as CoverDetails } from "./keep-cover-details";
@@ -40,9 +40,40 @@ export function KeepFirstPlayReveal({
   const hasCover = !!coverPhotoUrl && failedCover !== coverPhotoUrl;
   const frame = cinematic ? cinematicOpeningFrame(cinematic.seconds, cinematic.lead, cinematic.message) : undefined;
   const active = !!frame;
+  const transitioning = opening || active;
+  const sectionRef = useRef<HTMLElement>(null);
+  const nameRef = useRef<HTMLHeadingElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  const [nameTravel, setNameTravel] = useState<number | null>(null);
+  // Measure the undisturbed layout, including multi-line names and card details.
+  // offsetTop/offsetHeight ignore the animated transform so the name lands at
+  // the same cinematic focal point without a layout jump.
+  useLayoutEffect(() => {
+    const section = sectionRef.current;
+    const heading = nameRef.current;
+    if (!section || !heading) return;
+    const measure = () => {
+      if (!section.clientHeight) return;
+      // Long, multi-line names can already sit near the target on small phones.
+      // Preserve a noticeable upward glide for them as well.
+      setNameTravel(Math.min(-section.clientHeight * .05, section.clientHeight * .345 - heading.offsetTop - heading.offsetHeight / 2));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    for (const element of [section, heading, footerRef.current, detailsRef.current]) {
+      if (element) observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [recipient, details?.title, details?.occasion, details?.from, details?.date, !!onOtherWays, !!onCreatorExit]);
+  const nameOffset = frame ? (nameTravel === null
+    ? `${-17.5 * frame.nameLift}dvh`
+    : `${nameTravel * frame.nameLift}px`) : undefined;
   const gradeClass = visualStyle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return (
     <section
+      ref={sectionRef}
       className={`keep-first-play${hasCover ? " keep-first-play--photo" : ""}${active ? " keep-first-play--cinematic" : ""}`}
       aria-label={`A personal Keep for ${recipient}`}
     >
@@ -76,12 +107,16 @@ export function KeepFirstPlayReveal({
 
       <div className="keep-first-play__center">
         <p className="keep-first-play__eyebrow" style={frame ? { opacity: frame.eyebrowOpacity } : undefined}>A KEEP FOR</p>
-        <h1 className="keep-first-play__name" style={frame ? { opacity: frame.nameOpacity, transform: `translateY(${-17.5 * frame.nameLift}dvh) scale(${1 - .42 * frame.nameLift})` } : undefined}>{recipient}</h1>
-        {!active && !opening && details && <KeepCoverDetails {...details} />}
+        <h1 ref={nameRef} className="keep-first-play__name" data-name-settled={frame?.nameLift === 1} style={frame ? { opacity: frame.nameOpacity, transform: `translateY(${nameOffset}) scale(${1 - .42 * frame.nameLift})` } : undefined}>{recipient}</h1>
+        {/* Keep the details' original layout slot; fading them must not reflow the name. */}
+        {details && <div ref={detailsRef} className="keep-first-play__details" aria-hidden={transitioning}
+          style={frame ? { opacity: frame.detailsOpacity } : undefined}>
+          <KeepCoverDetails {...details} />
+        </div>}
       </div>
 
       {frame && frame.words.length > 0 && (
-        <blockquote className={`keep-first-play__dedication${(cinematic?.message?.length ?? 0) > 108 ? " keep-first-play__dedication--long" : ""}`} aria-label={cinematic?.message}
+        <blockquote className={`keep-first-play__dedication${(cinematic?.message?.length ?? 0) > 108 ? " keep-first-play__dedication--long" : ""}`} aria-label={cinematic?.message} data-reveal-started={frame.wordOpacity.some(opacity => opacity > 0)}
           style={{ opacity: frame.quoteOpacity }}>
           {frame.words.map((word, i) => (
             <span key={i} aria-hidden="true" style={{ opacity: frame.wordOpacity[i] }}>{word}{" "}</span>
@@ -89,7 +124,7 @@ export function KeepFirstPlayReveal({
         </blockquote>
       )}
 
-      <footer className="keep-first-play__footer" style={frame ? { opacity: cinematic?.replay ? 0 : frame.invitationOpacity, pointerEvents: "none" } : undefined}>
+      <footer ref={footerRef} className="keep-first-play__footer" style={frame ? { opacity: cinematic?.replay ? 0 : frame.invitationOpacity, pointerEvents: "none" } : undefined}>
         <button
           type="button"
           className="keep-first-play__open"
@@ -110,8 +145,9 @@ export function KeepFirstPlayReveal({
           </span>
           <span>{opening ? "Opening your Keep…" : "Experience your Keep"}</span>
         </button>
-        {onOtherWays && !opening && !active && (
-          <button type="button" className="keep-first-play__other-ways" onClick={onOtherWays}>
+        {onOtherWays && (
+          <button type="button" className="keep-first-play__other-ways" onClick={onOtherWays}
+            disabled={transitioning} aria-hidden={transitioning}>
             Other ways to experience
           </button>
         )}
