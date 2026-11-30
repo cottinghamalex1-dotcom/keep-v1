@@ -36,7 +36,7 @@ describe("private contributor checkpoints",()=>{
     vi.stubGlobal("URL",class extends URL{static override createObjectURL=()=>"blob:preview";static override revokeObjectURL=()=>{};});
     const props={token:"media-guest",mediaCount:0,onUploaded:vi.fn()};
     const first=render(<KeepRemoteMediaContributor {...props}/>);
-    fireEvent.change(screen.getByLabelText("Choose photos and short videos"),{target:{files:[new File(["photo"],"first.jpg",{type:"image/jpeg"}),new File(["photo2"],"second.jpg",{type:"image/jpeg"})]}});
+    fireEvent.change(screen.getByLabelText("Choose photos and videos"),{target:{files:[new File(["photo"],"first.jpg",{type:"image/jpeg"}),new File(["photo2"],"second.jpg",{type:"image/jpeg"})]}});
     expect(await screen.findByText("Photo 1 of 2")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Zoom in"}));fireEvent.click(screen.getByRole("button",{name:"Next moment"}));
     await waitFor(()=>expect(screen.getByText("Selected moments and framing saved on this device.")).toBeInTheDocument());

@@ -30,7 +30,7 @@ it("requires framing review before sending and preserves the chosen focus and zo
   const busy=vi.fn();
   render(<KeepRemoteMediaContributor token="private-invite" mediaCount={1} onUploaded={updated} onBusyChange={busy}/>);
   const photo=new File(["this is a test photo"],"family.jpg",{type:"image/jpeg"});
-  fireEvent.change(screen.getByLabelText("Choose photos and short videos"),{target:{files:[photo]}});
+  fireEvent.change(screen.getByLabelText("Choose photos and videos"),{target:{files:[photo]}});
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
   expect(screen.getByText("Photo 1 of 1")).toBeInTheDocument();
   expect(busy).toHaveBeenLastCalledWith(true);
@@ -49,7 +49,7 @@ it("reviews every selected moment in order and cancels without sending",async()=
   const busy=vi.fn();
   render(<KeepRemoteMediaContributor token="private-invite" mediaCount={0} onUploaded={vi.fn()} onBusyChange={busy}/>);
   const files=[new File(["photo"],"family.jpg",{type:"image/jpeg"}),new File(["video"],"clip.mov",{type:"video/quicktime"})];
-  fireEvent.change(screen.getByLabelText("Choose photos and short videos"),{target:{files}});
+  fireEvent.change(screen.getByLabelText("Choose photos and videos"),{target:{files}});
   expect(await screen.findByText("Photo 1 of 2")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button",{name:"Next moment"}));
   expect(screen.getByText("Video 2 of 2")).toBeInTheDocument();

@@ -21,12 +21,14 @@ describe("Moments uploader", () => {
     fireEvent.click(add);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("blue checkmark", { exact: true })).toBeInTheDocument();
-    expect(screen.getByText("five optional video clips", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("five optional videos", { exact: true })).toBeInTheDocument();
     expect(screen.getByText(/even if the screen seems unchanged/i)).toBeInTheDocument();
     expect(actions.onAdd).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "I understand", exact: true }));
     expect(screen.getByRole("heading", { name: "A little movement goes a long way." })).toBeInTheDocument();
-    expect(screen.getByText("3–5 seconds per clip.", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText("Trim your videos later.", { exact: true })).toBeInTheDocument();
+    expect(screen.getByText(/you’ll choose your favorite.*later/i)).toBeInTheDocument();
+    expect(screen.queryByText(/frame your moments/i)).not.toBeInTheDocument();
     expect(screen.getByText(/your original video stays unchanged/i)).toBeInTheDocument();
     expect(screen.queryByText(/90 seconds|10 seconds or less/i)).not.toBeInTheDocument();
     expect(actions.onAdd).not.toHaveBeenCalled();

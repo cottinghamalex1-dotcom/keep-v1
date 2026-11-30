@@ -2709,17 +2709,17 @@ function KeepApp() {
       }}
     />}
     {screen === "memories" && <>{top()}<div className="px-7 pb-10 pt-9">
-      {title("YOUR MOMENTS", "Add photos & videos.", "Let photos tell most of the story. Add up to five optional video clips, each 3–5 seconds long.")}
+      {title("YOUR MOMENTS", "Add photos & videos.", "Let photos tell most of the story. Add up to five optional videos.")}
       <KeepPhoneTip variant="upload" />
       <div className="keep-editorial-surface mb-7 px-5 py-5" aria-live="polite">
         <div className="flex items-center justify-between gap-3"><p className="text-[11px] font-medium uppercase tracking-[.14em] text-[#6A5849]">Suggested moments</p>{guidanceSeconds > 0 && <span className="text-[11px] text-muted-foreground">{narrationLengthText}</span>}</div>
         {guidanceSeconds > 0 ? <>
           <p className="mt-3 font-display text-[33px] leading-none text-foreground">{minRecommendedMoments}–{maxRecommendedMoments} <span className="text-[23px]">moments</span></p>
-          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[.1em] text-[#79654F]">Mostly photos · up to five short videos</p>
-          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every 3–5 seconds of narration. Add up to <strong>five optional video clips</strong> of 3–5 seconds each when movement adds something special. You can trim longer originals in Frame your moments. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
+          <p className="mt-2 text-[11px] font-semibold uppercase tracking-[.1em] text-[#79654F]">Mostly photos · up to five videos</p>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every 3–5 seconds of narration. Add up to <strong>five optional videos</strong> when movement adds something special. You can upload longer videos now and trim them to your favorite 3–5 seconds later. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
           <p className="mt-3 text-xs text-[#6A5849]">{photoCount} photos · {videoCount} videos · {personalMedia.length} total{personalMedia.length >= minRecommendedMoments && personalMedia.length <= maxRecommendedMoments ? " · In the suggested range" : personalMedia.length < minRecommendedMoments ? " · " + (minRecommendedMoments - personalMedia.length) + " more to reach the range" : " · More than suggested is okay"}</p>
           {videoCount > photoCount && videoCount >= 3 && <p className="mt-2 text-[11px] leading-5 text-[#806B57]">Tip: add more photos if you can. A photo-first Keep will usually upload and play more smoothly.</p>}
-        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For a {KEEP_TARGET_LENGTH} Keep, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, with up to five optional video clips (3–5 seconds each).</p>}
+        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For a {KEEP_TARGET_LENGTH} Keep, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, with up to five optional videos. You can upload longer videos now and trim them to your favorite 3–5 seconds later.</p>}
         <p className="mt-3 border-t border-border/50 pt-3 text-[11px] leading-5 text-muted-foreground">Just a guide — use as many or as few photos as you'd like. Videos are optional, with a maximum of five per Keep.</p>
       </div>
       <KeepMomentsUploader

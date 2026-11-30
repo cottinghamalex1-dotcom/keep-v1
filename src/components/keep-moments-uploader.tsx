@@ -32,7 +32,7 @@ export function KeepMomentsUploader({ moments, busy, onAdd, onRemove, onContinue
         <div className="min-w-0">
           <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#94765B]">BRING YOUR STORY TO LIFE</p>
           <h2 className="mt-1.5 font-display text-[clamp(26px,6.7vw,33px)] leading-[1.15] tracking-[-.03em] text-[#28201B]">Your favorite moments.</h2>
-          <p className="mt-1.5 text-[12px] leading-5 text-[#76685C]">Choose mostly photos and up to five little video clips, or just photos.</p>
+          <p className="mt-1.5 text-[12px] leading-5 text-[#76685C]">Choose mostly photos and up to five videos, or just photos.</p>
         </div>
         <span aria-label={`${count} moments added`} className="flex shrink-0 items-center gap-1.5 rounded-full border border-[#E1D5C7] bg-[#F5EEE6] px-3 py-1.5 text-[11px] font-semibold tabular-nums text-[#79634F]">
           <Images className="size-3.5" aria-hidden="true" /> {count}
@@ -121,7 +121,7 @@ export function KeepMomentsUploader({ moments, busy, onAdd, onRemove, onContinue
               <Dialog.Description asChild>
                 <div className="mt-3 space-y-3 text-sm leading-[1.7] text-[#6A5849]">
                   <p>After tapping the <strong className="text-[#211C18]">blue checkmark</strong> in your iPhone photo library, it can take several seconds (or longer for lots of files) for your photos and videos to reach Keep.</p>
-                  <p>Choose mostly photos, with up to <strong className="text-[#211C18]">five optional video clips</strong>. Aim for 3–5 seconds each; you can trim longer clips when framing your moments.</p>
+                  <p>Choose mostly photos, with up to <strong className="text-[#211C18]">five optional videos</strong>. You can trim longer videos to your favorite 3–5 seconds later.</p>
                   <p className="rounded-xl bg-[#E6DED3]/70 p-3 text-[#493B30]"><strong>Even if the screen seems unchanged, please wait.</strong> Keep this page open. Your upload progress will appear as soon as the files arrive.</p>
                 </div>
               </Dialog.Description>
@@ -131,15 +131,15 @@ export function KeepMomentsUploader({ moments, busy, onAdd, onRemove, onContinue
               <div className="mt-6 flex items-center gap-3 rounded-[17px] border border-[#D8D0C7] bg-[#E6DED3]/55 p-4">
                 <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-[#D8D0C7] bg-[#F7F5F2] text-[#6A5849]" aria-hidden="true"><Video className="size-5" strokeWidth={1.6} /></span>
                 <div>
-                  <p className="text-sm font-semibold text-[#211C18]">3–5 seconds per clip.</p>
+                  <p className="text-sm font-semibold text-[#211C18]">Trim your videos later.</p>
                   <p className="mt-1 text-xs leading-5 text-[#6A5849]">Up to five videos per Keep. Photos work beautifully on their own.</p>
                 </div>
               </div>
               <Dialog.Title ref={guideTitle} tabIndex={-1} className="mt-5 font-display text-[clamp(28px,7.4vw,34px)] leading-[1.12] tracking-[-.035em] outline-none">A little movement goes a long way.</Dialog.Title>
               <Dialog.Description asChild>
                 <div className="mt-3 space-y-3 text-sm leading-[1.7] text-[#6A5849]">
-                  <p>Let photos tell most of the story, with up to <strong className="text-[#211C18]">five short video clips</strong> if you’d like. A few seconds of movement keep the focus on your words and the emotion behind them.</p>
-                  <p>If a video is longer than five seconds, you’ll choose your favorite <strong className="text-[#211C18]">3–5 seconds</strong> in Frame your moments. Your original video stays unchanged.</p>
+                  <p>Let photos tell most of the story, with up to <strong className="text-[#211C18]">five videos</strong> if you’d like. A few seconds of movement keep the focus on your words and the emotion behind them.</p>
+                  <p>If a video is longer than five seconds, you’ll choose your favorite <strong className="text-[#211C18]">3–5 seconds</strong> later. Your original video stays unchanged.</p>
                   <p className="rounded-xl bg-[#E6DED3]/70 p-3 text-[#493B30]">Video clips play muted so your narration and music stay front and center.</p>
                 </div>
               </Dialog.Description>

@@ -157,21 +157,21 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     </div>
     <div className="mt-4 rounded-xl border border-[#E1D2C0] bg-[#F5ECE0] px-4 py-4">
       <p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#87694D]">YOUR SUGGESTED CONTRIBUTION</p>
-      <p className="mt-1 font-display text-[30px] leading-tight text-[#382B21]">{guide.min}–{guide.max} <span className="text-[20px]">photos & short videos</span></p>
-      <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">That's your share of about {guide.totalMin}–{guide.totalMax} moments for the whole Keep, divided across {guide.people} {guide.people===1?"contributor":"contributors"}. Mostly photos work beautifully, with a few short videos.</p>
+      <p className="mt-1 font-display text-[30px] leading-tight text-[#382B21]">{guide.min}–{guide.max} <span className="text-[20px]">photos & videos</span></p>
+      <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">That's your share of about {guide.totalMin}–{guide.totalMax} moments for the whole Keep, divided across {guide.people} {guide.people===1?"contributor":"contributors"}. Mostly photos work beautifully, with a few optional videos.</p>
       <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">This is a helpful goal, not a requirement. Even a few favorite memories are worth sharing.</p>
     </div>
     <p className="mt-3 rounded-lg bg-[#F3EBE0] px-3 py-2 text-[11px] leading-5 text-[#715E4C]">
-      Mostly photos work best. Videos are optional, with up to five per Keep in total. Aim for <strong>3–5 seconds per clip</strong>; choose your favorite part of longer videos in Frame your moments.
+      Mostly photos work best. Videos are optional, with up to five per Keep in total. You can choose longer videos now and trim them to your favorite <strong>3–5 seconds</strong> later.
     </p>
     <input ref={input} type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,video/mp4,video/quicktime,video/webm,.heic,.heif,.mov,.mp4"
-      multiple aria-label="Choose photos and short videos" onChange={choose} className="sr-only"/>
+      multiple aria-label="Choose photos and videos" onChange={choose} className="sr-only"/>
     <button type="button" disabled={disabled} aria-busy={busy} onClick={()=>input.current?.click()}
       className="mt-4 keep-contribution-action keep-contribution-action--upload">
       <span className="keep-contribution-action__icon" aria-hidden="true">
         {busy?<Loader2 className="size-[18px] animate-spin"/>:<ImagePlus className="size-[18px]"/>}
       </span>
-      <span>{busy?"Preparing your moments…":mediaCount>=REMOTE_MEDIA_LIMIT?"Maximum moments shared":"Choose photos or short videos"}</span>
+      <span>{busy?"Preparing your moments…":mediaCount>=REMOTE_MEDIA_LIMIT?"Maximum moments shared":"Choose photos or videos"}</span>
     </button>
     {busy&&<p role="status" className="mt-3 text-center text-[11px] leading-5 text-[#7D6A58]">{status}</p>}
 
