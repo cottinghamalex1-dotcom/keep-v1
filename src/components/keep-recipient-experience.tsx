@@ -781,25 +781,16 @@ function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDurat
             <ArrowLeft className="size-4" /> Back to experiences
           </button>
         </footer>
-        : introduction ? <div className="keep-living-letter__invitation">
-          <h1>Let the words find you.</h1>
-          <button ref={resumeControl} type="button" onClick={onToggle} className="keep-living-letter__begin">
-            <span className="keep-living-letter__begin-mark" aria-hidden="true">
-              <Play size={26} strokeWidth={1.5} fill="currentColor" />
-            </span>
-            <span className="keep-living-letter__begin-label">Begin listening</span>
-          </button>
-        </div>
         : <footer className="keep-living-letter__controls">
-          <button ref={resumeControl} type="button" onClick={onToggle} aria-label="Resume narration"
+          <button ref={resumeControl} type="button" onClick={onToggle} aria-label={introduction ? "Play narration" : "Resume narration"}
             className="keep-living-letter__play">
             <Play className="ml-1 size-6" fill="currentColor" />
           </button>
-          <div className="keep-living-letter__progress">
+          {!introduction && <div className="keep-living-letter__progress">
             <span>{stamp(elapsed)}</span>
             <input type="range" min="0" max="100" step=".2" value={progress} aria-label="Narration position" onChange={e=>{const pct=Number(e.target.value);onSeek(pct/100*seconds,pct);}} />
             <span>{stamp(seconds)}</span>
-          </div>
+          </div>}
         </footer>}
     </section>
   </main>;
