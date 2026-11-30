@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { KeepSignatureUpgrade } from "@/components/keep-signature-upgrade";
+import type { SignatureUpgradeStatus } from "@/lib/keep-signature-upgrade";
 import { ArrowDown, ArrowUp } from "lucide-react";
 import { fetchOpeningSuggestions, fetchClosingSuggestions } from "@/lib/keep-ai";
 import { KeepFinalLineEditor } from "@/components/keep-final-line-editor";
@@ -10,6 +13,7 @@ type Props = {
   project: KeepProject;
   onUpdate: (updates: Partial<OpeningFields>) => void;
   disabled?: boolean;
+  beforeUpgrade?: () => Promise<void>;
 };
 
 function fingerprint(project: KeepProject): string {
@@ -20,8 +24,9 @@ function fingerprint(project: KeepProject): string {
 }
 
 /** The chosen message is identical in the first-play reveal and the card preview. */
-export function KeepOpeningPersonalization({ project, onUpdate, disabled }: Props) {
+export function KeepOpeningPersonalization({ project, onUpdate, disabled, beforeUpgrade }: Props) {
   const key = fingerprint(project);
+  const [upgradeStatus, setUpgradeStatus] = useState<SignatureUpgradeStatus | null>(null);
   const selected = !!project.openingMessage?.trim();
   const engraved = selected && !!project.engraveOpeningMessage;
   const choose = (message: string) => onUpdate({
@@ -49,10 +54,10 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled }: Prop
 
   return <>
     <KeepFinalLineEditor key={`opening-${key}`} mode="opening" value={project.openingMessage ?? ""}
-      recipient={recipient} sender={sender} onChange={choose} disabled={disabled} hasTranscript={hasTranscript}
+      recipient={recipient} sender={sender} onChange={choose} disabled={!!disabled} hasTranscript={hasTranscript}
       onGenerate={() => fetchOpeningSuggestions(project.recipientName, project.occasion, project.messageParagraphs)} />
     <KeepFinalLineEditor key={`closing-${key}`} mode="closing" value={project.closingLine ?? ""}
-      recipient={recipient} sender={sender} onChange={closingLine => onUpdate({ closingLine })} disabled={disabled} hasTranscript={hasTranscript}
+      recipient={recipient} sender={sender} onChange={closingLine => onUpdate({ closingLine })} disabled={!!disabled} hasTranscript={hasTranscript}
       onGenerate={() => fetchClosingSuggestions(project.recipientName, project.occasion, project.messageParagraphs)} />
     <section id="keep-final-card" className="keep-final-section scroll-mt-[calc(5.25rem+env(safe-area-inset-top))]" aria-labelledby="keep-engraving-preview">
       <div className="flex items-center gap-3">
@@ -70,9 +75,10 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled }: Prop
           />
         </div>
         <figcaption className="mt-5 text-center text-[10px] font-medium uppercase tracking-[.15em] text-[#62584E]">
-          Live engraving preview
+          {upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Basic" : "Live engraving preview"}
         </figcaption>
       </figure>
+      {project.publicationId && beforeUpgrade && <KeepSignatureUpgrade key={project.publicationId} keepId={project.publicationId} disabled={!!disabled} beforePayment={beforeUpgrade} onStatus={setUpgradeStatus} />}
       <label className="mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-[10px] border border-[#D9D2C9] bg-[#FFFDFC] px-3.5 py-3 has-[:disabled]:cursor-default has-[:disabled]:opacity-55">
         <span className="min-w-0 flex-1 text-[13px] font-medium leading-5">Include my opening line on the card</span>
         <input type="checkbox" className="peer sr-only" checked={engraved} disabled={disabled || !selected}

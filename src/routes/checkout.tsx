@@ -2,7 +2,6 @@ import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Check, Download, Loader2, PenLine, RotateCcw } from "lucide-react";
-import { KeepPurchase } from "@/components/keep-purchase";
 import { publicationRequest } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { loadCheckoutKeep, type CheckoutKeep } from "@/lib/keep-checkout";
@@ -43,9 +42,8 @@ export function KeepSaveAndPurchase({ keep }: { keep: CheckoutKeep }) {
     <div className="flex items-center gap-2 text-xs font-medium text-[#47715B]" role="status"><Check className="size-4" /> Your finished Keep is saved.</div>
     <a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#D8CCBE] bg-[#FFFCF8] px-4 py-3 text-sm text-[#594A3B]">
       <PenLine className="size-5 shrink-0" aria-hidden="true" />
-      <span><strong className="block font-medium">Edit opening, closing &amp; card</strong><small className="mt-1 block text-xs text-muted-foreground">Review your final words and engraving before checkout</small></span>
+      <span><strong className="block font-medium">Edit opening, closing &amp; card</strong><small className="mt-1 block text-xs text-muted-foreground">Review your final words and card design</small></span>
     </a>
-    <KeepPurchase keep={keep} />
     <SavedKeepLinks keep={keep} />
     <div className="flex justify-center gap-5 text-xs text-muted-foreground">
       <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="underline">Back to editor</a>

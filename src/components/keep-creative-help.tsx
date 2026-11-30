@@ -163,14 +163,14 @@ const topics: Record<HelpStage, [string, string, string][]> = {
   ],
   checkout: [
     [
-      "Which card should I choose?",
+      "Can I upgrade my card?",
       "The card options",
-      "Basic includes the logo-only card and one voice. Signature includes engraving and two voices; additional voices can be added to Signature. Select the package that fits your gift.",
+      "Basic includes the logo-only card and one voice. Signature includes engraving and two voices; additional voices can be added to Signature. If you purchased Basic, you can upgrade to Signature from final touches.",
     ],
     [
       "What about delivery?",
       "Your physical gift",
-      "Review the shipping address, package, engraving (if included) and order total before placing your order.",
+      "Check your existing order in your account. If you purchased Signature, review your engraving in final touches.",
     ],
   ],
 };

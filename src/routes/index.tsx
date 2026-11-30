@@ -2035,7 +2035,7 @@ function KeepApp() {
         toast.info("Your published Keep is saved. A cloud draft backup will retry when you reopen the editor.");
       }
       // Publishing already verified the saved media and preserved the viewing token.
-      // Checkout never waits for a separate MP4.
+      // The saved confirmation never waits for a separate MP4.
       window.location.assign(keepCheckoutPath(result.keepId));
     } catch (error) {
       if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
@@ -3055,7 +3055,12 @@ function KeepApp() {
       </header>
       <KeepFinalTouchNavigation />
       {!project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
-      <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} />
+      <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} beforeUpgrade={async () => {
+        const session = await activeKeepSession();
+        if (!session || project.draftOwnerId !== session.user.id || !cloudSyncAllowed || project.restoreIncomplete) throw new Error("Restore and save your Keep before upgrading.");
+        saveDraft(project);
+        await saveCloudDraft(project, session);
+      }} />
       {project.publicationId&&!publishing&&<div className="mt-5"><KeepNotificationSettingsPanel key={project.publicationId} keepId={project.publicationId} allowReadyNotifications={project.voiceMode==="together"}/></div>}
       <div className="keep-final-footer">
         <button type="button" className="keep-message-actions__primary w-full" disabled={publishing} aria-busy={publishing} onClick={() => void finishAndShare()}>
@@ -3063,7 +3068,7 @@ function KeepApp() {
           <span aria-hidden="true" className="keep-message-actions__arrow">{publishing ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}</span>
         </button>
         {publishError && <p role="alert" className="mt-3 text-sm leading-6 text-[#9B3529]">{publishError}</p>}
-        <p className="mt-3 text-center text-[11px] leading-5 text-muted-foreground">Next: choose your card package.</p>
+        <p className="mt-3 text-center text-[11px] leading-5 text-muted-foreground">Your Keep will be saved to your account.</p>
       </div>
     </div>
     </>}
@@ -3074,7 +3079,7 @@ function KeepApp() {
         <div className="mb-7 flex size-12 items-center justify-center rounded-full border border-[#B8A89A] text-[#6A5849]"><Check className="size-5" /></div>
         <h1 className="keep-editorial-title">Your Keep is ready.</h1>
         <p className="mt-4 text-sm leading-6 text-muted-foreground">A message worth keeping. Ready to share whenever you are.</p>
-        <p className="mt-6 text-sm leading-6 text-muted-foreground">You can review or share your digital Keep now. Choose your physical card package, engraving, and additional cards during checkout.</p>
+        <p className="mt-6 text-sm leading-6 text-muted-foreground">You can review or share your digital Keep now.</p>
       </div>
       <div className="mt-11 space-y-3">
         {project.publicationId && <a className="keep-premium-action flex min-h-14 items-center justify-between px-5 text-sm" href={keepCheckoutPath(project.publicationId)}>Continue to your Keep <ArrowRight className="size-5" /></a>}
