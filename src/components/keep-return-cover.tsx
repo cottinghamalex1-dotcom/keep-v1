@@ -13,11 +13,12 @@ type Props = {
   galleryPhotoUrl?: string | undefined;
   onSavedFilm?: (() => void) | undefined;
   playbackIssue?: string | undefined;
+  onRefreshMedia?: (() => void) | undefined;
 };
 
 /** A personal letter cover, not a navigation menu. The film is always the
  * primary invitation, with quieter, editorial ways to revisit the gift. */
-export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue }: Props) {
+export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue, onRefreshMedia }: Props) {
   const author = from.trim();
   const recipient = name.trim() || "You";
   const id = useId();
@@ -41,6 +42,7 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
           <span className="keep-return-cover__play-mark" aria-hidden="true"><Play size={22} strokeWidth={1.5} fill="currentColor" /></span>
         </button>
         {playbackIssue && <p role="alert" className="mt-3 text-center text-xs leading-5 text-muted-foreground">{playbackIssue}</p>}
+        {playbackIssue && onRefreshMedia && <button type="button" className="mx-auto mt-2 block min-h-11 text-xs text-muted-foreground underline" onClick={onRefreshMedia}>Reload your Keep</button>}
         <section className="keep-return-cover__alternatives" aria-labelledby={`${id}-more`}>
           <h2 id={`${id}-more`}>Other ways to experience</h2>
           <div className="keep-return-cover__collection">
