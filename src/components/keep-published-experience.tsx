@@ -1,6 +1,7 @@
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import { coverPhotos, selectedKeepCover } from "@/lib/keep-cover-photo";
 import { recipientVoiceMix } from "@/lib/keep-voice-profiles";
+import { authoredKeepSender } from "../../supabase/functions/keep-publish/sender";
 import type { PublishedProject } from "@/lib/keep-publish";
 
 /** Recipients and contributors see the same authored Keep. Only the recipient
@@ -9,8 +10,7 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
   const cover = selectedKeepCover(coverPhotos(project.memories), project.coverPhotoId);
   const readMedia=project.readMemoryOrder.map(id=>project.memories.find(m=>m.id===id)).filter((m):m is PublishedProject['memories'][number]=>!!m);
   for(const m of project.memories) if(!readMedia.some(x=>x.id===m.id))readMedia.push(m);
-  const speakers = project.voiceMode === 'together' ? (project.contributors ?? []).map(c=>c.name.trim()).filter(Boolean) : [];
-  return <KeepRecipientExperience key={experienceKey} name={project.recipientName} from={speakers.length ? speakers.join(' & ') : (project.cardEngraving[1]||'').replace(/^FROM\s+/i,'')} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
+  return <KeepRecipientExperience key={experienceKey} name={project.recipientName} from={authoredKeepSender(project)} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
     paragraphSpeakers={project.voiceMode === 'together' ? project.paragraphSpeakers : undefined}
     speakerHandoffs={project.voiceMode === 'together' ? project.speakerHandoffs : undefined}
     coverPhotoUrl={cover?.url} coverPhotoIndex={cover ? project.memories.findIndex(moment => moment.id === cover.id) : undefined} subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} preferOnline onRefreshMedia={onRefreshMedia} audioDuration={project.voiceDuration}
