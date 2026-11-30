@@ -50,10 +50,6 @@ export function KeepCreativeChoices({
   return (
     <section className="keep-creative-choice-page">
       <header className="keep-creative-intro">
-        <span className="keep-creative-seal">
-          <Sparkles size={23} strokeWidth={1.5} />
-        </span>
-        <p className="keep-creative-overline">THE ART OF MAKING IT YOURS</p>
         <h1>
           Make something <em>meaningful.</em>
         </h1>
