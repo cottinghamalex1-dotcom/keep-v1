@@ -1,3 +1,4 @@
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Check, Download, Loader2, PenLine, RotateCcw } from "lucide-react";
@@ -29,7 +30,7 @@ function CheckoutRoute() {
   }, [attempt]);
   return <main className="min-h-dvh bg-background text-foreground">
     <div className="mx-auto w-full max-w-xl px-6 pb-12 pt-9">
-      <header className="mb-8 flex justify-center border-b border-border/60 pb-6"><span className="keep-wordmark">Keep</span></header>
+      <header className="mb-8 flex items-center justify-between border-b border-border/60 pb-6"><span className="keep-wordmark">Keep</span><KeepCreativeHelp stage="checkout" issue={error?"Saving":undefined} onRetry={error?()=>setAttempt(a=>a+1):undefined}/></header>
       {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} /> : error ? <div role="alert" className="space-y-4 rounded-2xl border border-border p-6 text-center">
         <p>{error}</p>
         <button type="button" onClick={() => setAttempt(a => a + 1)} className="keep-premium-action flex min-h-12 w-full items-center justify-center gap-2 px-4 text-sm"><RotateCcw className="size-4" /> Try again</button>

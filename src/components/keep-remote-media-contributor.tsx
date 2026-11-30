@@ -2,6 +2,7 @@ import { clearGuestDraft,readGuestDraft,saveGuestDraft } from "@/lib/keep-guest-
 import { deleteBlobs,getBlob,putBlob } from "@/lib/keep-media-store";
 import { newId } from "@/lib/keep-project";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { CheckCircle2, ImagePlus, Images, Loader2, Video } from "lucide-react";
 import { uploadRemoteMedia } from "@/lib/keep-remote";
 import { prepareRemoteMoment, REMOTE_MEDIA_LIMIT } from "@/lib/keep-remote-media-prep";
@@ -163,6 +164,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
       <span>{busy?"Preparing your moments…":mediaCount>=REMOTE_MEDIA_LIMIT?"Maximum moments shared":"Choose photos or short videos"}</span>
     </button>
     {busy&&<p role="status" className="mt-3 text-center text-[11px] leading-5 text-[#7D6A58]">{status}</p>}
+    <div className="mt-3 flex justify-end"><KeepCreativeHelp stage="photos" mode="Remote contributor" disabled={busy||review.length>0} issue={error?"Upload":undefined} onPhotos={!disabled?()=>input.current?.click():undefined}/></div>
     {error&&<p role="alert" className="mt-3 rounded-lg border border-[#E4C2B8] bg-[#FFF0EB] p-3 text-[11px] leading-5 text-[#8F453B]">{error}</p>}
     <p className="mt-3 text-center text-[11px] text-[#817260]">{mediaCount} shared securely · Up to {REMOTE_MEDIA_LIMIT} per person</p>
     {!!recent.length&&<div className="mt-4 border-t border-[#E4DACD] pt-3">

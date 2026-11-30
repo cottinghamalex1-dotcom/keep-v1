@@ -1,0 +1,126 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
+import {
+  alternateHelpQuestion,
+  beautifulKeepSettings,
+  creativeHelpStage,
+  supportDescription,
+} from "@/lib/keep-creative-help";
+import { newProject } from "@/lib/keep-project";
+
+const mock = vi.hoisted(() => ({ user: vi.fn(), request: vi.fn() }));
+vi.mock("@/lib/keep-commerce-client", () => ({
+  currentKeepUser: mock.user,
+  keepCommerceRequest: mock.request,
+}));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.clearAllMocks();
+});
+
+describe("contextual creative concierge", () => {
+  it("shows inspiration without changing the draft and confirms real actions", () => {
+    const change = vi.fn();
+    render(
+      <KeepCreativeHelp
+        stage="interview"
+        question="What is a special birthday wish?"
+        onAlternate={change}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    fireEvent.click(screen.getByRole("button", { name: /Show me an example/ }));
+    expect(screen.getByText(/I hope you always know how proud/)).toBeInTheDocument();
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "All help options" }));
+    fireEvent.click(screen.getByRole("button", { name: /Ask me a different question/ }));
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Try another question" }));
+    expect(change).toHaveBeenCalledTimes(1);
+  });
+  it("never opens a modal or modifies a draft automatically; offers a dismissible nudge", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<KeepCreativeHelp stage="interview" idle stepKey={0} />);
+    act(() => vi.advanceTimersByTime(75000));
+    expect(screen.getByText(/Finding the right words can take time/)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "I’m okay" }));
+    rerender(<KeepCreativeHelp stage="interview" idle stepKey={1} />);
+    act(() => vi.advanceTimersByTime(75000));
+    expect(screen.queryByText(/Finding the right words can take time/)).not.toBeInTheDocument();
+  });
+  it("cannot open or nudge while recording or performing work", () => {
+    vi.useFakeTimers();
+    render(<KeepCreativeHelp stage="recording" disabled issue="Microphone" idle />);
+    expect(screen.getByRole("button", { name: "Need a hand?" })).toBeDisabled();
+    act(() => vi.advanceTimersByTime(75000));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+  it("submits real private support tickets only after explicit action, without draft details by default", async () => {
+    mock.user.mockResolvedValue({ user: { id: "owner" } });
+    mock.request.mockResolvedValue(undefined);
+    render(<KeepCreativeHelp stage="photos" mode="Remote contributor" issue="Upload" />);
+    fireEvent.click(screen.getByRole("button", { name: "Need a hand?" }));
+    fireEvent.click(screen.getByRole("button", { name: /Still need a hand/ }));
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "My image will not upload." },
+    });
+    expect(mock.request).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Send private request" }));
+    await waitFor(() =>
+      expect(screen.getByText(/request has been sent privately/)).toBeInTheDocument(),
+    );
+    const body = JSON.parse(mock.request.mock.calls[0]![2].body);
+    expect(body).toEqual({
+      owner_id: "owner",
+      subject: "Creative help",
+      description: "My image will not upload.",
+    });
+  });
+  it("includes only safe fixed categories after opt-in", () => {
+    expect(supportDescription("Please help", "recording", "Together", "Microphone", true)).toEqual(
+      "Please help\n\nCreative step: Recording your voice\nCreation mode: Together\nIssue category: Microphone",
+    );
+    expect(supportDescription("Please help", "recording", "Together", "Microphone", false)).toEqual(
+      "Please help",
+    );
+  });
+  it("changes only presentation settings and preserves media, timings, approvals and recorded words", () => {
+    const project = {
+      ...newProject(),
+      occasion: "Birthday",
+      messageParagraphs: ["I love you"],
+      audioMix: { voiceMuted: false, musicMuted: true, fadeIn: 2.5, fadeOut: 3, ducking: true },
+      memories: [
+        {
+          id: "photo",
+          kind: "image" as const,
+          source: "upload" as const,
+          url: "blob:photo",
+          focusX: 75,
+          zoom: 1.4,
+          displayDurationSec: 12,
+          transition: "cut" as const,
+        },
+        { id: "video", kind: "video" as const, source: "upload" as const, url: "blob:video" },
+      ],
+    };
+    const change = beautifulKeepSettings(project);
+    expect(change.musicMood).toBe("Joyful");
+    expect(change.audioMix?.musicMuted).toBe(true);
+    expect(change.memories?.[0]).toMatchObject({ ...project.memories[0], motion: "in" });
+    expect(change.memories?.[1]).toBe(project.memories[1]);
+    expect(change).not.toHaveProperty("messageParagraphs");
+    expect(change).not.toHaveProperty("voiceParts");
+    expect(change).not.toHaveProperty("finalVoiceRecording");
+    expect(change).not.toHaveProperty("captionCues");
+  });
+  it("selects stage-specific guidance and produces a different prompt", () => {
+    expect(creativeHelpStage("remoteInvite")).toBe("collaboration");
+    expect(creativeHelpStage("groupRecord")).toBe("recording");
+    const first = alternateHelpQuestion("What is your favorite thing about them?", "Birthday");
+    expect(alternateHelpQuestion(first, "Birthday")).not.toEqual(first);
+  });
+});

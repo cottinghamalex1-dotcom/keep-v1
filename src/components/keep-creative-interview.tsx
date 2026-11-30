@@ -1,4 +1,6 @@
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode } from "react";
+import { KeepCreativeHelp } from "@/components/keep-creative-help";
+import { alternateHelpQuestion } from "@/lib/keep-creative-help";
 import { ArrowRight, Mic, Square, Sparkles } from "lucide-react";
 import { fetchCreativeQuestion, transcribeAudio, type InterviewContext } from "@/lib/keep-ai";
 import type { CreativeStory } from "@/lib/keep-project";
@@ -102,9 +104,17 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
     await save(saved);
     if(!saved.question)await save({...saved,question:await question(saved.answers)});
   });
+  const helpRecording=["recording","paused","requesting","countdown"].includes(recorder.status);
+  const changeQuestion=()=>void run("saving",async()=>{if(!answer.trim()&&draft.question)await save({...draft,question:alternateHelpQuestion(draft.question,context.occasion)});});
+  const switchToWriting=()=>void run("saving",async()=>{if(answer.trim()&&draft.question){await save({...draft,answers:[...draft.answers,{question:draft.question,transcript:answer.trim()}],question:undefined});setAnswer("");}setMode("written");});
+  const help=<KeepCreativeHelp stage={mode==="guided"?"interview":"writing"} mode={cloudAutosave?"Remote contributor":"Together"} disabled={busy||helpRecording} question={draft.question} occasion={context.occasion} stepKey={draft.answers.length}
+    idle={mode==="guided"&&!!draft.question&&!answer.trim()} issue={error? "AI question":undefined}
+    onAlternate={mode==="guided"&&!!draft.question&&!answer.trim()?changeQuestion:undefined}
+    onSkip={mode==="guided"&&!!draft.question&&!answer.trim()?changeQuestion:undefined}
+    onWrite={mode==="guided"?switchToWriting:undefined}/>;
   if(draft.completed)return <section className="keep-creative-interview"><h2 className="keep-editorial-title">{name}’s memories</h2>{recoveryKey&&<p role="status" className="text-xs text-muted-foreground">{deviceSaved?"Changes saved on this device until you submit.":"Device backup unavailable. Keep this page open."}</p>}{draft.answers.map((a,i)=><label key={i} className="block text-sm font-medium">{a.question}<textarea className={field} rows={4} disabled={busy} value={a.transcript} onChange={e=>setDraft({...draft,answers:draft.answers.map((x,j)=>j===i?{...x,transcript:e.target.value}:x)})}/></label>)}{draft.written!==undefined&&<textarea aria-label="Your own words" className={field} rows={6} disabled={busy} value={draft.written} onChange={e=>setDraft({...draft,written:e.target.value})}/>}{phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={busy||(!draft.answers.some(a=>a.transcript.trim())&&!draft.written?.trim())} onClick={()=>void run("saving",async()=>{await save(draft);onDone();})}><span>Save my memories</span>{actionIcon(<ArrowRight size={18}/>)}</button>}{error&&<p role="alert">{error}</p>}</section>;
   return <section className="keep-creative-interview">
-    <header><h2 className="keep-editorial-title">{name}, let’s find your words.</h2><p className="keep-page-description mt-3">Think about your own relationship with {context.recipientName}. Specific, everyday memories are what make this special.</p></header>
+    <header><div className="mb-3 flex justify-end">{help}</div><h2 className="keep-editorial-title">{name}, let’s find your words.</h2><p className="keep-page-description mt-3">Think about your own relationship with {context.recipientName}. Specific, everyday memories are what make this special.</p></header>
     {recoveryKey&&<p role="status" className="text-xs text-muted-foreground">{!deviceSaved?"Device backup unavailable. Keep this page open.":cloudAutosave&&cloudNotice?cloudNotice:"Draft saved on this device."}</p>}
     {restored&&<p role="status" className="text-xs text-muted-foreground">Your unfinished words have been restored.</p>}
     <label className="keep-creative-interview__relationship">How are you related to {context.recipientName}?
