@@ -566,7 +566,8 @@ export function KeepRecipientExperience({
         onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
       {publicCover && stage === "choose" && <KeepReturnCover name={name} from={from} year={year}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
-        onGallery={media?.length ? openGallery : undefined} />}
+        onGallery={media?.length ? openGallery : undefined}
+        galleryPhotoUrl={coverPhotoUrl ?? media?.find(moment => moment.kind === "image")?.url} />}
       {(stage === "reveal" || (watching && introHandoff) || retainedOpening) && <div key="recipient-intro"
         aria-hidden={watching && !cinematicActive} inert={watching && !cinematicActive}
         onTransitionEnd={event => {

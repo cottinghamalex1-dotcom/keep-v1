@@ -69,26 +69,127 @@
   border-radius: 50%;
 }
 .keep-return-cover__play-mark svg { transform: translateX(1px); }
-.keep-return-cover__alternatives { margin-top: 24px; border-top: 1px solid #ded8d0; }
-.keep-return-cover__alternatives button {
+
+/* The alternatives feel like a small collection of keepsakes rather than a
+   list of utility settings. The primary film invitation remains untouched. */
+.keep-return-cover__alternatives { margin-top: 32px; }
+.keep-return-cover__alternatives h2 {
+  margin: 0 0 14px;
+  color: #76695c;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.5;
+  font-weight: 500;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+.keep-return-cover__collection {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.keep-return-cover__tile {
   display: flex;
-  width: 100%;
-  min-height: 58px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  padding: 17px 15px 16px;
+  border: 1px solid #e1d9ce;
+  border-radius: 15px;
+  color: #2f2823;
+  background: #f4f0e9;
+  text-align: left;
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, transform .18s ease;
+}
+.keep-return-cover__tile--voice { background: #f1ece4; }
+.keep-return-cover__tile--letter { background: #faf8f4; }
+.keep-return-cover__tile:hover {
+  border-color: #b9a897;
+  background: #ebe4db;
+}
+.keep-return-cover__tile:active { transform: scale(.985); }
+.keep-return-cover__tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+  color: #847362;
+}
+.keep-return-cover__tile-top svg:last-child,
+.keep-return-cover__gallery-arrow { flex-shrink: 0; color: #847362; }
+.keep-return-cover__tile-title {
+  display: block;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(17px, 4.8vw, 21px);
+  letter-spacing: -.035em;
+  line-height: 1.16;
+  font-weight: 400;
+  text-wrap: balance;
+}
+.keep-return-cover__tile-description {
+  display: block;
+  color: #76695e;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.keep-return-cover__tile--gallery {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 15px;
-  padding: 12px 7px;
-  border-bottom: 1px solid #ded8d0;
-  color: #312a26;
-  text-align: left;
-  font-size: 14px;
-  cursor: pointer;
+  min-height: 92px;
+  padding: 13px 16px;
+  background: #f4f0e9;
 }
-.keep-return-cover__alternatives button span { flex: 1; }
-.keep-return-cover__alternatives button svg:last-child { color: #8c8177; }
-.keep-return-cover__alternatives button:hover { background: #eeeae4; }
+.keep-return-cover__gallery-preview {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 64px;
+  height: 63px;
+}
+.keep-return-cover__gallery-preview::before {
+  content: "";
+  position: absolute;
+  inset: 4px 3px 5px 6px;
+  z-index: -1;
+  transform: rotate(9deg);
+  border: 1px solid #d0c2b2;
+  border-radius: 6px;
+  background: #dfd5c8;
+}
+.keep-return-cover__gallery-frame {
+  display: grid;
+  place-items: center;
+  width: 53px;
+  height: 59px;
+  overflow: hidden;
+  transform: rotate(-6deg);
+  border: 3px solid #fffdfa;
+  border-radius: 6px;
+  background: #e6dbce;
+  color: #887464;
+  box-shadow: 0 2px 6px rgba(53, 42, 32, .12);
+}
+.keep-return-cover__gallery-frame img { width: 100%; height: 100%; object-fit: cover; }
+.keep-return-cover__gallery-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 5px; }
 .keep-return-cover button:focus-visible { outline: 2px solid #796350; outline-offset: 3px; }
+@media (max-width: 360px) {
+  .keep-return-cover__tile { padding: 14px 11px; }
+  .keep-return-cover__tile--gallery { padding-inline: 12px; gap: 10px; }
+  .keep-return-cover__gallery-preview { flex-basis: 57px; }
+}
 @media (max-height: 660px) {
   .keep-return-cover__body { padding-top: 20px; }
   .keep-return-cover__dedication { padding-bottom: 30px; }
-  .keep-return-cover__alternatives { margin-top: 18px; }
+  .keep-return-cover__alternatives { margin-top: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keep-return-cover__tile { transition: none; }
+  .keep-return-cover__tile:active { transform: none; }
 }

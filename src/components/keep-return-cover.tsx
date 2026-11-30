@@ -1,4 +1,5 @@
-import { BookOpen, ChevronRight, Headphones, Images, Play } from "lucide-react";
+import { useId, useState } from "react";
+import { ArrowRight, AudioLines, Feather, Images, Play } from "lucide-react";
 import "./keep-return-cover.css";
 
 type Props = {
@@ -9,13 +10,17 @@ type Props = {
   onListen: () => void;
   onRead: () => void;
   onGallery?: (() => void) | undefined;
+  galleryPhotoUrl?: string | undefined;
 };
 
 /** A personal letter cover, not a navigation menu. The film is always the
- * primary invitation, and the other ways to revisit it are one tap away. */
-export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery }: Props) {
+ * primary invitation, with quieter, editorial ways to revisit the gift. */
+export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, onGallery, galleryPhotoUrl }: Props) {
   const author = from.trim();
   const recipient = name.trim() || "You";
+  const id = useId();
+  const [failedPhoto, setFailedPhoto] = useState<string>();
+  const hasGalleryPhoto = !!galleryPhotoUrl && failedPhoto !== galleryPhotoUrl;
   return (
     <section className="keep-return-cover" aria-label={`Keep for ${recipient}`}>
       <header className="keep-return-cover__header"><span className="keep-wordmark">Keep</span></header>
@@ -30,11 +35,44 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
           <span className="keep-return-cover__play-mark" aria-hidden="true"><Play size={13} fill="currentColor" /></span>
           Experience your Keep
         </button>
-        <div className="keep-return-cover__alternatives">
-          <button type="button" onClick={onListen}><Headphones aria-hidden="true" size={20} strokeWidth={1.5} /><span>Listen &amp; Read</span><ChevronRight aria-hidden="true" size={16} strokeWidth={1.5} /></button>
-          <button type="button" onClick={onRead}><BookOpen aria-hidden="true" size={20} strokeWidth={1.5} /><span>Read</span><ChevronRight aria-hidden="true" size={16} strokeWidth={1.5} /></button>
-          {onGallery && <button type="button" onClick={onGallery}><Images aria-hidden="true" size={20} strokeWidth={1.5} /><span>Photos &amp; Videos</span><ChevronRight aria-hidden="true" size={16} strokeWidth={1.5} /></button>}
-        </div>
+        <section className="keep-return-cover__alternatives" aria-labelledby={`${id}-more`}>
+          <h2 id={`${id}-more`}>Other ways to experience</h2>
+          <div className="keep-return-cover__collection">
+            <button type="button" className="keep-return-cover__tile keep-return-cover__tile--voice" onClick={onListen}
+              aria-labelledby={`${id}-voice-title`} aria-describedby={`${id}-voice-description`}>
+              <span className="keep-return-cover__tile-top" aria-hidden="true">
+                <AudioLines size={23} strokeWidth={1.35} />
+                <ArrowRight size={15} strokeWidth={1.35} />
+              </span>
+              <span className="keep-return-cover__tile-title" id={`${id}-voice-title`}>Hear their words</span>
+              <span className="keep-return-cover__tile-description" id={`${id}-voice-description`}>Listen &amp; read along</span>
+            </button>
+            <button type="button" className="keep-return-cover__tile keep-return-cover__tile--letter" onClick={onRead}
+              aria-labelledby={`${id}-letter-title`} aria-describedby={`${id}-letter-description`}>
+              <span className="keep-return-cover__tile-top" aria-hidden="true">
+                <Feather size={22} strokeWidth={1.35} />
+                <ArrowRight size={15} strokeWidth={1.35} />
+              </span>
+              <span className="keep-return-cover__tile-title" id={`${id}-letter-title`}>Read their letter</span>
+              <span className="keep-return-cover__tile-description" id={`${id}-letter-description`}>The words, at your pace</span>
+            </button>
+            {onGallery && <button type="button" className="keep-return-cover__tile keep-return-cover__tile--gallery" onClick={onGallery}
+              aria-labelledby={`${id}-gallery-title`} aria-describedby={`${id}-gallery-description`}>
+              <span className="keep-return-cover__gallery-preview" aria-hidden="true">
+                <span className="keep-return-cover__gallery-frame">
+                  {hasGalleryPhoto
+                    ? <img src={galleryPhotoUrl} alt="" loading="lazy" onError={() => setFailedPhoto(galleryPhotoUrl)} />
+                    : <Images size={23} strokeWidth={1.3} />}
+                </span>
+              </span>
+              <span className="keep-return-cover__gallery-copy">
+                <span className="keep-return-cover__tile-title" id={`${id}-gallery-title`}>Revisit the moments</span>
+                <span className="keep-return-cover__tile-description" id={`${id}-gallery-description`}>Explore photos &amp; videos</span>
+              </span>
+              <ArrowRight className="keep-return-cover__gallery-arrow" size={16} strokeWidth={1.35} aria-hidden="true" />
+            </button>}
+          </div>
+        </section>
       </div>
     </section>
   );
