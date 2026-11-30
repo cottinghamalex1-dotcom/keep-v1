@@ -2070,7 +2070,10 @@ function KeepApp() {
       toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
       return;
     }
-    if (personalMedia.some(needsKeepVideoTrim)) {
+    // A published Keep may contain clips saved under earlier video rules.
+    // Preserve their framing when revisiting final touches; newly uploaded
+    // long clips still enter framing review directly from the import flow.
+    if (!project.publicationToken && personalMedia.some(needsKeepVideoTrim)) {
       toast.info("Choose your favorite 3–5 seconds of each longer video before saving.");
       beginFramingReview("editor");
       return;
@@ -2769,7 +2772,7 @@ function KeepApp() {
         </Button>
       </div>}
       <div className="keep-studio-header flex items-center justify-between px-5 pt-[max(14px,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{creativeHelp()}{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
+        <div className="flex items-center gap-1"><Button variant="bare" size="icon" aria-label="Back" onClick={back}><ArrowLeft /></Button>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}</div>
         <div className="flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>

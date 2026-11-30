@@ -67,7 +67,12 @@ describe("shared creator film preview", () => {
         ],
         groupVoiceSignature: "a::Thank you.::voice-a\nb::You mean so much.::voice-b",
       } : {}),
-      memories: [{ id: "photo", kind: "image", source: "upload", url: "/mom.jpg", displayDurationSec: 10 }],
+      // Previously saved clips may predate the current video-trimming rules.
+      memories: [
+        { id: "photo", kind: "image", source: "upload", url: "/mom.jpg", displayDurationSec: 4 },
+        { id: "legacy-video", kind: "video", source: "upload", url: "/legacy.mp4", videoDurationSec: 15, displayDurationSec: 6, focusX: 63 },
+        { id: "legacy-unknown-duration", kind: "video", source: "upload", url: "/older.mp4", displayDurationSec: 3 },
+      ],
       finalVoiceRecording: { audioId: "voice", audioUrl: "/voice.wav", durationSec: 10, demo: false },
       captionStyle: "None", musicMood: "Intentional",
       captionCues: [{ text: "Thank you.", start: 0, end: 10 }],
@@ -79,6 +84,8 @@ describe("shared creator film preview", () => {
 
     const tools = await screen.findByRole("navigation", { name: "Editing tools" });
     expect(tools).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Keep app navigation" })).not.toBeInTheDocument();
     expect(within(tools).getAllByRole("button").map((button) => button.textContent)).toEqual(["Photos", "Captions", "Music", "Voice", "Style"]);
     expect(within(tools).queryByRole("button", { name: "Words" })).not.toBeInTheDocument();
     fireEvent.click(within(tools).getByRole("button", { name: "Captions" }));
@@ -89,11 +96,13 @@ describe("shared creator film preview", () => {
     expect(window.location.search).toBe("?resume=1&local=test-keep");
     expect(screen.queryByRole("textbox", { name: "Custom opening message" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Final touches" }));
+    expect(screen.queryByRole("heading", { name: "Frame your moments." })).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "Custom opening message" })).toHaveValue(project.openingMessage);
     expect(screen.getByRole("textbox", { name: "Your closing line" })).toHaveValue(project.closingLine);
     expect(screen.getByRole("button", { name: "Save changes & continue" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
     expect(screen.getByRole("navigation", { name: "Editing tools" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
   });
 
   it.each(modes)("%s opens the current film directly, replays it, and returns to the editor", async (_, voiceMode, voiceRecordingLocation) => {
