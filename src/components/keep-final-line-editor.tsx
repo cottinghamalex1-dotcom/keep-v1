@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowRight, Eye, Loader2, RotateCcw, Sparkles, X } from "lucide-react";
+import { ArrowRight, Eye, RotateCcw, Sparkles, X } from "lucide-react";
 import { KeepFilmCard } from "@/components/keep-film-card";
 
 type Props = {
@@ -18,6 +18,59 @@ const overlayClass = "fixed inset-0 z-[220] bg-[#171311]/70 backdrop-blur-[5px]"
 const contentClass = "fixed left-1/2 top-1/2 z-[221] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[420px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[20px] border border-[#D9D2C9] bg-[#F7F5F2] p-5 text-[#29251F] shadow-2xl";
 const closeClass = "flex size-11 shrink-0 items-center justify-center rounded-full border border-[#D9D2C9] bg-[#FFFDFC] text-[#62584E]";
 
+// The service returns all three ideas at once, not a completion percentage.
+// Start with a rough planning estimate, then use this editor's recent successful
+// requests. Never present estimated time as measured AI progress.
+const INITIAL_WAIT_MS = 30_000;
+
+function estimateWaitMs(samples: number[]) {
+  if (!samples.length) return INITIAL_WAIT_MS;
+  const sorted = [...samples].sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)]!;
+  return Math.max(5_000, Math.ceil(median / 5_000) * 5_000);
+}
+
+function elapsedLabel(ms: number) {
+  const seconds = Math.floor(ms / 1_000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function SuggestionWait({ startedAt, estimateMs }: { startedAt: number; estimateMs: number }) {
+  const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - startedAt));
+
+  useEffect(() => {
+    const tick = () => setElapsed(Math.max(0, Date.now() - startedAt));
+    tick();
+    const timer = window.setInterval(tick, 250);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
+
+  const pastEstimate = elapsed >= estimateMs;
+  const remaining = Math.max(5, Math.ceil((estimateMs - elapsed) / 5_000) * 5);
+  const progress = Math.min(92, Math.max(5, elapsed / estimateMs * 100));
+
+  return (
+    <div className="flex min-h-36 flex-col items-center justify-center gap-3 py-5 text-center text-[#62584E]">
+      <p role="status" className="text-[13px] font-medium">
+        {pastEstimate ? "Taking a little longer than expected…" : "Finding the right words…"}
+      </p>
+      <div className="w-full max-w-[260px]">
+        <div role="progressbar" aria-label="Generating your suggestions" className="h-1.5 w-full overflow-hidden rounded-full bg-[#E4DED5]">
+          <div aria-hidden="true" className={`h-full rounded-full bg-[#8B725A] transition-[width] duration-500 motion-reduce:transition-none ${pastEstimate ? "motion-safe:animate-pulse" : ""}`}
+            style={{ width: `${progress}%` }} />
+        </div>
+        <div className="mt-2.5 flex items-center justify-between gap-2 text-left text-[11px] tabular-nums">
+          <span role="timer" aria-live="off">{elapsedLabel(elapsed)} elapsed</span>
+          <span className="text-right">{pastEstimate ? "Still working" : `Est. ~${remaining}s left`}</span>
+        </div>
+      </div>
+      <p className="max-w-[30ch] text-[11px] leading-4 text-[#796B60]">
+        {pastEstimate ? "Your message is safe. You can close this and try again if needed." : "Timing can vary. Your ideas will appear as soon as they're ready."}
+      </p>
+    </div>
+  );
+}
+
 export function KeepFinalLineEditor({ mode, value, recipient, sender, onChange, onGenerate, disabled, hasTranscript }: Props) {
   const opening = mode === "opening";
   const heading = opening ? "Opening line" : "Closing line";
@@ -28,16 +81,21 @@ export function KeepFinalLineEditor({ mode, value, recipient, sender, onChange, 
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const generation = useRef(0);
+  const successfulWaits = useRef<number[]>([]);
+  const [wait, setWait] = useState({ startedAt: 0, estimateMs: INITIAL_WAIT_MS });
   useEffect(() => () => { generation.current++; }, []);
 
   const generate = async () => {
     const attempt = ++generation.current;
+    const startedAt = Date.now();
+    setWait({ startedAt, estimateMs: estimateWaitMs(successfulWaits.current) });
     setSuggestions([]);
     setStatus("loading");
     try {
       const options = await onGenerate();
       if (generation.current !== attempt) return;
       if (options.length !== 3) throw new Error("Expected three choices");
+      successfulWaits.current = [...successfulWaits.current, Math.max(0, Date.now() - startedAt)].slice(-5);
       setSuggestions(options);
       setStatus("ready");
     } catch {
@@ -92,9 +150,7 @@ export function KeepFinalLineEditor({ mode, value, recipient, sender, onChange, 
                 <Dialog.Close aria-label={`Close ${mode} suggestions`} className={closeClass}><X className="size-5" /></Dialog.Close>
               </div>
               <Dialog.Description className="mt-2 text-[13px] text-[#62584E]">Choose one, then make it your own.</Dialog.Description>
-              {status === "loading" && <div role="status" className="flex min-h-36 items-center justify-center gap-2 text-[13px] text-[#62584E]">
-                <Loader2 className="size-4 animate-spin" /> Finding the right words…
-              </div>}
+              {status === "loading" && <SuggestionWait startedAt={wait.startedAt} estimateMs={wait.estimateMs} />}
               {status === "error" && <p role="alert" className="mt-6 rounded-lg border border-[#D9D2C9] p-3 text-[13px] text-[#62584E]">Couldn't generate your options. Your message is unchanged.</p>}
               {status === "ready" && <div className="mt-5 divide-y divide-[#E4DED5] overflow-hidden rounded-[12px] border border-[#D9D2C9] bg-[#FFFDFC]" role="group" aria-label={`Personalized ${mode} suggestions`}>
                 {suggestions.map((idea, i) => <button type="button" key={i} disabled={disabled}
