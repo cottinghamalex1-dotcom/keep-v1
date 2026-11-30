@@ -1314,7 +1314,7 @@ body:has(.keep-studio) {
 }
 .keep-studio--expanded .keep-studio-tools--full {
   overflow-x: auto;
-  grid-template-columns: repeat(7, minmax(45px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 .keep-studio--expanded .keep-studio-tools button {
   min-height: 49px;

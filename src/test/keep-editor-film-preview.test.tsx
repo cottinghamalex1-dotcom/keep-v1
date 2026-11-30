@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentProps } from "react";
 import { newProject, type KeepProject } from "@/lib/keep-project";
@@ -79,6 +79,13 @@ describe("shared creator film preview", () => {
 
     const tools = await screen.findByRole("navigation", { name: "Editing tools" });
     expect(tools).toBeInTheDocument();
+    expect(within(tools).getAllByRole("button").map((button) => button.textContent)).toEqual(["Photos", "Captions", "Music", "Voice", "Style", "Selfie"]);
+    expect(within(tools).queryByRole("button", { name: "Words" })).not.toBeInTheDocument();
+    fireEvent.click(within(tools).getByRole("button", { name: "Captions" }));
+    expect(screen.getByRole("region", { name: "Caption editing" })).toBeInTheDocument();
+    fireEvent.click(within(tools).getByRole("button", { name: "Voice" }));
+    expect(screen.getByRole("region", { name: "Voice editor" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit words" })).not.toBeInTheDocument();
     expect(window.location.search).toBe("?resume=1&local=test-keep");
     expect(screen.queryByRole("textbox", { name: "Custom opening message" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Final touches" }));
