@@ -24,12 +24,12 @@ describe("online-first saving and purchase handoff",()=>{
     expect(screen.getByRole("progressbar",{name:"Saving media"})).toHaveAttribute("aria-valuenow","50");
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("makes checkout available immediately for a published Keep without calling Shotstack",()=>{
+  it("shows a saved confirmation without a duplicate package picker or Shotstack",()=>{
     const fetchMock=vi.fn();
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
-    expect(screen.getByRole("group",{name:"Keep package"})).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:"Checkout opening soon"})).toBeDisabled();
+    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Checkout opening soon"})).toBeNull();
     expect(screen.getByRole("link", {name:/Edit opening, closing & card/})).toHaveAttribute("href", "/?edit="+keepId+"&final=1");
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -55,14 +55,13 @@ describe("online-first saving and purchase handoff",()=>{
     details.open=true;
     fireEvent(details,new Event("toggle"));
     await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
-    expect(screen.getByRole("group",{name:"Keep package"})).toBeInTheDocument();
+    expect(screen.queryByRole("group",{name:"Keep package"})).toBeNull();
     expect(screen.queryByRole("link",{name:/Download previously/})).toBeNull();
   });
-  it("still requires Signature for multiple voices and preserves the current price",()=>{
+  it("does not ask collaborative Keeps to buy a second package",()=>{
     render(<KeepSaveAndPurchase keep={{...keep,published_project:{...keep.published_project,voiceMode:"together",contributors:[{},{}]}}}/>);
-    expect(screen.getByRole("button",{name:/Signature Keep/})).toHaveAttribute("aria-pressed","true");
-    expect(screen.getByText("$99.00")).toBeInTheDocument();
-    expect(screen.getByRole("button",{name:/Basic Keep/})).toBeDisabled();
+    expect(screen.queryByRole("button",{name:/Signature Keep/})).toBeNull();
+    expect(screen.queryByRole("button",{name:/Basic Keep/})).toBeNull();
   });
   it("verifies the saved online sources when reopening checkout, without resolving an MP4",async()=>{
     const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
