@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepPlayer } from "@/components/keep-player";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 
@@ -40,20 +41,37 @@ describe("non-interactive Keep viewing progress", () => {
     expect(wrapper).toHaveAttribute("aria-hidden", "false");
   });
 
-  it("offers the fullscreen icon beside playback controls and hides it on screen tap", () => {
+  it("keeps the mute and exit controls without offering a fullscreen button", () => {
     const { container } = render(<KeepPlayer
       name="Dad" from="Alex" year="2026" onExit={() => {}}
-      media={media} audioUrl="blob:full-screen-film" audioDuration={90}
+      media={media} audioUrl="blob:online-film" audioDuration={90}
     />);
-    const button = screen.getByRole("button", { name: "Enter fullscreen" });
-    expect(button).toHaveAttribute("aria-pressed", "false");
-    expect(button.parentElement?.querySelector('button[aria-label="Mute"]')).not.toBeNull();
+    expect(screen.queryByRole("button", { name: /fullscreen/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Exit preview" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Mute" });
     const controls = button.closest('[aria-hidden="false"]');
     expect(controls).toBeInTheDocument();
     fireEvent.click(container.firstElementChild!);
     expect(controls).toHaveAttribute("aria-hidden", "true");
     fireEvent.click(container.firstElementChild!);
     expect(controls).toHaveAttribute("aria-hidden", "false");
+    expect(screen.queryByRole("button", { name: /fullscreen/i })).not.toBeInTheDocument();
+  });
+
+  it("does not offer a fullscreen button on the older cinematic saved-film controls", () => {
+    const original = Object.getOwnPropertyDescriptor(document.documentElement, "requestFullscreen");
+    Object.defineProperty(document.documentElement, "requestFullscreen", { configurable: true, value: vi.fn() });
+    try {
+      render(<KeepRenderedFilmControls videoRef={{ current: null }} opening={false} onSeek={() => {}} onExit={() => {}} />);
+      expect(screen.queryByRole("button", { name: /fullscreen/i })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mute" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Pause" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
+    } finally {
+      if (original) Object.defineProperty(document.documentElement, "requestFullscreen", original);
+      else Reflect.deleteProperty(document.documentElement, "requestFullscreen");
+    }
   });
 
   it("uses authored scene durations for a Keep without narration", () => {

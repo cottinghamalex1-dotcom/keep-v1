@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-import { ArrowLeft, Maximize, Minimize, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
-import { toggleKeepFullscreen } from "@/lib/keep-fullscreen";
+import { ArrowLeft, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 
 const clock = (value: number) => {
   const seconds = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
@@ -23,7 +22,6 @@ export function KeepRenderedFilmControls({ videoRef, opening, onSeek, onExit }: 
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
   const timer = useRef<number | null>(null);
   const scrubbing = useRef(false);
   const clearTimer = useCallback(() => {
@@ -63,12 +61,6 @@ export function KeepRenderedFilmControls({ videoRef, opening, onSeek, onExit }: 
     if (!opening) show();
   }, [opening, show]);
   useEffect(() => clearTimer, [clearTimer]);
-  useEffect(() => {
-    const sync = () => setFullscreen(Boolean(document.fullscreenElement));
-    sync();
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
   const toggle = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -91,7 +83,6 @@ export function KeepRenderedFilmControls({ videoRef, opening, onSeek, onExit }: 
     } catch { /* Metadata may not yet be available. */ }
   };
   const scrubEnd = () => { scrubbing.current = false; show(); };
-  const canFullscreen = typeof document.documentElement.requestFullscreen === "function" && document.fullscreenEnabled !== false;
   return <>
     {/* An actual page button provides a reliable touch/keyboard target even
         on iOS browsers that consume taps on a video element. */}
@@ -120,7 +111,6 @@ export function KeepRenderedFilmControls({ videoRef, opening, onSeek, onExit }: 
           <button type="button" aria-label="Replay from beginning" onClick={() => { seek(0); const v = videoRef.current; if (v?.paused) void v.play().catch(() => { setPlaying(false); show(); }); }} className={roundButton}><RotateCcw className="size-5" /></button>
           <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={toggle} className={roundButton}>{playing ? <Pause className="size-5" /> : <Play className="size-5" />}</button>
           <button type="button" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { const v = videoRef.current; if (v) { v.muted = !v.muted; setMuted(v.muted); } show(); }} className={roundButton}>{muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}</button>
-          {canFullscreen && <button type="button" aria-label={fullscreen ? "Exit fullscreen" : "Enter fullscreen"} onClick={() => { void toggleKeepFullscreen(); show(); }} className={roundButton}>{fullscreen ? <Minimize className="size-5" /> : <Maximize className="size-5" />}</button>}
         </div>
       </div>
     </div>

@@ -3,9 +3,8 @@ import { KeepFilmCaption } from "@/components/keep-film-caption";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
-import { ArrowLeft, Volume2, VolumeX, Pause, Play, Maximize, Minimize } from "lucide-react";
-import { toast } from "sonner";
-import { toggleKeepFullscreen, leaveKeepFullscreen } from "@/lib/keep-fullscreen";
+import { ArrowLeft, Volume2, VolumeX, Pause, Play } from "lucide-react";
+import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
 import { Button } from "@/components/ui/button";
 import { createKeepVoiceMix, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
@@ -54,7 +53,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const [silentClosing, setSilentClosing] = useState(false);
   const [voiceBuffering, setVoiceBuffering] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
-  const [fullscreenActive, setFullscreenActive] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
   // A stalled download or missing browser event must not trap the recipient.
   const slowPlayback = usePlaybackWatchdog(!!onPlaybackError && playing && !blocked && !voiceEnded && !silentClosing, elapsedSeconds);
@@ -118,31 +116,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       controlsTimer.current = null;
     };
   }, [playing, mediaReady, end]);
-
-  // Keep the icon correct if the browser enters or exits fullscreen through
-  // another control (Escape, system UI, or the initial Experience button).
-  useEffect(() => {
-    const syncFullscreen = () => setFullscreenActive(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", syncFullscreen);
-    syncFullscreen();
-    return () => document.removeEventListener("fullscreenchange", syncFullscreen);
-  }, []);
-
-  const onFullscreenTap = () => {
-    // Initiate the browser request in this actual user gesture. Unsupported
-    // iPhone browsers get clear guidance rather than a broken or inert button.
-    void toggleKeepFullscreen().then(success => {
-      if (success) {
-        setFullscreenActive(Boolean(document.fullscreenElement));
-        showControls();
-      } else {
-        toast.info("Fullscreen is not available in this browser.", {
-          description: "On iPhone, open Keep in Safari, use Share → Add to Home Screen, then launch it from your Home Screen for an app-like view.",
-          duration: 7500,
-        });
-      }
-    });
-  };
 
   // A phone call or backgrounded Safari must not let a hidden video/soundtrack
   // run ahead. Resume only when the recipient presses Play again.
@@ -438,9 +411,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
           <div className="flex items-center gap-2">
             <button type="button" aria-label={muted ? "Unmute" : "Mute"} onClick={() => { setMuted(!muted); showControls(); }} className="pointer-events-auto flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/25 text-[#F7F5F2] shadow-sm backdrop-blur-md transition-colors hover:bg-black/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
               {muted ? <VolumeX className="size-5" strokeWidth={1.7} /> : <Volume2 className="size-5" strokeWidth={1.7} />}
-            </button>
-            <button type="button" aria-label={fullscreenActive ? "Exit fullscreen" : "Enter fullscreen"} aria-pressed={fullscreenActive} title={fullscreenActive ? "Exit fullscreen" : "Fullscreen"} onClick={onFullscreenTap} className="pointer-events-auto flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/25 text-[#F7F5F2] shadow-sm backdrop-blur-md transition-colors hover:bg-black/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-              {fullscreenActive ? <Minimize className="size-5" strokeWidth={1.7} /> : <Maximize className="size-5" strokeWidth={1.7} />}
             </button>
           </div>
         </div>
