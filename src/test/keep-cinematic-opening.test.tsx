@@ -19,6 +19,55 @@ const props = {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("cinematic photo opening", () => {
+  it.each([2.8, lead])("fades the invitation in place before lifting the name and revealing the message (lead %s)", (duration) => {
+    const fadeEnd = duration < 5 ? .22 : .55;
+    const liftEnd = duration < 5 ? .46 : 1.3;
+    const wordStart = duration < 5 ? .48 : 1.3;
+    const begin = cinematicOpeningFrame(0, duration, message);
+    expect(begin.detailsOpacity).toBe(1);
+    const fading = cinematicOpeningFrame(fadeEnd / 2, duration, message);
+    expect(fading.detailsOpacity).toBeCloseTo(.5);
+    expect(fading.invitationOpacity).toBe(fading.detailsOpacity);
+    expect(fading.eyebrowOpacity).toBe(fading.detailsOpacity);
+    expect(fading.nameLift).toBe(0);
+    expect(fading.nameOpacity).toBe(1);
+    const lifting = cinematicOpeningFrame((fadeEnd + liftEnd) / 2, duration, message);
+    expect(lifting.detailsOpacity).toBe(0);
+    expect(lifting.nameLift).toBeCloseTo(.5);
+    expect(lifting.wordOpacity.every(n => n === 0)).toBe(true);
+    const settled = cinematicOpeningFrame(wordStart + .05, duration, message);
+    expect(settled.nameLift).toBe(1);
+    expect(settled.wordOpacity[0]).toBeGreaterThan(0);
+  });
+
+  it("retains the landing cover's exact name, identity and footer nodes at the instant playback starts", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} visitId="cover-layout"
+      coverDetails={{ recipient: "Mom", title: "Happy Birthday", from: "Alex", date: "DEC 1 2026" }} />);
+    const video = container.querySelector("video")!;
+    const heading = screen.getByRole("heading", { name: "Mom" });
+    const details = container.querySelector(".keep-first-play__details");
+    const otherWays = screen.getByRole("button", { name: "Other ways to experience" });
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    expect(screen.getByRole("heading", { name: "Mom" })).toBe(heading);
+    expect(heading.style.transform).toBe("translateY(0dvh) scale(1)");
+    expect(container.querySelector(".keep-first-play__details")).toBe(details);
+    expect(details).toHaveStyle({ opacity: "1" });
+    expect(details).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector(".keep-first-play__other-ways")).toBe(otherWays);
+    expect(otherWays).toBeDisabled();
+    video.currentTime = .275;
+    fireEvent.timeUpdate(video);
+    expect(heading.style.transform).toBe("translateY(0dvh) scale(1)");
+    expect(details).toHaveStyle({ opacity: ".5" });
+    video.currentTime = .9;
+    fireEvent.timeUpdate(video);
+    expect(details).toHaveStyle({ opacity: "0" });
+    expect(heading.style.transform).not.toBe("translateY(0dvh) scale(1)");
+    expect(container.querySelector("blockquote")).toHaveAttribute("data-reveal-started", "false");
+  });
+
   it("keeps the name, removes the eyebrow, and reveals words before the name and dedication fade together", () => {
     const begin = cinematicOpeningFrame(0, lead, message);
     expect(begin.invitationOpacity).toBe(1);
