@@ -59,11 +59,11 @@ describe("ideal-length revision and voice safeguards", () => {
     expect(edge.requests).toHaveLength(2);
     expect(JSON.parse(edge.requests[0]!.input)).toMatchObject({currentWordCount:700,preferredWordCount:320,validWordRange:[300,350]});
     expect(edge.requests[1]!.instructions).toContain("420 words");
-    expect(edge.requests[0]!.text.format.schema?.properties["paragraphs"]).toMatchObject({minItems:2,maxItems:2});
+    expect(edge.requests[0]!.text.format.schema?.properties["paragraphs"]).toMatchObject({required:["p0","p1"],additionalProperties:false,properties:{p0:{type:"string",pattern:expect.stringContaining("{0,174}")},p1:{type:"string"}}});
     expect(JSON.parse(edge.requests[1]!.input)).toMatchObject({previousRevision:[words(210),words(210)],paragraphWordTargets:[160,160]});
   });
   it("expands a short transcript when enough real material exists", async () =>{
-    const edge=mockEdge([revision([words(160),words(155)])]);
+    const edge=mockEdge([{paragraphs:{p0:words(160),p1:words(155)},changedIndexes:[0,1],note:"Refined."}]);
     const result=await edge.post({...request,messageParagraphs:[words(70),words(80)]});
     expect(result.status).toBe(200);
     expect((await result.json()).paragraphs).toEqual([words(160),words(155)]);
