@@ -202,3 +202,16 @@ it.each(["in","out","left","right"] as const)("renders one continuous opening %s
     expect(frames.at(-1)!.to).toBeCloseTo(to,3);
   }
 });
+
+it("renders and loops only the selected video window, never excluded footage", () => {
+  const project = p(), sources = s();
+  project.memories[2] = {...project.memories[2]!,videoStartSec:5,videoEndSec:9,videoDurationSec:15};
+  sources.mediaDimensions.three = {width:1080,height:1920,duration:15};
+  const clips=buildShotstackEdit(project,sources).timeline.tracks.flatMap(t=>t.clips).filter(c=>c.asset.src===sources.memoryUrls.three);
+  const active=clips.filter(c=>c.asset.speed!==0);
+  expect(active.length).toBeGreaterThan(1);
+  for(const clip of clips){
+    expect(Number(clip.asset.trim)).toBeGreaterThanOrEqual(5);
+    expect(Number(clip.asset.trim)+(clip.asset.speed===0?0:clip.length)).toBeLessThanOrEqual(9.001);
+  }
+});

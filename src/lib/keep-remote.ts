@@ -3,7 +3,7 @@ import type { PublishedProject } from "./keep-publish";
 export type { CollaborationProgress, CollaborationPerson } from "../../supabase/functions/keep-remote-voices/collaboration";
 import type { CreativeStory } from "./keep-project";
 import { activeKeepSession, type KeepSession } from "./keep-cloud";
-import type { MomentFraming } from "./keep-framing";
+import type { MomentFraming, MomentTrim } from "./keep-framing";
 
 const API_URL = "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-remote-voices";
 const API_KEY = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
@@ -31,6 +31,7 @@ export type RemoteInviteDetails = {
   reviewRequired?: boolean; approvedAt?: string | null; recordingUnlocked?: boolean;
   collaboration?: CollaborationProgress; readOnly?: boolean;
 };
+type RemoteFraming = MomentFraming & Pick<MomentTrim, "videoStartSec" | "videoEndSec">;
 type JsonResult = Record<string, unknown>;
 async function callApi<T>(payload: JsonResult, session?: KeepSession): Promise<T> {
   const response = await fetch(API_URL, {
@@ -68,12 +69,12 @@ export const revokeRemoteInvite = (keepId:string,inviteId:string) =>
 export type RemoteMediaItem = {
   id:string; contributorId:string; contributorName:string; kind:"image"|"video";
   name:string; mimeType:string; bytes:number; durationSec:number|null; signedUrl:string; uploadedAt:string;
-  purpose?:"moment"|"selfie"; paragraphIndex?:number|null; framing?:MomentFraming|null;
+  purpose?:"moment"|"selfie"; paragraphIndex?:number|null; framing?:RemoteFraming|null;
 };
 export const listRemoteMedia = (keepId:string)=>
   callRemoteOwner<{media:RemoteMediaItem[]}>({action:"owner-media",keepId});
 
-export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"video",durationSec?:number,purpose:"moment"|"selfie"="moment",paragraphIndex?:number,framing?:MomentFraming):Promise<{saved:boolean;mediaId:string;count:number;emailSent:boolean}> {
+export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"video",durationSec?:number,purpose:"moment"|"selfie"="moment",paragraphIndex?:number,framing?:RemoteFraming):Promise<{saved:boolean;mediaId:string;count:number;emailSent:boolean}> {
   const max=kind==="video" ? 40*1024*1024 : 15*1024*1024;
   if(!file.size || file.size>max)throw new Error(kind==="video"?"Please use a video under 40 MB.":"Please use a photo under 15 MB.");
   const mimeType=file.type.toLowerCase().split(";")[0]||{

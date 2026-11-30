@@ -62,3 +62,13 @@ export function updateMomentFraming(project: KeepProject, id: string, focus: Mom
     ...(project.selfieBaseMedia ? { selfieBaseMedia: project.selfieBaseMedia.map(update) } : {}),
   };
 }
+
+export type MomentTrim = Pick<MediaItem, "videoStartSec" | "videoEndSec" | "videoDurationSec" | "displayDurationSec">;
+
+/** Save by stable ID in both the editable source list and the composed film. */
+export function updateMomentTrim(project: KeepProject, id: string, trim: MomentTrim): KeepProject {
+  const update = (moment: MediaItem) => moment.id === id && moment.kind === "video" && !moment.isSelfie
+    ? { ...moment, ...trim } : moment;
+  return { ...project, memories: project.memories.map(update),
+    ...(project.selfieBaseMedia ? { selfieBaseMedia: project.selfieBaseMedia.map(update) } : {}) };
+}

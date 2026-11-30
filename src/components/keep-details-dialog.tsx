@@ -434,7 +434,7 @@ function KeepDetailsContent({ keep }: { keep: KeepLibraryItem }) {
                         <dl>
                           <Row name="Display duration" value={seconds(m.displayDurationSec)} />
                           <Row name="Trim start" value={seconds(m.videoStartSec)} />
-                          <Row name="Trim length" value={seconds(m.videoDurationSec)} />
+                          <Row name="Trim length" value={seconds(m.videoEndSec !== undefined ? m.videoEndSec - (m.videoStartSec ?? 0) : m.videoDurationSec)} />
                           <Row
                             name="Zoom"
                             value={m.zoom != null ? `${Math.round(m.zoom * 100)}%` : undefined}

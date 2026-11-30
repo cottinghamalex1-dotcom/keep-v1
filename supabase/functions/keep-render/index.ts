@@ -325,7 +325,7 @@ Deno.serve(async (req: Request) => {
         dimensions[m.storagePath]=info;
         if (m.kind === "video") {
           for (const [index,scene] of renderProject.memories.entries()) {
-            if (scene.storagePath===m.storagePath) verifyVideoSource(info.duration,scene.videoStartSec,index+1);
+            if (scene.storagePath===m.storagePath) verifyVideoSource(info.duration,scene.videoStartSec,index+1,scene.videoEndSec);
           }
         }
       }

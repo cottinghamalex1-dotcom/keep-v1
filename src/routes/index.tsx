@@ -28,7 +28,7 @@ import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager
 import { remoteOwnerDownload, listRemoteInvites, type RemoteMediaItem } from "@/lib/keep-remote";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepFramingReview } from "@/components/keep-framing-review";
-import { updateMomentFraming } from "@/lib/keep-framing";
+import { updateMomentFraming, updateMomentTrim } from "@/lib/keep-framing";
 import { clampCaptionRange, removeEditableMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
 import { KeepMomentsUploader } from "@/components/keep-moments-uploader";
 import { KeepPhoneTip } from "@/components/keep-phone-tip";
@@ -1297,6 +1297,7 @@ function KeepApp() {
         try {
           const kind = f.type.startsWith("video/") || /\.(mov|mp4|m4v)$/i.test(f.name) ? "video" as const : "image" as const;
           let displayDurationSec = 7;
+          let videoDurationSec: number | undefined;
           let savedFile = f;
           if (kind === "video") {
             if (f.size > KEEP_VIDEO_MAX_SOURCE_BYTES) {
@@ -1309,6 +1310,7 @@ function KeepApp() {
             if (!Number.isFinite(seconds) || seconds <= 0) throw new Error("Couldn't read this video's length.");
             if (seconds > KEEP_VIDEO_MAX_SECONDS + 0.5) throw new Error("Please trim this clip to 90 seconds or less.");
             displayDurationSec = Math.max(1, seconds);
+            videoDurationSec = seconds;
             if (shouldCompressKeepVideo(f.size)) {
               setMediaImport({ total: supported.length, completed: processed, detail: "Compressing video on your device…", compressionPercent: 0 });
               const encoded = await compressKeepVideo(f, seconds, (percent) => {
@@ -1356,7 +1358,7 @@ function KeepApp() {
             originalPhotoBytes += f.size;
             optimizedPhotoBytes += optimizedPhoto.size;
           }
-          items.push({ id, kind, source: "upload", url: URL.createObjectURL(displayBlob), name: savedFile.name, mimeType: savedFile.type, persisted, displayDurationSec });
+          items.push({ id, kind, source: "upload", url: URL.createObjectURL(displayBlob), name: savedFile.name, mimeType: savedFile.type, persisted, displayDurationSec, ...(videoDurationSec !== undefined ? {videoDurationSec} : {}) });
           if(replacementId===undefined){
             const added=items.at(-1)!;
             setProject(old=>{
@@ -1450,11 +1452,14 @@ function KeepApp() {
           id,kind:media.kind,source:"upload",name:media.name,mimeType:media.mimeType,
           remoteMediaId:media.id,persisted:true,url:URL.createObjectURL(blob),
           ...(media.purpose!=="selfie"&&media.framing?media.framing:{}),
+          ...(media.kind==="video" && media.durationSec ? {videoDurationSec:media.durationSec} : {}),
           ...(media.purpose==="selfie"?{
             isSelfie:true,blobId:id,selfiePartIndex:media.paragraphIndex??0,
             videoDurationSec:media.durationSec??7,videoStartSec:0
           }:{}),
-          displayDurationSec:media.kind==="video"?Math.max(1,Math.min(media.purpose==="selfie"?300:90,media.durationSec??7)):7
+          displayDurationSec:media.kind==="video"?Math.max(.01,Math.min(media.purpose==="selfie"?300:90,
+            media.framing?.videoEndSec !== undefined && media.purpose !== "selfie"
+              ? media.framing.videoEndSec-(media.framing.videoStartSec??0) : media.durationSec??7)):7
         });
       }
       setProject(old=>{
@@ -2662,6 +2667,7 @@ function KeepApp() {
       index={project.framingReviewIndex ?? 0}
       onIndex={index => patch({ framingReviewIndex: index })}
       onFocus={(id, focus) => setProject(previous => updateMomentFraming(previous, id, focus))}
+      onTrim={(id, trim) => setProject(previous => updateMomentTrim(previous, id, trim))}
       onComplete={completeFramingReview}
     /></>}
     {(screen === "memories" || screen === "framing") && <KeepSelfieBackup open={selfieBackupOpen} momentCount={personalMedia.length}
@@ -2932,7 +2938,7 @@ function KeepApp() {
     </div>}
     {screen === "preview" && (viewingDemo
       ? <KeepPlayer name="HANNA" from="Alex" year="2026" onExit={back} onFinish={home} />
-      : <KeepPlayer name={(name || "Your Keep").toUpperCase()} from={giverNames} year="2026" subtitle={project.occasion} onExit={back} onFinish={() => { setScreen("editor"); resetPageScroll(); }} closingLine={project.closingLine} style={project.visualStyle} captions={project.captionStyle} media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined} audioUrl={rec && !rec.demo ? rec.audioUrl : undefined} audioDuration={rec?.durationSec} lines={captionLines} captionCues={project.captionCues} musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix} />)}
+      : <KeepPlayer name={(name || "Your Keep").toUpperCase()} from={giverNames} year="2026" subtitle={project.occasion} onExit={back} onFinish={() => { setScreen("editor"); resetPageScroll(); }} closingLine={project.closingLine} style={project.visualStyle} captions={project.captionStyle} media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined} audioUrl={rec && !rec.demo ? rec.audioUrl : undefined} audioDuration={rec?.durationSec} lines={captionLines} captionCues={project.captionCues} musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix} />)}
     {screen === "recipientPreview" && <KeepRecipientExperience
       name={(name || engraving[0] || "You").trim()}
       from={isTogether ? giverNames : (engraving[1]?.replace(/^FROM\s+/i, "") || "Alex").trim()}
@@ -2940,8 +2946,8 @@ function KeepApp() {
       subtitle={project.occasion}
       openingMessage={project.openingMessage}
       closingLine={project.closingLine}
-      media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
+      media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
+      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs.length ? project.messageParagraphs : initialMessage.map((p) => withName(p, name))}
@@ -2965,8 +2971,8 @@ function KeepApp() {
       openingMessage={project.openingMessage}
       closingLine={project.closingLine}
       subtitle={project.occasion}
-      media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
-      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec })) : undefined}
+      media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
+      readMedia={readOrderedFrames.length ? readOrderedFrames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
       messageParagraphs={project.messageParagraphs}

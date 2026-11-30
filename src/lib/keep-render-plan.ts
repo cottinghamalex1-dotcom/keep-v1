@@ -43,6 +43,7 @@ export type RenderScene = {
   dissolveInSec: number;
   dissolveOutSec: number;
   videoStartSec: number;
+  videoEndSec?: number;
   videoDurationSec?: number;
   muted: true;
   motion: "in" | "out" | "left" | "right";
@@ -109,6 +110,7 @@ export function buildKeepRenderPlan(input: RenderInput): KeepRenderPlan {
       dissolveInSec: t(activeStart - startSec),
       dissolveOutSec: t(endSec - activeEnd),
       videoStartSec: moment.videoStartSec ?? 0,
+      ...(moment.videoEndSec !== undefined ? { videoEndSec: moment.videoEndSec } : {}),
       ...(moment.videoDurationSec ? { videoDurationSec: moment.videoDurationSec } : {}),
       muted: true as const,
       motion: motionFor(moment, i),

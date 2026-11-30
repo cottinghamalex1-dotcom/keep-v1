@@ -17,6 +17,7 @@ type SavedMoment = Partial<
     | "displayDurationSec"
     | "videoStartSec"
     | "videoDurationSec"
+    | "videoEndSec"
     | "focusX"
     | "focusY"
     | "zoom"

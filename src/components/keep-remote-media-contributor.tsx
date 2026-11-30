@@ -114,7 +114,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
           setStatus(`Preparing ${i+1} of ${batch.length}: ${file.name}`);
           const prepared=await prepareRemoteMoment(file,message=>setStatus(`${i+1} of ${batch.length} · ${message}`));
           setStatus(`Sending ${i+1} of ${batch.length} securely… Please leave this page open.`);
-          const result=await uploadRemoteMedia(token,prepared.file,prepared.kind,prepared.durationSec,"moment",undefined,{...momentFocus(moment),zoom:framingZoomPercent(moment.zoom)/100});
+          const result=await uploadRemoteMedia(token,prepared.file,prepared.kind,prepared.durationSec,"moment",undefined,{...momentFocus(moment),zoom:framingZoomPercent(moment.zoom)/100,...(moment.videoEndSec !== undefined ? {videoStartSec:moment.videoStartSec??0,videoEndSec:moment.videoEndSec} : {})});
           count=result.count;success.push(file.name);
           onUploaded(count);
           remaining=batch.slice(i+1);
@@ -178,6 +178,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
         <p role="status" className="px-5 text-center text-xs text-muted-foreground">{deviceBackup==="saved"?"Selected moments and framing saved on this device.":deviceBackup==="pending"?"Backing up your selected moments…":"Device backup unavailable. Keep this page open."}</p>
         <KeepFramingReview moments={review.map(item=>item.moment)} index={reviewIndex} onIndex={setReviewIndex}
           onFocus={(id,focus)=>setReview(old=>old.map(item=>item.moment.id===id?{...item,moment:{...item.moment,...focus}}:item))}
+          onTrim={(id,trim)=>setReview(old=>old.map(item=>item.moment.id===id?{...item,moment:{...item.moment,...trim}}:item))}
           onComplete={()=>void upload(review)} completeLabel="Finish & send"/>
       </DialogContent>
     </Dialog>
