@@ -10,7 +10,7 @@ const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
 const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
 export const viewingLink = (token: string) => `https://keep-v1.vercel.app/recipient?keep=${encodeURIComponent(token)}`;
 export type PublishedProject = Pick<KeepProject, 'recipientName' | 'openingMessage' | 'closingLine' | 'engraveOpeningMessage' | 'occasion' | 'messageParagraphs' | 'readMemoryOrder' | 'musicMood' | 'voiceMusicBalance' | 'voiceVolume' | 'musicVolume' | 'audioMix' | 'captionStyle' | 'captionPosition' | 'captionLines' | 'captionSize' | 'captionCues' | 'visualStyle' | 'cardEngraving' | 'cardEngravingLayout' | 'voiceMode' | 'contributors' | 'paragraphSpeakers'> & {
-  memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null; speakerHandoffs?: number[];
+  senderName?: string; memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null; speakerHandoffs?: number[];
 };
 async function boundedFetch(url: string, init: RequestInit, timeoutMs = 120_000): Promise<Response> {
   const controller = new AbortController();
