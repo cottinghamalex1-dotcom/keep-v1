@@ -1,4 +1,4 @@
-import { ArrowRight, Check, ChevronDown, Headphones, MessageCircle, Mic2, Pause, Play, Volume2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Headphones, Mic2, Pause, Play, Volume2, X } from "lucide-react";
 import { KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { AudioMix, VoiceTone } from "@/lib/keep-project";
 
@@ -6,7 +6,7 @@ type Props = {
   advanced?: boolean;
   hasVoice: boolean; duration?: number; playing: boolean;
   tone: VoiceTone; voiceVolume: number; musicVolume: number; mix: AudioMix;
-  onClose: () => void; onEditWords: () => void; onRerecord: () => void;
+  onClose: () => void; onRerecord: () => void;
   onPlayPreview: () => void; onTone: (tone: VoiceTone) => void;
   onVolume: (track: "voice" | "music", value: number) => void;
   onMix: (change: Partial<AudioMix>) => void;
@@ -18,7 +18,7 @@ const formatTime = (seconds: number) => {
 };
 
 export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, voiceVolume, musicVolume, mix,
-  onClose, onEditWords, onRerecord, onPlayPreview, onTone, onVolume, onMix, onRemoteManage }: Props) {
+  onClose, onRerecord, onPlayPreview, onTone, onVolume, onMix, onRemoteManage }: Props) {
   const volumeSlider = (label: string, track: "voice" | "music", value: number) => <label className="block">
     <span className="mb-1 flex items-center justify-between text-[11px] text-[#D8CDC1]"><span>{label}</span><output className="tabular-nums">{value}%</output></span>
     <input aria-label={label} type="range" min={0} max={100} value={value}
@@ -72,10 +72,7 @@ export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, v
           Lower the music beneath the voice
           <input type="checkbox" checked={mix.ducking} onChange={e => onMix({ ducking: e.target.checked })} className="size-4 accent-[#D2BA99]" />
         </label>
-        <div className="grid grid-cols-2 gap-2">
-          <button type="button" onClick={onEditWords} className="keep-studio-secondary-action"><MessageCircle className="size-4" />Edit words<ArrowRight className="size-3" /></button>
-          <button type="button" onClick={onRerecord} className="keep-studio-secondary-action"><Mic2 className="size-4" />Re-record<ArrowRight className="size-3" /></button>
-        </div>
+        <button type="button" onClick={onRerecord} className="keep-studio-secondary-action w-full justify-center"><Mic2 className="size-4" />Re-record<ArrowRight className="size-3" /></button>
         <p className="text-[10px] leading-4 text-[#BEB4A9]">Rumble reduction, gentle noise cleanup, EQ, compression and peak protection apply automatically. Quiet noise reduction depends on browser support.</p>
       </div>
     </details>}

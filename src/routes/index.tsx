@@ -58,7 +58,7 @@ import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Camera, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { KeepPlayer, memoryImages, memoryLabels } from "@/components/keep-player";
@@ -94,7 +94,7 @@ export const Route = createFileRoute("/")({
 });
 
 type Screen = "home" | "you" | "detail" | "recipient" | "occasion" | "voices" | "intent" | "collaboration" | "path" | "interview" | "summary" | "messageGenerating" | "write" | "message" | "recordPrep" | "record" | "groupRecord" | "remoteInvite" | "recorded" | "memories" | "framing" | "storyStyle" | "generating" | "editor" | "preview" | "recipientReveal" | "recipientPreview" | "giveReady" | "card" | "success";
-type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Selfie" | "Words";
+type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice" | "Selfie";
 const creationScreens: Screen[] = ["recipient", "occasion", "voices", "intent", "collaboration", "path", "interview", "summary", "messageGenerating", "write", "message", "recordPrep", "record", "groupRecord", "remoteInvite", "recorded", "memories", "framing", "storyStyle", "generating", "editor", "preview", "recipientPreview", "card", "success"];
 const resumeScreen = (s: string): Screen => resumeKeepCreationStage(s) as Screen;
 
@@ -834,13 +834,6 @@ function KeepApp() {
   const groupReady = speakingPartCount > 1 && readyCount === speakingPartCount;
   const groupSignature = project.messageParagraphs.map((p,i)=>[speakerFor(i),p.trim(),readyPart(i)?.audioId ?? ""].join("::")).join("\n");
   const giverNames = isTogether ? (project.contributors ?? []).map(c => c.name.trim()).filter(Boolean).join(" & ") : "Alex";
-  const editWordsFromEditor = () => {
-    setEditorPanel(null);
-    setReturnToEditorAfterRecording(true);
-    setHistory((h) => [...h, "editor"]);
-    setScreen("message");
-    window.scrollTo(0, 0);
-  };
   const rerecordFromEditor = () => {
     setEditorPanel(null);
     setReturnToEditorAfterRecording(true);
@@ -2982,7 +2975,6 @@ function KeepApp() {
         musicVolume={project.musicVolume ?? 60}
         mix={mix}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
-        onEditWords={editWordsFromEditor}
         onRerecord={rerecordFromEditor}
         onPlayPreview={() => { if(editorTime >= editorDuration - .1) seekEditor(0); setEditorPlaying(v=>!v); }}
         onTone={(tone) => { patchMix({ voiceTone: tone }); if (!editorPlaying && !!rec?.audioUrl && !rec.demo) { if (editorTime >= editorDuration - 0.1) seekEditor(0); setEditorPlaying(true); } }}
@@ -2994,18 +2986,13 @@ function KeepApp() {
         }:undefined}
       />}
 
-      {editorPanel === "Words" && <section className="keep-studio-compact p-4" aria-label="Words and speaking order">
-        <h2 className="font-display text-[25px]">Give your words the right flow.</h2>
-        <p className="mt-2 text-sm leading-6 text-[#D7C2A6]">Paragraph ordering takes place before recording and approval, keeping every voice in sync with its words.</p>
-        <button type="button" className="keep-studio-secondary-action mt-4 w-full justify-center" onClick={editWordsFromEditor}><BookOpen className="size-4"/> Review your message</button>
-      </section>}
       </div>
       <nav className="keep-studio-tools keep-studio-tools--full" aria-label="Editing tools">
-        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }, { panel: "Words", label: "Words", Icon: BookOpen }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
+        {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }, { panel: "Selfie", label: "Selfie", Icon: Camera }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
           stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false);
           // The caption and photo fields must not jump to another scene
           // mid-edit when the narration advances in the background.
-          if (panel === "Captions" || panel === "Memories" || panel === "Selfie" || panel === "Words") {
+          if (panel === "Captions" || panel === "Memories" || panel === "Selfie") {
             setEditorPlaying(false);
             editorAudioRef.current?.pause();
           }

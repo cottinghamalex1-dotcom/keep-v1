@@ -110,7 +110,7 @@ describe("automatic voice polish", () => {
   it("makes voice profiles the essentials, and advanced volume options optional", () => {
     const onTone = vi.fn();
     render(<KeepVoiceEditor hasVoice duration={132} playing={false} tone="natural" voiceVolume={60} musicVolume={60} mix={defaultAudioMix}
-      onClose={vi.fn()} onEditWords={vi.fn()} onRerecord={vi.fn()} onPlayPreview={vi.fn()} onTone={onTone}
+      onClose={vi.fn()} onRerecord={vi.fn()} onPlayPreview={vi.fn()} onTone={onTone}
       onVolume={vi.fn()} onMix={vi.fn()} />);
     expect(screen.getByText(/Enhanced automatically/)).toBeTruthy();
     for (const choice of KEEP_VOICE_CHOICES) {
@@ -120,6 +120,9 @@ describe("automatic voice polish", () => {
     const more = screen.getByText("More voice & music settings").closest("details");
     expect(more).not.toBeNull();
     expect(more!.open).toBe(false);
+    more!.open = true;
+    expect(screen.queryByRole("button", { name: "Edit words" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Re-record" })).toBeInTheDocument();
   });
 });
 
