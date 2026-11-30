@@ -27,20 +27,19 @@ export function KeepVoiceTransition({
   isSaving, isSyncing, hasCaptions, syncError, isDemo, isPersisted, hasRecording, returnToEditor,
   continueLabel, onContinue, onRetry, onRecordAgain,
 }: Props) {
-  // A slow caption transcription must never trap the creator on this screen.
-  // The voice is already stored; captions may finish while creation continues.
-  const processing = isSaving;
+  // Keep the whole preparation in one handoff. Audio is saved first, then
+  // caption alignment finishes before the normal Continue action appears.
+  // A failed alignment still offers recovery without discarding the voice.
+  const processing = isSaving || isSyncing;
   const missingRecording = !processing && !hasRecording;
   const needsCaptionReview = !processing && !isSyncing && hasRecording && !isDemo && (syncError || !hasCaptions);
   const notStored = !processing && hasRecording && !isDemo && !isPersisted;
   const title = processing
     ? "Holding onto your words."
     : missingRecording ? "Your recording needs another try." : isDemo ? "Ready for a preview." : "Your voice is kept.";
-  const message = isSaving
+  const message = processing
     ? "Preserving your recording and the moments that make it yours."
-    : isSyncing
-      ? "Your voice is saved. Captions are still preparing in the background, and you can continue."
-      : missingRecording
+    : missingRecording
         ? "We couldn't restore that recording. Please record it again so your Keep has your voice."
         : isDemo
           ? "This is a demo without recorded audio. You can keep creating and add your real voice later."
@@ -75,13 +74,13 @@ export function KeepVoiceTransition({
         <div className="mx-auto mt-7 max-w-[335px]" aria-live="polite">
           <div role="progressbar" aria-label="Preparing your recording" aria-valuemin={0} aria-valuemax={100}
             aria-valuenow={processing ? undefined : missingRecording ? 0 : 100}
-            aria-valuetext={processing ? (isSaving ? "Saving recording" : "Syncing captions") : missingRecording ? "Recording missing" : "Preparation complete"}
+            aria-valuetext={processing ? "Preparing your recording" : missingRecording ? "Recording missing" : needsCaptionReview ? "Recording saved; preparation needs attention" : "Preparation complete"}
             className="relative h-1.5 overflow-hidden rounded-full bg-[#E8DDD0]">
             <div className={processing ? "keep-voice-transition-progress-loading absolute inset-y-0 left-0 w-[38%] rounded-full bg-gradient-to-r from-[#B99C78] via-[#816346] to-[#CBB392]"
               : missingRecording ? "absolute inset-y-0 left-0 w-0" : "keep-voice-transition-progress-complete absolute inset-0 rounded-full bg-gradient-to-r from-[#B9A17F] to-[#826548]"} />
           </div>
           <p role="status" className="mt-3 text-[10px] font-semibold tracking-[.08em] text-[#8D755D]">
-            {isSaving ? "SAVING YOUR VOICE" : isSyncing ? "VOICE SAVED · CAPTIONS PREPARING" : missingRecording ? "RECORDING NOT FOUND" : isDemo ? "DEMO · NO VOICE ATTACHED" : needsCaptionReview ? "VOICE READY · CAPTIONS TO REVIEW" : "READY FOR THE NEXT MOMENT"}
+            {processing ? "SAVING YOUR VOICE" : missingRecording ? "RECORDING NOT FOUND" : isDemo ? "DEMO · NO VOICE ATTACHED" : needsCaptionReview ? "VOICE READY · CAPTIONS TO REVIEW" : "READY FOR THE NEXT MOMENT"}
           </p>
         </div>
 

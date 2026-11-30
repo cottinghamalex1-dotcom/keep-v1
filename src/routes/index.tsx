@@ -19,7 +19,7 @@ import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { publishKeep } from "@/lib/keep-publish";
 import { KeepCaptionRecovery } from "@/components/keep-caption-recovery";
-import { captionRecoveryStatus } from "@/lib/keep-caption-recovery";
+import { captionRecoveryStatus, isCaptionRecoveryScreen } from "@/lib/keep-caption-recovery";
 import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
 import { KeepCaptionEditor } from "@/components/keep-caption-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
@@ -866,7 +866,7 @@ function KeepApp() {
   };
 
 
-  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string, troubleshooting = false) => {
+  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string, troubleshooting = false, quiet = false) => {
     const request = ++captionSyncToken.current;
     // Checkpoints belong only to this exact saved take; never reuse timings
     // across a new recording or another person's Keep.
@@ -901,14 +901,14 @@ function KeepApp() {
         captionTranscript: timed.transcript, captionWords: timed.words,
         captionCues: cues, captionTimingEstimated: false,
       }));
-      if (timed.usedClipAlignment) toast.success("Captions recovered using short audio-aligned phrases. Preview your Keep to check the timing.");
+      if (timed.usedClipAlignment && !quiet) toast.success("Captions recovered using short audio-aligned phrases. Preview your Keep to check the timing.");
       return true;
     } catch (error) {
       if (request !== captionSyncToken.current) return false;
       const message = error instanceof Error ? error.message : "Caption alignment failed. Please try again.";
       setCaptionSyncError(true);
       setCaptionSyncErrorMessage(message);
-      toast.error("Caption sync couldn't complete", { description: message, duration: 9000 });
+      if (!quiet) toast.error("Caption sync couldn't complete", { description: message, duration: 9000 });
       return false;
     } finally {
       if (request === captionSyncToken.current) {
@@ -963,7 +963,7 @@ function KeepApp() {
       setProject(updated);
       go("recorded");
       // The account autosave immediately backs up the recorded checkpoint.
-      void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id);
+      void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id, false, true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The recording couldn't be saved. Please try again.");
     } finally {
@@ -1038,7 +1038,7 @@ function KeepApp() {
       setProject(updated);
       if (rec) releaseUrls([rec.audioUrl]);
       go("recorded");
-      void syncFinalCaptions(joined.blob, "audio/wav", joined.durationSec, id);
+      void syncFinalCaptions(joined.blob, "audio/wav", joined.durationSec, id, false, true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The recordings couldn't be combined. Your individual parts are saved.");
     } finally {
@@ -1057,6 +1057,7 @@ function KeepApp() {
     if(groupFinishInFlight.current || !project.publicationId || !isTogether) return;
     groupFinishInFlight.current = true;
     setGroupBusy(true);
+    setVoiceFinalizing(true);
     try {
       const {recordings}=await remoteOwnerDownload(project.publicationId);
       const blobs:Blob[]=[];
@@ -1106,10 +1107,10 @@ function KeepApp() {
       if(oldFinal?.audioUrl)releaseUrls([oldFinal.audioUrl]);
       toast.success("All voices are together. Keep balanced every speaker's audio.");
       go("recorded");
-      void syncFinalCaptions(joined.blob,"audio/wav",joined.durationSec,audioId);
+      void syncFinalCaptions(joined.blob,"audio/wav",joined.durationSec,audioId,false,true);
     }catch(issue){
       toast.error(issue instanceof Error?issue.message:"Couldn't combine the received audio. All recordings are still safely saved.");
-    }finally{groupFinishInFlight.current = false;setGroupBusy(false);}
+    }finally{groupFinishInFlight.current = false;setGroupBusy(false);setVoiceFinalizing(false);}
   };
 
   const retryCaptionSync = async (troubleshooting = false): Promise<boolean> => {
@@ -1145,12 +1146,12 @@ function KeepApp() {
           ? { ...old, finalVoiceRecording: { ...old.finalVoiceRecording, audioUrl: restoredUrl } }
           : old);
       }
-      return await syncFinalCaptions(blob, rec.mimeType || blob.type, rec.durationSec, rec.audioId, troubleshooting);
+      return await syncFinalCaptions(blob, rec.mimeType || blob.type, rec.durationSec, rec.audioId, troubleshooting, screen === "recorded");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Your voice recording couldn't be recovered.";
       setCaptionSyncError(true);
       setCaptionSyncErrorMessage(message);
-      toast.error("Couldn't re-sync captions", { description: message, duration: 9000 });
+      if (screen !== "recorded") toast.error("Couldn't re-sync captions", { description: message, duration: 9000 });
       return false;
     } finally {
       captionRetryInFlight.current = false;
@@ -2108,7 +2109,7 @@ function KeepApp() {
     void resyncCaptionsFromVoice(troubleshoot);
   };
   const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
-  const recoveryScreen = ["editor", "preview", "recipientPreview", "recipientReveal", "card", "recorded", "storyStyle"].includes(screen);
+  const recoveryScreen = isCaptionRecoveryScreen(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
     {project.active && cloudSyncAllowed && !publishing && !viewingDemo && <div className="flex min-h-8 items-center justify-center gap-1.5 border-b border-border/40 bg-background px-4 py-1.5 text-center text-[10px] leading-4 text-muted-foreground" role="status" aria-live="polite">
       {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
@@ -2599,12 +2600,7 @@ function KeepApp() {
         </div>
       </div>
     </div>}
-    {voiceFinalizing && screen !== "recorded" && <KeepVoiceTransition
-      isSaving isSyncing={false} hasCaptions={false} syncError={false}
-      isDemo={false} isPersisted={false} hasRecording={false}
-      returnToEditor={returnToEditorAfterRecording}
-      onContinue={() => {}} onRetry={() => {}} onRecordAgain={() => {}} />}
-    {screen === "recorded" && <KeepVoiceTransition
+    {(voiceFinalizing || screen === "recorded") && <KeepVoiceTransition
       isSaving={voiceFinalizing}
       isSyncing={captionSyncing}
       hasCaptions={project.captionCues.length > 0}

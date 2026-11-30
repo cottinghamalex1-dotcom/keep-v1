@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { KeepCaptionRecovery } from "@/components/keep-caption-recovery";
-import { captionRecoveryStatus } from "@/lib/keep-caption-recovery";
+import { captionRecoveryStatus, isCaptionRecoveryScreen } from "@/lib/keep-caption-recovery";
 import { newProject } from "@/lib/keep-project";
 
 const valid = {
@@ -12,6 +12,12 @@ const valid = {
 };
 
 describe("automatic creator caption recovery", () => {
+  it("leaves the post-recording handoff and creative-level screen free of a second popup", () => {
+    expect(isCaptionRecoveryScreen("recorded")).toBe(false);
+    expect(isCaptionRecoveryScreen("storyStyle")).toBe(false);
+    expect(isCaptionRecoveryScreen("editor")).toBe(true);
+    expect(isCaptionRecoveryScreen("card")).toBe(true);
+  });
   it("detects missing, estimated, invalid and failed timing for the saved combined voice", () => {
     expect(captionRecoveryStatus(valid, false, false)).toBe("ready");
     expect(captionRecoveryStatus({ ...valid, captionCues: [] }, false, false)).toBe("missing");

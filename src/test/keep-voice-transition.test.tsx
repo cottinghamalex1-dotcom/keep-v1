@@ -28,17 +28,24 @@ describe("voice confirmation after recording", () => {
     expect(screen.queryByRole("button", { name: /Play recording/ })).not.toBeInTheDocument();
   });
 
-  it("allows continuing after audio is saved even if captions are still syncing", () => {
-    const { rerender } = render(<KeepVoiceTransition {...defaults} isSyncing hasCaptions={false}/>);
+  it("keeps voice saving and caption alignment in the same popup, then allows continuing", () => {
+    const { rerender } = render(<KeepVoiceTransition {...defaults} isSaving hasCaptions={false} hasRecording={false}/>);
+    const dialog = screen.getByRole("dialog");
+    rerender(<KeepVoiceTransition {...defaults} isSyncing hasCaptions={false}/>);
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    expect(screen.getByText("Holding onto your words.")).toBeInTheDocument();
+    expect(screen.getByText("SAVING YOUR VOICE")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+    expect(dialog).not.toHaveTextContent(/caption/i);
+    expect(screen.queryByRole("button", { name: /Continue my Keep/ })).not.toBeInTheDocument();
+    expect(defaults.onContinue).not.toHaveBeenCalled();
+
+    rerender(<KeepVoiceTransition {...defaults}/>);
+    expect(screen.getByRole("dialog")).toBe(dialog);
     expect(screen.getByText("Your voice is kept.")).toBeInTheDocument();
-    expect(screen.getByText("VOICE SAVED · CAPTIONS PREPARING")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
     fireEvent.click(screen.getByRole("button", { name: /Continue my Keep/ }));
     expect(defaults.onContinue).toHaveBeenCalledOnce();
-
-    rerender(<KeepVoiceTransition {...defaults}/>);
-    expect(screen.getByText("Your voice is kept.")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
   });
 
   it("names the next step explicitly after combining remote voices", () => {

@@ -18,3 +18,10 @@ export function captionRecoveryStatus(
   if (project.captionTimingEstimated || captionTimingIsBroken(project.captionWords ?? [], project.captionCues, voice.durationSec)) return "timing";
   return "ready";
 }
+
+/** The recording handoff owns caption preparation; the creative-level page
+ * should stay clear of caption reminders. Repair stays available in the editor
+ * and before publishing for genuine issues with previously saved recordings. */
+export function isCaptionRecoveryScreen(screen: string): boolean {
+  return ["editor", "preview", "recipientPreview", "recipientReveal", "card"].includes(screen);
+}
