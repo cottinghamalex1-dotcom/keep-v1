@@ -29,9 +29,12 @@ type Props = {
   captionCues?: CaptionCue[] | undefined; musicMood?: string | undefined; voiceMusicBalance?: string | undefined; voiceVolume?: number | undefined; musicVolume?: number | undefined; captionPosition?: "top" | "middle" | "bottom" | undefined; captionLines?: number | undefined; captionSize?: number | undefined; audioMix?: AudioMix | undefined;
   /** Notify the recipient experience once the first real photo/video frame can be displayed. */
   onOpeningFrameReady?: (() => void) | undefined;
+  externalCinematicOpening?: boolean;
+  onOpeningProgress?: ((seconds: number) => void) | undefined;
+  onOpeningBlocked?: (() => void) | undefined;
 };
 
-export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady }: Props) {
+export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, onOpeningProgress, onOpeningBlocked }: Props) {
   const cinematicOpening = !!recipient && !!audioUrl;
   const introSeconds = audioUrl ? keepOpeningLeadSeconds(openingMessage, cinematicOpening) : 0;
   const [scene, setScene] = useState(0);
@@ -371,6 +374,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const item = scene >= 0 ? items[Math.min(scene, items.length - 1)] : undefined;
   const nextItem = scene >= 0 ? items[scene + 1] : undefined;
   const finalWords = closingLine?.trim() || "You are so loved.";
+  // The selected cover is already mounted in the recipient shell. Keep its
+  // word reveal synchronized with our original music / narration clock.
+  useEffect(() => { onOpeningProgress?.(elapsedSeconds); }, [elapsedSeconds, onOpeningProgress]);
+  useEffect(() => { if (blocked) onOpeningBlocked?.(); }, [blocked, onOpeningBlocked]);
   const openingDedication = openingMessage?.trim() || "";
   const openingTransitioning = cinematicOpening && (voiceStarted || elapsedSeconds >= introSeconds - KEEP_OPENING_PHOTO_FADE_SECONDS);
   const openingTextVisible = cinematicOpening && openingMusicStarted && !openingTransitioning;
@@ -390,7 +397,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
-    {cinematicOpening && !end && <div
+    {cinematicOpening && !externalCinematicOpening && !end && <div
       aria-hidden={openingTransitioning}
       className={`pointer-events-none absolute inset-0 z-[25] flex items-center justify-center bg-[#171311] px-7 text-center text-[#F5EDE5] transition-opacity duration-[1500ms] ease-in-out motion-reduce:duration-0 ${openingTransitioning ? "opacity-0" : "opacity-100"}`}>
       <KeepFilmCard mode="opening" name={name} message={openingDedication} visible={openingTextVisible}/>
