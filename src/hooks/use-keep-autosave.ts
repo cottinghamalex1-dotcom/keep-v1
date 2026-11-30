@@ -61,11 +61,12 @@ export function useKeepAutosave(project:KeepProject,stage:string,enabled:boolean
   },[project,stage,enabled,cloudAllowed]);
   useEffect(()=>{
     const checkpoint=()=>{if(latest.current&&!latest.current.local)latest.current.local=saveDraft(latest.current.project,latest.current.time);void flush();};
-    const visibility=()=>{if(document.visibilityState==="hidden")checkpoint();};
+    const visibility=()=>{checkpoint();};
     const protect=(event:BeforeUnloadEvent)=>{if(latest.current&&latest.current!==confirmed.current){event.preventDefault();event.returnValue="";}};
     window.addEventListener("online",checkpoint);window.addEventListener("pagehide",checkpoint);
+    window.addEventListener("pageshow",checkpoint);window.addEventListener("focus",checkpoint);
     window.addEventListener("beforeunload",protect);document.addEventListener("visibilitychange",visibility);
-    return()=>{window.removeEventListener("online",checkpoint);window.removeEventListener("pagehide",checkpoint);window.removeEventListener("beforeunload",protect);document.removeEventListener("visibilitychange",visibility);};
+    return()=>{window.removeEventListener("online",checkpoint);window.removeEventListener("pagehide",checkpoint);window.removeEventListener("pageshow",checkpoint);window.removeEventListener("focus",checkpoint);window.removeEventListener("beforeunload",protect);document.removeEventListener("visibilitychange",visibility);};
   },[]);
   return {status,retry,flush};
 }

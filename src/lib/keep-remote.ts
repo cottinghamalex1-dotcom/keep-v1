@@ -33,8 +33,16 @@ export type RemoteInviteDetails = {
 };
 type RemoteFraming = MomentFraming & Pick<MomentTrim, "videoStartSec" | "videoEndSec">;
 type JsonResult = Record<string, unknown>;
+// Browser suspension or a lost connection must not leave an upload spinning.
+async function remoteFetch(input: string, init: RequestInit, timeoutMs = 120_000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try { return await fetch(input,{...init,signal:controller.signal}); }
+  catch { throw new Error("The connection was interrupted. Your saved work stays on this device; reopen Keep to retry."); }
+  finally { clearTimeout(timer); }
+}
 async function callApi<T>(payload: JsonResult, session?: KeepSession): Promise<T> {
-  const response = await fetch(API_URL, {
+  const response = await remoteFetch(API_URL, {
     method: "POST",
     headers: {
       apikey: API_KEY, "Content-Type": "application/json",
@@ -85,7 +93,7 @@ export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"vid
     action:"prepare-media",token,kind,fileName:file.name,mimeType,size:file.size,durationSec,purpose,paragraphIndex,framing,
   });
   const url=new URL(signedUrl,"https://lwkzhpwugtosbidxvdcr.supabase.co");
-  const uploaded=await fetch(url.toString(),{
+  const uploaded=await remoteFetch(url.toString(),{
     method:"PUT",headers:{"Content-Type":mimeType,"x-upsert":"false"},
     body:file,referrerPolicy:"no-referrer"
   });
@@ -116,7 +124,7 @@ export async function uploadRemoteRecording(
   // A limited-time signed URL uploads directly to private Storage; neither a
   // Keep login nor an exposed service-role key is required from the contributor.
   const url=new URL(signedUrl,"https://lwkzhpwugtosbidxvdcr.supabase.co");
-  const uploaded=await fetch(url.toString(),{
+  const uploaded=await remoteFetch(url.toString(),{
     method:"PUT",
     headers:{"Content-Type":mimeType, "x-upsert":"false"},
     body:blob,

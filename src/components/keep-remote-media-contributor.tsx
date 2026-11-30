@@ -39,10 +39,11 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
   };
   const persistReview=(items:PendingMoment[],index:number)=>{
     if(!token)return false;
-    const stored=items.filter(item=>backedUp.current.has(item.moment.id));
-    if(!stored.length)return false;
-    const saved=saveGuestDraft(draftKey,{index,items:stored.map(({file,moment})=>({fileName:file.name,fileType:file.type,moment:{...moment,url:""}}))} satisfies MomentDraft);
-    return saved&&stored.length===items.length;
+    if(!items.length)return false;
+    // Record the full selection immediately so an interruption can never silently
+    // hide files whose device backup was still in progress.
+    const saved=saveGuestDraft(draftKey,{index,items:items.map(({file,moment})=>({fileName:file.name,fileType:file.type,moment:{...moment,url:""}}))} satisfies MomentDraft);
+    return saved&&items.every(item=>backedUp.current.has(item.moment.id));
   };
   useLayoutEffect(()=>{
     currentReview.current=review;currentIndex.current=reviewIndex;
@@ -58,6 +59,10 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
         const file=new File([blob],item.fileName,{type:item.fileType});
         const url=URL.createObjectURL(file);previewUrls.current.push(url);
         backedUp.current.add(item.moment.id);restored.push({file,moment:{...item.moment,url}});
+      }
+      if(!cancelled&&!restored.length&&stored.items.length&&!currentReview.current.length){
+        setError("The earlier selection was interrupted before device backup finished. Please choose those photos or videos again.");
+        clearGuestDraft(draftKey);
       }
       if(!cancelled&&restored.length&&!currentReview.current.length){
         setReview(restored);setReviewIndex(Math.min(stored.index,restored.length-1));
@@ -83,12 +88,14 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     });
     setError("");setReviewIndex(0);setReview(selected);onBusyChange?.(true);setDeviceBackup("pending");
     currentReview.current=selected;currentIndex.current=0;
+    persistReview(selected,0);
     backupPromise.current=(async()=>{
-      for(const item of selected){
+      // Queue the original writes together before any optimization or review.
+      await Promise.all(selected.map(async item=>{
         if(await putBlob(item.moment.id,item.file))backedUp.current.add(item.moment.id);
         if(currentReview.current.some(p=>p.moment.id===item.moment.id))persistReview(currentReview.current,currentIndex.current);
         else if(backedUp.current.has(item.moment.id)){await deleteBlobs([item.moment.id]);backedUp.current.delete(item.moment.id);}
-      }
+      }));
       if(currentReview.current.length)setDeviceBackup(persistReview(currentReview.current,currentIndex.current)?"saved":"failed");
     })();
   };
@@ -113,7 +120,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
         try {
           setStatus(`Preparing ${i+1} of ${batch.length}: ${file.name}`);
           const prepared=await prepareRemoteMoment(file,message=>setStatus(`${i+1} of ${batch.length} · ${message}`));
-          setStatus(`Sending ${i+1} of ${batch.length} securely… Please leave this page open.`);
+          setStatus(`Sending ${i+1} of ${batch.length} securely… Unfinished moments can be recovered when you return.`);
           const result=await uploadRemoteMedia(token,prepared.file,prepared.kind,prepared.durationSec,"moment",undefined,{...momentFocus(moment),zoom:framingZoomPercent(moment.zoom)/100,...(moment.videoEndSec !== undefined ? {videoStartSec:moment.videoStartSec??0,videoEndSec:moment.videoEndSec} : {})});
           count=result.count;success.push(file.name);
           onUploaded(count);
@@ -182,6 +189,6 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
           onComplete={()=>void upload(review)} completeLabel="Finish & send"/>
       </DialogContent>
     </Dialog>
-    <p className="mt-3 flex items-center gap-2 text-[10px] leading-4 text-[#948475]"><Video className="size-4 shrink-0"/> Only the Keep creator can collect your privately shared moments. You can close this page after uploads finish.</p>
+    <p className="mt-3 flex items-center gap-2 text-[10px] leading-4 text-[#948475]"><Video className="size-4 shrink-0"/> Only the Keep creator can collect your privately shared moments. If interrupted, reopen this invitation to recover any unfinished moments.</p>
   </section>;
 }
