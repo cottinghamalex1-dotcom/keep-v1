@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
-import { frameAtTime, makeReadingFrames, readingFrameAtTime } from "@/lib/keep-immersive-reading";
+import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime } from "@/lib/keep-immersive-reading";
 
 const first = "Trevor, you have been such a true friend through every season of life.";
 const second = "I will always remember how you showed up when it mattered most.";
@@ -34,26 +34,58 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.queryByText("Some words deserve to be heard.")).not.toBeInTheDocument();
   });
 
-  it("advances passages on the actual voice clock and holds between phrases", () => {
+  it("writes words on the real voice clock, retaining earlier words and hiding all controls", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     const { container } = render(
       <KeepRecipientExperience {...props} creatorPreview initialExperience="listen" />
     );
     const voice = container.querySelector("audio")!;
     expect(screen.getByText(first)).toBeInTheDocument();
-
+    expect(screen.queryByText(/^LISTEN & READ$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/listen to the message/i)).not.toBeInTheDocument();
     Object.defineProperty(voice, "duration", { configurable: true, value: 30 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    expect(screen.queryByText("Trevor")).not.toBeInTheDocument();
+    expect(screen.queryByText(/from Alex/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+    const letter = screen.getByRole("article", { name: "Written message" });
+    expect(letter.textContent).toBe("");
+
+    voice.currentTime = 2;
+    fireEvent.timeUpdate(voice);
+    expect(letter.textContent).toContain("Trevor, you");
+    expect(letter.textContent).not.toContain("season of life");
     voice.currentTime = 5;
     fireEvent.timeUpdate(voice);
-    expect(screen.getByText(first)).toBeInTheDocument();
-
+    expect(letter.textContent).toContain(first);
+    expect(letter.textContent).not.toContain(second);
     voice.currentTime = 9;
     fireEvent.timeUpdate(voice);
-    expect(screen.getByText(second)).toBeInTheDocument();
-    expect(screen.queryByText(first)).not.toBeInTheDocument();
+    expect(letter.textContent).toContain(first);
+    expect(letter.textContent).toContain("I will");
+    expect(letter.textContent).not.toContain("mattered most");
 
-    voice.currentTime = 16;
-    fireEvent.timeUpdate(voice);
-    expect(screen.getByText(second)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
+    const pausedText = letter.textContent;
+    expect(screen.getByRole("button", { name: "Resume narration" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
+    expect(letter.textContent).toBe(pausedText);
+    fireEvent.change(screen.getByRole("slider", { name: "Narration position" }), { target: { value: "0" } });
+    expect(letter.textContent).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Resume narration" }));
+    expect(screen.queryByRole("slider")).not.toBeInTheDocument();
+
+    voice.currentTime = 30;
+    fireEvent.ended(voice);
+    expect(letter.textContent).toContain(first);
+    expect(letter.textContent).toContain(second);
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+    expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
   });
 
   it("uses the saved message when caption timing is missing", () => {
@@ -81,5 +113,29 @@ describe("reading-specific cue selection", () => {
   });
   it("does not try to render a passage when no written words exist", () => {
     expect(readingFrameAtTime([], 0)).toBe(-1);
+  });
+});
+
+describe("living letter timing", () => {
+  it("paces words inside the original caption intervals and preserves silence", () => {
+    const letter = makeTimedLetter(cues, [first, second], 30);
+    const text = (time: number) => letterAtTime(letter, time).flat().map(word => word.text).join(" ");
+    expect(text(0)).toBe("");
+    expect(text(2)).toMatch(/^Trevor, you/);
+    expect(text(2)).not.toContain("life.");
+    expect(text(5)).toBe(first);
+    expect(text(7.9)).toBe(first);
+    expect(text(9)).toContain(first + " I will");
+    expect(text(20)).toBe(first + " " + second);
+    expect(text(0)).toBe(""); // backward seek removes the unwritten words
+  });
+
+  it("preserves every saved paragraph when older Keeps have no timed captions", () => {
+    const letter = makeTimedLetter([], ["A short line.", "A second, longer line with love."], 12);
+    expect(letter).toHaveLength(2);
+    expect(letterAtTime(letter, 0).flat().map(word => word.text)).toEqual(["A"]);
+    expect(letterAtTime(letter, 12).flat().map(word => word.text).join(" ")).toBe("A short line. A second, longer line with love.");
+    expect(letterAtTime(letter, 0, true)).toEqual(letter);
+    expect(makeTimedLetter([], [], 12)).toEqual([]);
   });
 });
