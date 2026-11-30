@@ -40,35 +40,69 @@
   font-size: 19px;
   font-style: italic;
 }
+/* Reuse the homepage's signature dark, inset-framed luxury surface.
+   Only the composition and play affordance are specific to the recipient. */
 .keep-return-cover__watch {
+  position: relative;
   display: flex;
   width: 100%;
-  min-height: 56px;
+  min-height: 112px;
   align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 15px 20px;
-  border: 1px solid #1c1917;
-  border-radius: 999px;
-  color: #f5f1e9;
-  background: #1c1917;
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: .025em;
+  justify-content: space-between;
+  gap: 16px;
+  overflow: hidden;
+  padding: 24px 25px;
+  border-radius: 20px;
+  color: #fffaF3;
+  text-align: left;
   cursor: pointer;
 }
-.keep-return-cover__watch:hover { background: #3d322c; }
+.keep-return-cover__watch-copy {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-width: 0;
+  flex: 1;
+}
+.keep-return-cover__watch-eyebrow {
+  display: block;
+  margin-bottom: 8px;
+  color: #c1ac94;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+}
+.keep-return-cover__watch-title {
+  display: block;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(26px, 7.3vw, 36px);
+  line-height: 1.08;
+  letter-spacing: -.035em;
+  font-weight: 400;
+  text-wrap: balance;
+}
 .keep-return-cover__play-mark {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
-  width: 23px;
-  height: 23px;
-  flex: 0 0 23px;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
   align-items: center;
   justify-content: center;
-  border: 1px solid currentColor;
+  border: 1px solid #8b765f;
   border-radius: 50%;
+  background: rgba(255,255,255,.07);
+  color: #f7ede1;
+  transition: background .25s ease, border-color .25s ease;
 }
 .keep-return-cover__play-mark svg { transform: translateX(1px); }
+.keep-return-cover__watch:hover .keep-return-cover__play-mark {
+  border-color: #cab49d;
+  background: rgba(255,255,255,.13);
+}
 
 /* The alternatives feel like a small collection of keepsakes rather than a
    list of utility settings. The primary film invitation remains untouched. */
@@ -180,6 +214,8 @@
 .keep-return-cover__gallery-copy { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 5px; }
 .keep-return-cover button:focus-visible { outline: 2px solid #796350; outline-offset: 3px; }
 @media (max-width: 360px) {
+  .keep-return-cover__watch { padding: 20px 20px; gap: 12px; min-height: 104px; }
+  .keep-return-cover__play-mark { width: 48px; height: 48px; flex-basis: 48px; }
   .keep-return-cover__tile { padding: 14px 11px; }
   .keep-return-cover__tile--gallery { padding-inline: 12px; gap: 10px; }
   .keep-return-cover__gallery-preview { flex-basis: 57px; }
@@ -190,6 +226,6 @@
   .keep-return-cover__alternatives { margin-top: 24px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .keep-return-cover__tile { transition: none; }
+  .keep-return-cover__tile, .keep-return-cover__play-mark { transition: none; }
   .keep-return-cover__tile:active { transform: none; }
 }

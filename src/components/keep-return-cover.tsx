@@ -30,10 +30,13 @@ export function KeepReturnCover({ name, from, year, onWatch, onListen, onRead, o
           {author && <p>With love, {author}</p>}
           {!author && year && <p>{year}</p>}
         </div>
-        <button type="button" className="keep-return-cover__watch" onClick={onWatch}
+        <button type="button" className="keep-home-create-cta keep-return-cover__watch" onClick={onWatch}
           aria-label="Experience your Keep — Watch, Listen & Read">
-          <span className="keep-return-cover__play-mark" aria-hidden="true"><Play size={13} fill="currentColor" /></span>
-          Experience your Keep
+          <span className="keep-return-cover__watch-copy">
+            <span className="keep-return-cover__watch-eyebrow">Made just for you</span>
+            <span className="keep-return-cover__watch-title">Experience your Keep</span>
+          </span>
+          <span className="keep-return-cover__play-mark" aria-hidden="true"><Play size={22} strokeWidth={1.5} fill="currentColor" /></span>
         </button>
         <section className="keep-return-cover__alternatives" aria-labelledby={`${id}-more`}>
           <h2 id={`${id}-more`}>Other ways to experience</h2>

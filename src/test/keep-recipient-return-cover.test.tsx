@@ -30,6 +30,8 @@ describe("personal Keep cover on repeat visits", () => {
     fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
     expect(screen.getByRole("heading", { name: "For Hannah." })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Other ways to experience" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Experience your Keep/ })).toHaveClass("keep-home-create-cta");
+    expect(screen.getByText("Made just for you")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Hear their words" })).toHaveAccessibleDescription("Listen & read along");
     expect(screen.getByRole("button", { name: "Revisit the moments" })).toHaveAccessibleDescription("Explore photos & videos");
     expect(screen.getByRole("button", { name: "Hear their words" })).toBeEnabled();
