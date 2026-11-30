@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepVoiceTransition } from "@/components/keep-voice-transition";
 
@@ -16,14 +16,16 @@ const defaults = {
   onRecordAgain: vi.fn(),
 };
 
-afterEach(() => { cleanup(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("voice confirmation after recording", () => {
   it("replaces the playback screen with a modal and an honest saving indicator", () => {
     render(<KeepVoiceTransition {...defaults} isSaving hasCaptions={false} hasRecording={false} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText("Holding onto your words.")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "22");
+    expect(screen.getByText("Est. 22%")).toBeInTheDocument();
+    expect(screen.getByLabelText("Estimated time remaining")).toHaveTextContent(/About .* left/);
     expect(screen.queryByRole("button", { name: /Continue my Keep/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Play recording/ })).not.toBeInTheDocument();
   });
@@ -34,8 +36,8 @@ describe("voice confirmation after recording", () => {
     rerender(<KeepVoiceTransition {...defaults} isSyncing hasCaptions={false}/>);
     expect(screen.getByRole("dialog")).toBe(dialog);
     expect(screen.getByText("Holding onto your words.")).toBeInTheDocument();
-    expect(screen.getByText("SAVING YOUR VOICE")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+    expect(screen.getByText("Preparing your recording")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "35");
     expect(dialog).not.toHaveTextContent(/caption/i);
     expect(screen.queryByRole("button", { name: /Continue my Keep/ })).not.toBeInTheDocument();
     expect(defaults.onContinue).not.toHaveBeenCalled();
@@ -46,6 +48,46 @@ describe("voice confirmation after recording", () => {
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100");
     fireEvent.click(screen.getByRole("button", { name: /Continue my Keep/ }));
     expect(defaults.onContinue).toHaveBeenCalledOnce();
+  });
+
+  it("advances only when real saving and alignment milestones arrive", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(<KeepVoiceTransition {...defaults} isSaving saveProgress={{ stage: "finalizing" }} recordingDurationSec={150}/>);
+    expect(screen.getByText("Finalizing your recording")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5");
+    rerender(<KeepVoiceTransition {...defaults} isSaving saveProgress={{ stage: "saving" }} recordingDurationSec={150}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "22");
+    rerender(<KeepVoiceTransition {...defaults} isSyncing captionProgress={{ completed: 0, total: 5 }}/>);
+    expect(screen.getByText("Matching your words to your voice")).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(10000));
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "35");
+    expect(screen.getByText("10s elapsed")).toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults} isSyncing captionProgress={{ completed: 2, total: 5 }}/>);
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "59");
+    expect(screen.getByText("2 of 5 sections prepared")).toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults} isSyncing captionProgress={{ completed: 5, total: 5 }}/>);
+    expect(screen.getByText("Checking everything is in sync")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "95");
+    expect(screen.queryByRole("button", { name: /Continue my Keep/ })).not.toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults}/>);
+    expect(screen.getByText("100%")).toBeInTheDocument();
+  });
+
+  it("reports a slow stage honestly without advancing the bar or promising completion", () => {
+    vi.useFakeTimers();
+    render(<KeepVoiceTransition {...defaults} isSyncing captionProgress={{ completed: 1, total: 3 }}/>);
+    act(() => vi.advanceTimersByTime(60000));
+    expect(screen.getByText("Taking longer than estimated")).toBeInTheDocument();
+    expect(screen.getByText("1m 0s elapsed")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "55");
+  });
+
+  it("shows contributor collection progress and estimates for the combined message", () => {
+    render(<KeepVoiceTransition {...defaults} isSaving saveProgress={{ stage: "collecting", completed: 2, total: 4 }} recordingDurationSec={120}/>);
+    expect(screen.getByText("Gathering contributors’ recordings")).toBeInTheDocument();
+    expect(screen.getByText("2 of 4 recordings collected")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "10");
+    expect(screen.getByLabelText("Estimated time remaining")).toHaveTextContent(/About .* min left/);
   });
 
   it("names the next step explicitly after combining remote voices", () => {
@@ -66,6 +108,7 @@ describe("voice confirmation after recording", () => {
   it("permits continuing if caption sync fails, but exposes a retry action", () => {
     render(<KeepVoiceTransition {...defaults} hasCaptions={false} syncError/>);
     expect(screen.getByText(/Captions need another look/)).toBeInTheDocument();
+    expect(screen.queryByText("100%")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Retry caption sync/ }));
     expect(defaults.onRetry).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: /Continue my Keep/ }));

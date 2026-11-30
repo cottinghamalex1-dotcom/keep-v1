@@ -35,6 +35,7 @@ import { KeepPhoneTip } from "@/components/keep-phone-tip";
 import { KeepStudioResize, DEFAULT_PREVIEW_SIZE, constrainPreviewSize } from "@/components/keep-studio-resize";
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepVoiceTransition } from "@/components/keep-voice-transition";
+import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
@@ -262,6 +263,8 @@ function KeepApp() {
   const autoPublishAttempt = useRef<string | null>(null);
   const [setting, setSetting] = useState("");
   const [voiceFinalizing, setVoiceFinalizing] = useState(false);
+  const [voiceSaveProgress, setVoiceSaveProgress] = useState<VoiceSaveProgress>({ stage: "finalizing" });
+  const [voiceWorkDuration, setVoiceWorkDuration] = useState(0);
   const voiceFinishInFlight = useRef(false);
   const groupFinishInFlight = useRef(false);
   // A failed IndexedDB write must not throw away the captured voice.
@@ -935,16 +938,21 @@ function KeepApp() {
   const finishFinal = async (recoveredTake?: RecordingResult, preservedId?: string) => {
     if (voiceFinishInFlight.current) return;
     voiceFinishInFlight.current = true;
+    setVoiceSaveProgress({ stage: "finalizing" });
+    setVoiceWorkDuration(recoveredTake?.durationSec ?? recorder.elapsed);
     setVoiceFinalizing(true);
     try {
       const r = recoveredTake ?? await recorder.stop();
       if (!r?.blob?.size) { toast.error("No audio was captured. Please try again."); return; }
+      setVoiceWorkDuration(r.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       const id = preservedId ?? newId("voice-" + project.publicationId);
       if (!(await putBlob(id, r.blob))) {
         setPendingVoice(r);
         toast.error("Your recording is still open, but device storage failed. Do not refresh. Retry saving or download the audio backup.", { duration: 12000 });
         return;
       }
+      if (r.selfieBlob?.size) setVoiceSaveProgress({ stage: "savingMoments" });
       const selfie = await saveSelfieTake(r.selfieBlob, r.selfieMimeType, r.durationSec, 0);
       const audioUrl = URL.createObjectURL(r.blob);
       const selfies = selfie ? [selfie] : [];
@@ -960,6 +968,7 @@ function KeepApp() {
       };
       // Durable metadata must be written in the SAME interaction as finishing
       // the voice, not only in a later React effect or debounced cloud autosave.
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) {
         URL.revokeObjectURL(audioUrl);
         setPendingVoice(r);
@@ -1028,6 +1037,8 @@ function KeepApp() {
     if (groupFinishInFlight.current || !groupReady) return;
     groupFinishInFlight.current = true;
     setGroupBusy(true);
+    setVoiceSaveProgress({ stage: "collecting", completed: 0, total: speakingPartCount });
+    setVoiceWorkDuration(estimateKeepSeconds(countKeepWords(project.messageParagraphs.join(" "))));
     setVoiceFinalizing(true);
     try {
       const blobs: Blob[] = [];
@@ -1037,8 +1048,12 @@ function KeepApp() {
         const blob = part?.audioId ? await getBlob(part.audioId) : null;
         if (!blob) throw new Error("A voice is missing. Please record that part again.");
         blobs.push(blob);
+        setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });
       }
+      setVoiceSaveProgress({ stage: "combining" });
       const joined = await joinKeepVoiceParts(blobs);
+      setVoiceWorkDuration(joined.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       if (joined.blob.size > 19 * 1024 * 1024) throw new Error("This combined message is too long. Make the parts a little shorter.");
       const id = newId("voice-" + project.publicationId);
       if (!(await putBlob(id,joined.blob))) throw new Error("Not enough device storage to save the combined recording.");
@@ -1047,6 +1062,7 @@ function KeepApp() {
       const updated = {...old,stage:"recorded",
         memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
       if (rec) releaseUrls([rec.audioUrl]);
@@ -1070,6 +1086,8 @@ function KeepApp() {
     if(groupFinishInFlight.current || !project.publicationId || !isTogether) return;
     groupFinishInFlight.current = true;
     setGroupBusy(true);
+    setVoiceSaveProgress({ stage: "collecting", completed: 0, total: speakingPartCount });
+    setVoiceWorkDuration(estimateKeepSeconds(countKeepWords(project.messageParagraphs.join(" "))));
     setVoiceFinalizing(true);
     try {
       const {recordings}=await remoteOwnerDownload(project.publicationId);
@@ -1083,7 +1101,7 @@ function KeepApp() {
         const local=readyPart(index);
         if(local) {
           const localBlob=await getBlob(local.audioId);
-          if(localBlob?.size) {blobs.push(localBlob);imported.push(local);continue;}
+          if(localBlob?.size) {blobs.push(localBlob);imported.push(local);setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });continue;}
         }
         const remote=recordings.find(item=>item.paragraphIndex===index && item.contributorId===contributorId && (item.textFingerprint===paragraph || (project.collaborativeCreative&&item.originalText===paragraph)));
         if(!remote) throw new Error(`Still waiting for ${speakerName(index)}'s recording of part ${index+1}.`);
@@ -1097,9 +1115,13 @@ function KeepApp() {
         imported.push({paragraphIndex:index,contributorId,textFingerprint:remote.textFingerprint,audioId:id,
           audioUrl:URL.createObjectURL(blob),durationSec:remote.durationSec,mimeType:remote.mimeType});
         blobs.push(blob);
+        setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });
       }
       if(blobs.length!==project.messageParagraphs.filter(p=>p.trim()).length)throw new Error("A speaking part is missing.");
+      setVoiceSaveProgress({ stage: "combining" });
       const joined=await joinKeepVoiceParts(blobs);
+      setVoiceWorkDuration(joined.durationSec);
+      setVoiceSaveProgress({ stage: "saving" });
       if(joined.blob.size>19*1024*1024)throw new Error("The combined narration is too long. Shorten a part and retry.");
       const audioId=newId("voice-" + project.publicationId);
       if(!(await putBlob(audioId,joined.blob)))throw new Error("Not enough device storage for the combined narration.");
@@ -1115,6 +1137,7 @@ function KeepApp() {
         finalVoiceRecording:{audioId,audioUrl:URL.createObjectURL(joined.blob),
           durationSec:joined.durationSec,mimeType:"audio/wav",demo:false},
         captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
       if(oldFinal?.audioUrl)releaseUrls([oldFinal.audioUrl]);
@@ -2674,6 +2697,9 @@ function KeepApp() {
     {(voiceFinalizing || screen === "recorded") && <KeepVoiceTransition
       isSaving={voiceFinalizing}
       isSyncing={captionSyncing}
+      saveProgress={voiceSaveProgress}
+      captionProgress={captionSyncProgress}
+      recordingDurationSec={captionSyncing ? rec?.durationSec : voiceFinalizing ? voiceWorkDuration : rec?.durationSec}
       hasCaptions={project.captionCues.length > 0}
       syncError={captionSyncError}
       isDemo={!!rec?.demo}
