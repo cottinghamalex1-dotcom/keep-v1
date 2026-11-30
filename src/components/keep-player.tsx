@@ -231,7 +231,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   useEffect(() => {
     const a = audio.current;
     if (!a || !audioUrl) return;
-    const controller = createKeepVoiceMix(a, musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioDuration || 1, introSeconds, audioMix);
+    const controller = createKeepVoiceMix(a, musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioDuration || 1, introSeconds, audioMix, false, () => { setPlaying(false); setBlocked(true); });
     mix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     if (controller) controller.setMuted(muted);
@@ -346,7 +346,8 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     void controller.play().then(() => {
       setBlocked(false);
       if (voiceStartedRef.current) {
-        void audio.current?.play().catch(() => { void controller.pause(); setBlocked(true); });
+        setPlaying(true);
+        if (!audio.current?.ended) void audio.current?.play().catch(() => { void controller.pause(); setBlocked(true); });
       } else {
         setPlaying(false);
         requestAnimationFrame(() => setPlaying(true));

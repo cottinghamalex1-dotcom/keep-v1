@@ -132,9 +132,8 @@ describe("My Keeps illustrated cards",()=>{
 describe("optional Read soundtrack",()=>{
   it("does not play automatically, uses the selected instrumental track and exposes volume",()=>{
     const {container}=render(<KeepReadingMusic musicMood="Intentional"/>);
-    const audio=container.querySelector("audio");
-    expect(audio?.getAttribute("src")).toBe("/audio/intentional.mp3");
-    expect(audio?.loop).toBe(true);
+    // No streaming music decoder or autoplay: preparation begins on Play.
+    expect(container.querySelector("audio")).toBeNull();
     expect(screen.queryByRole("button",{name:"Play background music"})).toBeNull();
     expect(screen.queryByText("Intentional")).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Music"}));

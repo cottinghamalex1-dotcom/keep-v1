@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { soundtrackSegments, soundtrackSourceTime } from "@/lib/keep-music-loop";
-import { MUSIC_FILES, soundtrackPath, soundtrackDurationMatches, soundtrackDuration } from "../../supabase/functions/keep-render/soundtrack";
+import { MUSIC_FILES, soundtrackPath, soundtrackDurationMatches, soundtrackDuration, soundtrackIntegrity, SOUNDTRACK_SHA256 } from "../../supabase/functions/keep-render/soundtrack";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 
@@ -45,10 +45,12 @@ describe("Keep original soundtrack integrity", () => {
       "romantic.mp3":"224cb89d1b114e4f9fc70a699526a8ae14a79ba04916d7ec6eecc3d620866031",
       "warm-nostalgic.mp3":"d2faf548b9599e70ee77aca264062ac24be3088597f7c676a00ce0762bdf51f0",
     };
-    for (const asset of Object.values(MUSIC_FILES)) {
+    expect(SOUNDTRACK_SHA256).toEqual(sha256);
+    for (const [mood, asset] of Object.entries(MUSIC_FILES)) {
       const name = asset.split("/").at(-1)!;
       const bytes = readFileSync(process.cwd() + "/public" + asset);
       expect(createHash("sha256").update(bytes).digest("hex"),"Unapproved change to " + name).toBe(sha256[name]);
+      expect(soundtrackIntegrity(mood)).toBe("sha256-" + createHash("sha256").update(bytes).digest("base64"));
     }
   });
 });

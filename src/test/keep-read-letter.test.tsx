@@ -27,7 +27,7 @@ it("opens directly to the letter, with discreet optional music and a personal si
   }
   expect(container.querySelector(".keep-read__aa, .keep-read__music-indicator")).toBeNull();
   expect(music).toHaveAttribute("aria-expanded", "false");
-  expect(container.querySelector("audio")?.autoplay).toBe(false);
+  expect(container.querySelector("audio")).toBeNull(); // no autoplay or streaming soundtrack decoder
   fireEvent.click(music);
   expect(screen.getByRole("button", { name: "Play background music" })).toBeTruthy();
   expect(screen.getByRole("slider", { name: "Background music volume" })).toBeTruthy();
