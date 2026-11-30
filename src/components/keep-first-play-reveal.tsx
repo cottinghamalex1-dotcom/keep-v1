@@ -13,6 +13,7 @@ type Props = {
   camera?: OpeningCoverCamera | undefined;
   matchRenderedFrame?: boolean | undefined;
   onCreatorExit?: (() => void) | undefined;
+  onOtherWays?: (() => void) | undefined;
 };
 
 /**
@@ -29,6 +30,7 @@ export function KeepFirstPlayReveal({
   camera,
   matchRenderedFrame = false,
   onCreatorExit,
+  onOtherWays,
 }: Props) {
   const recipient = name.trim() || "You";
   const [failedCover, setFailedCover] = useState<string | undefined>();
@@ -104,6 +106,11 @@ export function KeepFirstPlayReveal({
           </span>
           <span>{opening ? "Opening your Keep…" : "Experience your Keep"}</span>
         </button>
+        {onOtherWays && !opening && !active && (
+          <button type="button" className="keep-first-play__other-ways" onClick={onOtherWays}>
+            Other ways to experience
+          </button>
+        )}
         {onCreatorExit && !active && (
           <button type="button" className="keep-first-play__creator-exit" onClick={onCreatorExit}>
             <ArrowLeft size={14} strokeWidth={1.6} aria-hidden="true" />

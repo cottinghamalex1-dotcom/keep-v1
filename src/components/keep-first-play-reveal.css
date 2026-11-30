@@ -254,3 +254,16 @@
 .keep-first-play--photo .keep-first-play__header { animation: none; }
 .keep-first-play__wordmark-plane { pointer-events: none; z-index: 2; }
 .keep-first-play__wordmark-plane img { position: absolute; width: 20%; height: auto; top: 5%; left: 40%; }
+
+/* An alternate route is always accessible but deliberately secondary to Play. */
+.keep-first-play__other-ways {
+  min-height: 44px;
+  padding: 10px 12px;
+  color: #786b60;
+  font-size: 12px;
+  cursor: pointer;
+  text-underline-offset: 4px;
+}
+.keep-first-play__other-ways:hover { color: #211c1a; text-decoration: underline; }
+.keep-first-play--photo .keep-first-play__other-ways { color: #f0e7dc; }
+.keep-first-play--photo .keep-first-play__other-ways:hover { color: #fff; }

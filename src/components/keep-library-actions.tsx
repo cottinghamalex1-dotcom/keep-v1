@@ -130,7 +130,7 @@ export function KeepLibraryActions({
       <KeepGiftSummary activity={activity} failed={activityFailed} />
       {collaboration}
       <a
-        href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}`}
+        href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`}
         target="_blank"
         rel="noopener noreferrer"
         className="keep-home-create-cta keep-library-view-button"

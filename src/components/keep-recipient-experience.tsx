@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
+import { KeepReturnCover } from "@/components/keep-return-cover";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
@@ -50,6 +51,8 @@ type Props = {
   captionSize?: number | undefined;
   audioMix?: AudioMix | undefined;
   persistVisit?: boolean;
+  /** Stable identity of this published Keep, never a recipient name. */
+  visitId?: string;
   creatorPreview?: boolean;
   initialExperience?: KeepExperienceMode | undefined;
   onCreatorExit?: () => void;
@@ -95,16 +98,39 @@ export function KeepRecipientExperience({
   captionSize = 100,
   audioMix,
   persistVisit = true,
+  visitId,
   creatorPreview = false,
   initialExperience,
   onCreatorExit,
   onCreatorContinue,
   onFirstExperience,
 }: Props) {
-  const reportExperience = () => { if (!creatorPreview) onFirstExperience?.(); };
-  const visitKey = useMemo(() => `keep.recipient.opened.${name}.${from}.${year}`, [name, from, year]);
-  const [visited, setVisited] = useState(false);
-  const [stage, setStage] = useState<"reveal" | "choose" | "experience" | "ending">(creatorPreview && initialExperience ? "experience" : "reveal");
+  const publicCover = !creatorPreview && !!visitId;
+  const visitKey = publicCover && persistVisit ? `keep.recipient.visit.v2.${visitId}` : null;
+  // Published viewers are keyed by the viewing link and mounted after resolving
+  // the project on the client. Do not briefly show the first-open cover on a return.
+  const [visited, setVisited] = useState(() => {
+    if (!visitKey) return false;
+    try { return localStorage.getItem(visitKey) === "1"; } catch { return false; }
+  });
+  const [stage, setStage] = useState<"reveal" | "choose" | "experience" | "ending">(
+    creatorPreview && initialExperience ? "experience" : visited ? "choose" : "reveal"
+  );
+  const reported = useRef(false);
+  const reportExperience = () => {
+    if (!creatorPreview && !reported.current && onFirstExperience) {
+      reported.current = true;
+      onFirstExperience();
+    }
+  };
+  const markVisit = () => {
+    if (creatorPreview) return;
+    setVisited(true);
+    if (visitKey) {
+      try { localStorage.setItem(visitKey, "1"); } catch { /* private browsing */ }
+    }
+  };
+  const autoplayAttempt = useRef(0);
   // Retain the letter-like introduction over the player until the opening
   // media is actually decoded; never expose the player's empty dark backdrop.
   const [introHandoff, setIntroHandoff] = useState(false);
@@ -169,7 +195,7 @@ export function KeepRecipientExperience({
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
-  const renderedVisible = stage === "reveal" || (stage === "experience" && experience === "watch");
+  const renderedVisible = stage === "reveal" || (publicCover && stage === "choose") || (stage === "experience" && experience === "watch");
   useEffect(() => {
     const video = renderedFilm.current;
     if (!video || !renderedVisible) return;
@@ -215,10 +241,30 @@ export function KeepRecipientExperience({
     };
   }, [stage, renderedVideoUrl, openingMoment?.url, openingMoment?.kind]);
 
+  // An NFC launch is not necessarily a browser playback gesture. Try audible
+  // playback only for a real, first-time recipient of a finished film; if the
+  // browser disallows it, the personal cover stays ready for one intentional tap.
   useEffect(() => {
-    if (!persistVisit) return;
-    try { setVisited(localStorage.getItem(visitKey) === "1"); } catch { /* private browsing */ }
-  }, [persistVisit, visitKey]);
+    const video = renderedFilm.current;
+    if (!visitKey || visited || stage !== "reveal" || !video) return;
+    const attempt = ++autoplayAttempt.current;
+    let cancelled = false;
+    video.muted = false;
+    try {
+      void Promise.resolve(video.play()).then(() => {
+        if (cancelled || attempt !== autoplayAttempt.current) return;
+        markVisit();
+        setOpeningSeconds(Math.min(openingLead, video.currentTime));
+        setOpeningReplayed(false);
+        setOpeningSeeking(false);
+        setIntroHandoff(cinematicCover);
+        setExperience("watch");
+        setStage("experience");
+        reportExperience();
+      }).catch(() => { /* Keep the one-tap cover if playback is restricted. */ });
+    } catch { /* Same graceful fallback for synchronous playback errors. */ }
+    return () => { cancelled = true; };
+  }, [visitKey, visited, stage, renderedVideoUrl]);
 
   useEffect(() => () => {
     if (timer.current) window.clearInterval(timer.current);
@@ -279,17 +325,15 @@ export function KeepRecipientExperience({
     // directly in this tap (not an effect or after a network request) preserves
     // the browser's permission to play with sound and enter fullscreen.
     const rendered = renderedFilm.current;
+    const attempt = ++autoplayAttempt.current;
     if (!rendered) enterKeepFullscreen();
-    if (persistVisit) {
-      try { localStorage.setItem(visitKey, "1"); } catch { /* private browsing */ }
-    }
+    markVisit();
     const showExperience = () => {
       setOpeningFrameReady(false);
       setOpeningSeconds(0);
       setOpeningReplayed(false);
       setOpeningSeeking(false);
       setIntroHandoff(cinematicCover || !rendered);
-      setVisited(true);
       setExperience("watch");
       setListening(false);
       setListenProgress(0);
@@ -298,6 +342,7 @@ export function KeepRecipientExperience({
       setStage("experience");
     };
     if (rendered) {
+      if (publicCover) rendered.currentTime = 0;
       // Reveal the edge-to-edge player before requesting the native fullscreen
       // video, without losing the original tap's transient user activation.
       flushSync(showExperience);
@@ -307,9 +352,10 @@ export function KeepRecipientExperience({
         rendered.muted = false;
         if (rendered.currentTime > 0) rendered.currentTime = 0;
         void rendered.play().catch(() => {
+          if (attempt !== autoplayAttempt.current) return;
           setRenderedStarting(false);
           setIntroHandoff(false);
-          setStage("reveal");
+          setStage(publicCover ? "choose" : "reveal");
           leaveKeepFullscreen();
         });
         enterKeepFullscreen();
@@ -322,16 +368,19 @@ export function KeepRecipientExperience({
   };
 
   const choose = (next: KeepExperienceMode) => {
-    // Every Watch replay must return to the personal cover first. Entering the
-    // film directly skips the cinematic dedication and music-first opening.
     if (next === "watch") {
       setGalleryOpen(false);
+      // The returning recipient's cover is already the invitation. Play from
+      // the beginning in the same gesture, rather than asking for a second tap.
+      if (publicCover) { enter(); return; }
+      // Preserve the editor/contributor preview's existing cover flow.
       setIntroHandoff(false);
       setOpeningFrameReady(false);
       setStage("reveal");
       return;
     }
     setGalleryOpen(false);
+    markVisit();
     setExperience(next);
     setListening(false);
     setListenProgress(0);
@@ -341,10 +390,26 @@ export function KeepRecipientExperience({
     if (next === "read" && paragraphs.length) reportExperience();
   };
 
+  const openOtherWays = () => {
+    ++autoplayAttempt.current;
+    renderedFilm.current?.pause();
+    markVisit();
+    setRenderedStarting(false);
+    setStage("choose");
+  };
+
+  const openGallery = () => {
+    markVisit();
+    setGalleryOpen(true);
+    if (publicCover) reportExperience();
+  };
+
   const backToChoose = () => {
+    ++autoplayAttempt.current;
     if (renderedFilm.current) {
       leaveKeepVideoFullscreen(renderedFilm.current);
       renderedFilm.current.pause();
+      if (publicCover) renderedFilm.current.currentTime = 0;
     } else leaveKeepFullscreen();
     setRenderedStarting(false);
     setIntroHandoff(false);
@@ -448,7 +513,7 @@ export function KeepRecipientExperience({
     }, 50);
   };
 
-  if (stage === "reveal" || (stage === "experience" && experience === "watch")) {
+  if (stage === "reveal" || (publicCover && stage === "choose") || (stage === "experience" && experience === "watch")) {
     const watching = stage === "experience";
     // The rendered intro is a function of the playhead, not a one-time flag.
     // Keep its decoded photo mounted so a backward seek cannot reveal the
@@ -462,20 +527,20 @@ export function KeepRecipientExperience({
     // Phones crop the outer viewport edges consistently throughout playback;
     // wider screens preserve the full authored portrait.
     const matchRenderedFrame = renderedCinematic;
-    return <main className="app-shell relative" style={matchRenderedFrame ? { maxWidth: "max(540px, 56.25dvh)" } : undefined}>
+    return <><main className="app-shell relative" style={matchRenderedFrame && stage !== "choose" ? { maxWidth: "max(540px, 56.25dvh)" } : undefined}>
       {renderedVideoUrl && <div key="rendered-film"
         className={`fixed inset-0 z-[60] flex items-center justify-center overflow-hidden bg-black text-[#F7EEE6] ${watching ? "" : "invisible pointer-events-none"}`}
         aria-hidden={!watching} inert={!watching}>
         {/* Cinematic films must keep seeking and fullscreen within the page:
             a native video-only player cannot show the authored cover overlay. */}
-        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} playsInline={cinematicCover} preload="auto"
+        <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} playsInline={cinematicCover} preload={stage === "choose" ? "metadata" : "auto"}
           disablePictureInPicture={renderedCinematic} disableRemotePlayback={renderedCinematic}
           onLoadedMetadata={event => { setRenderedDuration(event.currentTarget.duration); if (renderedCinematic && watching) setOpeningSeconds(event.currentTarget.currentTime); }}
           onTimeUpdate={event => syncRenderedOpening(event.currentTarget.currentTime)}
           onSeeking={event => syncRenderedOpening(event.currentTarget.currentTime, true)}
           onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
           onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
-          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage("reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
+          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
           className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
@@ -499,7 +564,10 @@ export function KeepRecipientExperience({
         onOpeningProgress={cinematicActive ? setOpeningSeconds : undefined}
         onOpeningBlocked={cinematicActive ? () => setIntroHandoff(false) : undefined}
         onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
-      {(stage === "reveal" || introHandoff || retainedOpening) && <div key="recipient-intro"
+      {publicCover && stage === "choose" && <KeepReturnCover name={name} from={from} year={year}
+        onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
+        onGallery={media?.length ? openGallery : undefined} />}
+      {(stage === "reveal" || (watching && introHandoff) || retainedOpening) && <div key="recipient-intro"
         aria-hidden={watching && !cinematicActive} inert={watching && !cinematicActive}
         onTransitionEnd={event => {
           if (!cinematicCover && watching && openingFrameReady && event.target === event.currentTarget) setIntroHandoff(false);
@@ -513,10 +581,11 @@ export function KeepRecipientExperience({
           camera={coverCamera}
           matchRenderedFrame={matchRenderedFrame}
           onCreatorExit={creatorPreview ? onCreatorExit : undefined}
+          onOtherWays={publicCover && !watching ? openOtherWays : undefined}
         />
       </div>}
       {retainedOpening && <KeepRenderedFilmControls videoRef={renderedFilm} opening={cinematicActive} onSeek={seconds => syncRenderedOpening(seconds, true)} onExit={backToChoose} />}
-    </main>;
+    </main>{galleryOpen && !!media?.length && <KeepMemoryGallery media={media} musicMood={musicMood} onClose={() => setGalleryOpen(false)} />}</>;
   }
 
   if (stage === "experience" && experience === "listen") {
@@ -588,7 +657,7 @@ export function KeepRecipientExperience({
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("listen")}><span className="flex items-center gap-4"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("read")}><span className="flex items-center gap-4"><BookOpen className="size-5" /><span><strong className="block font-normal">Read</strong><small className="mt-1 block font-normal text-muted-foreground">Just the written message, no media</small></span></span><ArrowRight /></Button>
         </div>
-        {!!media?.length && <button type="button" className="mx-auto mt-6 block text-center text-[13px] text-[#7B6754] underline decoration-[#A58F78] underline-offset-4 hover:text-[#33291F]" onClick={() => setGalleryOpen(true)}>Want to see the photos &amp; videos?</button>}
+        {!!media?.length && <button type="button" className="mx-auto mt-6 block text-center text-[13px] text-[#7B6754] underline decoration-[#A58F78] underline-offset-4 hover:text-[#33291F]" onClick={openGallery}>Want to see the photos &amp; videos?</button>}
       </div>
     </div></main>{galleryOpen && !!media?.length && <KeepMemoryGallery media={media} musicMood={musicMood} onClose={() => setGalleryOpen(false)} />}</>;
   }

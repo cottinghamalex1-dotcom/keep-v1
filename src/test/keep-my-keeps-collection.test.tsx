@@ -51,7 +51,7 @@ describe("Your Keeps editorial collection", () => {
     const options = screen.getByRole("button", { name: "Options for Mom" }).closest("article")!;
     expect(within(options).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/?edit=mom");
     const open = within(options).getByRole("link", { name: "View Keep" });
-    expect(open).toHaveAttribute("href", "/recipient?keep=recipient-mom-token");
+    expect(open).toHaveAttribute("href", "/recipient?keep=recipient-mom-token&preview=true");
     expect(open).toHaveAttribute("target", "_blank");
     fireEvent.click(within(options).getByRole("button", { name: "Copy link" }));
     expect(within(options).queryByRole("button", { name: /Delete this Keep/i })).not.toBeInTheDocument();

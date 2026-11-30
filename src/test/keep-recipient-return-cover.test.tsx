@@ -1,0 +1,150 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
+import { KeepPublishedExperience } from "@/components/keep-published-experience";
+import { newProject } from "@/lib/keep-project";
+import type { PublishedProject } from "@/lib/keep-publish";
+
+const props = {
+  name: "Hannah", from: "Alex", year: "2026", visitId: "private-keep-a",
+  renderedVideoUrl: "/finished.mp4", messageParagraphs: ["You are so loved."],
+  media: [{ kind: "image" as const, url: "/photo.jpg" }],
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new Error("NotAllowedError"));
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+
+describe("personal Keep cover on repeat visits", () => {
+  it("keeps the first-open cinematic invitation, with discreet access to all modes before any playback", async () => {
+    const first = vi.fn();
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    await act(async () => {});
+    expect(screen.getByRole("button", { name: "Experience your Keep" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Read" })).not.toBeInTheDocument();
+    expect(first).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    expect(screen.getByRole("heading", { name: "For Hannah." })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Listen & Read" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Read" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Photos & Videos" })).toBeEnabled();
+    expect(first).not.toHaveBeenCalled();
+    expect(play).toHaveBeenCalledTimes(1); // only the blocked initial attempt
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(screen.getByText("You are so loved.")).toBeInTheDocument();
+    expect(first).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+    expect(screen.getByRole("button", { name: "Listen & Read" })).toBeEnabled();
+  });
+
+  it("uses the personal cover on every revisit, never autoplays again, and starts the film in one tap", async () => {
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    const first = render(<KeepRecipientExperience {...props} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    first.unmount();
+    play.mockClear();
+    play.mockResolvedValue(undefined);
+    const { container } = render(<KeepRecipientExperience {...props} />);
+    expect(screen.getByText("With love, Alex")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
+    expect(play).not.toHaveBeenCalled();
+    const video = container.querySelector("video")!;
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    expect(container.querySelector("video")).toBe(video);
+    expect(play).toHaveBeenCalledOnce();
+    expect(video.controls).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+    expect(video.currentTime).toBe(0);
+    expect(screen.getByRole("button", { name: "Read" })).toBeEnabled();
+  });
+
+  it("automatically starts the first completed film only if audible autoplay is permitted", async () => {
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const first = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Back to experiences" })).toBeEnabled());
+    expect(container.querySelector("video")?.muted).toBe(false);
+    expect(first).toHaveBeenCalledOnce();
+    fireEvent.playing(container.querySelector("video")!);
+    expect(first).toHaveBeenCalledOnce();
+  });
+
+  it("lets recipients open the gallery and return without visiting the film", async () => {
+    const first = render(<KeepRecipientExperience {...props} />);
+    await act(async () => {});
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Photos & Videos" }));
+    expect(screen.getByRole("dialog", { name: "Look through your memories" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close photo gallery" }));
+    expect(screen.getByRole("button", { name: "Read" })).toBeEnabled();
+    first.unmount();
+    render(<KeepRecipientExperience {...props} visitId="private-keep-b" />);
+    expect(screen.getByRole("button", { name: "Other ways to experience" })).toBeEnabled();
+  });
+
+  it("keeps creator previews from writing recipient visit history", () => {
+    const preview = render(<KeepRecipientExperience {...props} creatorPreview />);
+    expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    preview.unmount();
+    render(<KeepRecipientExperience {...props} />);
+    expect(screen.getByRole("button", { name: "Other ways to experience" })).toBeEnabled();
+  });
+
+  it("keeps a library preview out of visit history while providing the same private viewing options", () => {
+    const project = { ...newProject(), recipientName: "Hannah", memories: [], voiceDuration: 0,
+      messageParagraphs: ["You are so loved."] } as PublishedProject;
+    const preview = render(<KeepPublishedExperience project={project} experienceKey="published-token" recipientPreview />);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(screen.getByText("You are so loved.")).toBeInTheDocument();
+    preview.unmount();
+    render(<KeepPublishedExperience project={project} experienceKey="published-token" onFirstExperience={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Other ways to experience" })).toBeEnabled();
+  });
+
+  it("cancels a pending autoplay when the recipient chooses another way to experience the Keep", async () => {
+    let start!: () => void;
+    vi.mocked(HTMLMediaElement.prototype.play).mockReturnValue(new Promise<void>(resolve => { start = resolve; }));
+    const first = vi.fn();
+    render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    await act(async () => start());
+    expect(screen.getByRole("button", { name: "Read" })).toBeEnabled();
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it("preserves the cinematic photo-led opening on a one-tap replay from the return cover", async () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep-a", "1");
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const { container } = render(<KeepRecipientExperience {...props} coverPhotoUrl="/photo.jpg"
+      openingMessage="A special message for you." />);
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    expect(container.querySelector(".keep-first-play--cinematic")).toBeInTheDocument();
+    expect(container.querySelector("video")?.playsInline).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Show playback controls" }));
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+    expect(screen.getByRole("button", { name: "Read" })).toBeEnabled();
+  });
+
+  it("enables repeat visits for the real published route but not the contributor preview", () => {
+    const project = { ...newProject(), recipientName: "Hannah", memories: [], voiceDuration: 0,
+      messageParagraphs: ["You are so loved."] } as PublishedProject;
+    const preview = render(<KeepPublishedExperience project={project} experienceKey="collaboration" />);
+    expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
+    preview.unmount();
+    const real = render(<KeepPublishedExperience project={project} experienceKey="published-token" onFirstExperience={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to experience" }));
+    real.unmount();
+    render(<KeepPublishedExperience project={project} experienceKey="published-token" onFirstExperience={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Listen & Read" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Photos & Videos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
+  });
+});

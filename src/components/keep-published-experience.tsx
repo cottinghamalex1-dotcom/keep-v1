@@ -5,7 +5,7 @@ import type { PublishedProject } from "@/lib/keep-publish";
 
 /** Recipients and contributors see the same authored Keep. Only the recipient
  * route supplies a first-experience callback. */
-export function KeepPublishedExperience({project,experienceKey,onFirstExperience}:{project:PublishedProject;experienceKey:string;onFirstExperience?:()=>void}) {
+export function KeepPublishedExperience({project,experienceKey,onFirstExperience,recipientPreview=false}:{project:PublishedProject;experienceKey:string;onFirstExperience?:()=>void;recipientPreview?:boolean}) {
   const cover = selectedKeepCover(coverPhotos(project.memories), project.coverPhotoId);
   const readMedia=project.readMemoryOrder.map(id=>project.memories.find(m=>m.id===id)).filter((m):m is PublishedProject['memories'][number]=>!!m);
   for(const m of project.memories) if(!readMedia.some(x=>x.id===m.id))readMedia.push(m);
@@ -14,5 +14,5 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
     coverPhotoUrl={cover?.url} coverPhotoIndex={cover ? project.memories.findIndex(moment => moment.id === cover.id) : undefined} subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} audioDuration={project.voiceDuration}
     messageParagraphs={project.messageParagraphs} style={project.visualStyle} captions={project.captionStyle} lines={project.captionCues.map(c=>c.text)} captionCues={project.captionCues}
     musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume}
-    captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={recipientVoiceMix(project.audioMix)} persistVisit={false} {...(onFirstExperience?{onFirstExperience}:{})} />;
+    captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={recipientVoiceMix(project.audioMix)} persistVisit={!!onFirstExperience && !recipientPreview} {...(onFirstExperience || recipientPreview ? {visitId: experienceKey} : {})} {...(onFirstExperience?{onFirstExperience}:{})} />;
 }
