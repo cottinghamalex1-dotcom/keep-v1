@@ -2,7 +2,6 @@ import { createClient } from "@supabase/supabase-js";
 import { canConfirmDelivery, deliveryEmail, emailRetryable, uuid, validDeliveryDate, type DeliveryEvent, type EmailState } from "./policy.ts";
 
 import { parseReadyEmails, readyNotificationLocked, shouldNotifyFirstOpen, readyEmail, firstOpenEmail } from "./notifications.ts";
-import { renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS } from "./revision.ts";
 
 const url = Deno.env.get("SUPABASE_URL")!;
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -111,19 +110,19 @@ async function sendFirstOpen(keepId:string, ownerId:string, experiencedAt:string
 async function sendReady(keepId:string,ownerId:string) {
   const p=await getPreferences(keepId);
   if(!p?.ready_emails.length||readyNotificationLocked(p.ready_state))return;
-  // A source publication is not a finished film. Match the exact saved snapshot
-  // and verify that a completed render is actually accessible.
-  const keep=ensure(await admin.from("keeps").select("published_project").eq("id",keepId).eq("owner_id",ownerId)
+  // The online publication (not an MP4 job) is the completed gift.
+  const keep=ensure(await admin.from("keeps").select("recipient_token,published_project").eq("id",keepId).eq("owner_id",ownerId)
     .eq("status","ready").not("published_at","is",null).maybeSingle());
-  // Only a finished collaborative Keep needs a ready announcement. A solo
-  // Keep may still have an old audience saved before its recording mode changed.
-  if(keep?.published_project?.voiceMode!=="together")return;
-  const hashes=await Promise.all([renderRevisionHash(keep.published_project),...LEGACY_RENDER_COMPOSITION_VERSIONS.map(v=>renderRevisionHash(keep.published_project,v))]);
-  const films=ensure(await admin.from("keep_render_jobs").select("render_path").eq("keep_id",keepId).eq("owner_id",ownerId)
-    .eq("status","ready").in("revision_hash",hashes).not("render_path","is",null).limit(1))??[];
-  if(!films[0]?.render_path)return;
-  const {data,error}=await admin.storage.from("keep-media").createSignedUrl(films[0].render_path,60);
-  if(error||!data?.signedUrl)return;
+  if(keep?.published_project?.voiceMode!=="together"||!keep.recipient_token)return;
+  // The resolver verifies the exact manifest and signs every owned source.
+  const resolved=await fetch(url+"/functions/v1/keep-publish",{
+    method:"POST",headers:{apikey:anonKey,"Content-Type":"application/json"},
+    body:JSON.stringify({action:"resolve",token:keep.recipient_token,includeArchive:false}),
+    signal:AbortSignal.timeout(20_000),
+  });
+  if(!resolved.ok)return;
+  const {project}=await resolved.json();
+  if(project?.voiceMode!=="together"||!project.voiceUrl||!project.memories?.length||project.memories.some((m:{url?:string})=>!m.url))return;
   // Claim and read the audience in the same statement. Once an attempt starts
   // freeze that list permanently so retries cannot resend to different people.
   const claim=ensure(await admin.from(prefsTable).update({ready_state:"sending"}).eq("keep_id",keepId)
@@ -166,7 +165,7 @@ Deno.serve(async(req:Request)=>{
       return reply({ok:true});
     }
     if(body?.action==="notify-ready-worker"){
-      // Only the trusted render service can dispatch existing opt-in notices.
+      // Only the trusted publishing or render service can dispatch existing opt-in notices.
       // Never accept a supplied owner or audience from this internal request.
       if(req.headers.get("Authorization")!=="Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"))return fail("Unauthorized",401);
       if(!uuid(body.keepId))return fail("Invalid Keep");

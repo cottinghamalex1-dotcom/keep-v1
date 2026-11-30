@@ -74,7 +74,7 @@ export function KeepNotificationSettingsPanel({
         </label>
         {allowReadyNotifications&&<div className="space-y-2 border-t border-[#EAE1D7] pt-4">
           <label className="block text-sm font-medium" htmlFor={`ready-emails-${keepId}`}>Let everyone know when it’s ready</label>
-          <p className="text-xs leading-5 text-[#796957]">Add the email addresses of the people who helped create this Keep. They’ll receive one note when the finished film is saved. The viewing link isn’t included, so the gift can remain a surprise.</p>
+          <p className="text-xs leading-5 text-[#796957]">Add the email addresses of the people who helped create this Keep. They’ll receive one note when the Keep is saved and ready to experience. The viewing link isn’t included, so the gift can remain a surprise.</p>
           <textarea id={`ready-emails-${keepId}`} rows={2} value={emails} onChange={e=>{setEmails(e.target.value);setSaved(false);}} disabled={locked||busy} placeholder="Email addresses, separated by commas" autoComplete="off" className="w-full resize-y rounded-lg border border-[#DCD2C6] bg-white p-3 text-[16px] leading-6 disabled:bg-[#F3EDE5]"/>
           {myEmail&&!locked&&!emails.split(/[,;\n]+/).some(e=>e.trim().toLowerCase()===myEmail.toLowerCase())&&<button type="button" disabled={busy} className="text-xs underline underline-offset-4 text-[#755A43]" onClick={()=>{setEmails(v=>[v.trim(),myEmail].filter(Boolean).join(", "));setSaved(false);}}>Include me</button>}
           {locked&&<p className="text-xs text-[#796957]">{settings.readyState==="sent"?"Ready notifications sent.":settings.readyState==="sending"?"Sending ready notifications…":"Delivery could not be confirmed. No duplicate emails will be sent."}</p>}

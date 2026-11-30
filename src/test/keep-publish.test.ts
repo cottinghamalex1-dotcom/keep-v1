@@ -7,6 +7,7 @@ import { activeKeepSession } from '@/lib/keep-cloud';
 import { getBlob } from '@/lib/keep-media-store';
 import { renderKeepVoice } from '@/lib/keep-voice-render';
 import { KEEP_VOICE_CHOICES } from '@/lib/keep-voice-profiles';
+import { speakerHandoffsFromParts } from '@/lib/keep-collaborative-audio';
 import { manifestSchema, ownedPaths } from '../../supabase/functions/keep-publish/schema';
 vi.mock('@/lib/keep-voice-render',()=>({renderKeepVoice:vi.fn()}));
 vi.mock('@/lib/keep-cloud',()=>({activeKeepSession:vi.fn()}));
@@ -48,6 +49,16 @@ describe('Publishing a Keep',()=>{
    expect(await publicationFingerprint({...p,captionSize:undefined})).toBe(original);
    expect(await publicationFingerprint({...p,finalVoiceRecording:{...p.finalVoiceRecording,audioId:'new-voice'}})).not.toBe(original);
    expect(await publicationFingerprint({...p,memories:[...p.memories,{...p.memories[0]!,id:'another'}]})).not.toBe(original);
+ });
+ it('persists exact speaker handoff times for multi-contributor recordings without affecting solo or legacy Keeps',()=>{
+   const times = speakerHandoffsFromParts([0,2.3,4.8,7.1],['a','a','b','a']);
+   expect(times).toEqual([4.8,7.1]);
+   const group = {...project(),voiceMode:'together' as const,finalVoiceRecording:{...project().finalVoiceRecording,speakerHandoffs:times}};
+   const payload={...publicationSettings(group),voicePath:`${owner}/publications/${id}/version/voice`,
+     memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]};
+   expect(manifestSchema.parse(JSON.parse(JSON.stringify(payload))).speakerHandoffs).toEqual(times);
+   expect(manifestSchema.safeParse({...payload,speakerHandoffs:[7.1,4.8]}).success).toBe(false);
+   expect(publicationSettings(project()).speakerHandoffs).toBeUndefined();
  });
  it('preserves custom caption size and keeps older default publications unchanged',()=>{
    const payload={...publicationSettings({...project(),captionSize:135}),voicePath:`${owner}/publications/${id}/version/voice`,

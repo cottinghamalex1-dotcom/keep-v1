@@ -3,7 +3,15 @@
  * The single WAV output works with Keep's existing player, music mix,
  * caption transcription, and permanent publishing pipeline.
  */
-export type JoinedVoices = { blob: Blob; durationSec: number };
+export type JoinedVoices = { blob: Blob; durationSec: number; partStarts: number[] };
+
+/** Actual recording boundaries, not word-count estimates. Consecutive takes
+ * by the same contributor do not create a speaker handoff. */
+export function speakerHandoffsFromParts(partStarts: number[], contributors: string[]): number[] {
+  if (partStarts.length !== contributors.length) return [];
+  return partStarts.filter((start, index) => index > 0 && Number.isFinite(start) && start > 0 &&
+    !!contributors[index] && !!contributors[index - 1] && contributors[index] !== contributors[index - 1]);
+}
 export type VoiceLevel = { gain: number; rms: number; peak: number };
 /** Match different microphone levels without squashing dynamics or boosting noise excessively. */
 export function voiceLevelForSamples(channels: Float32Array[]): VoiceLevel {
@@ -40,6 +48,12 @@ export async function joinKeepVoiceParts(parts: Blob[], gapSeconds = 0.3): Promi
   const sampleRate = 24000;
   const frameCounts = buffers.map((buffer) => Math.round(buffer.duration * sampleRate));
   const gapFrames = Math.round(Math.max(0, Math.min(gapSeconds, 1)) * sampleRate);
+  let offsetFrames = 0;
+  const partStarts = frameCounts.map(count => {
+    const start = offsetFrames / sampleRate;
+    offsetFrames += count + gapFrames;
+    return start;
+  });
   const totalFrames = frameCounts.reduce((sum, n) => sum + n, 0) + gapFrames * Math.max(0, parts.length - 1);
   if (!totalFrames || totalFrames / sampleRate > 900) throw new Error("These recordings are too long to combine.");
   const bytes = new ArrayBuffer(44 + totalFrames * 2);
@@ -80,5 +94,5 @@ export async function joinKeepVoiceParts(parts: Blob[], gapSeconds = 0.3): Promi
     }
     if (index < buffers.length - 1) cursor += gapFrames * 2;
   }
-  return { blob: new Blob([bytes], { type: "audio/wav" }), durationSec: totalFrames / sampleRate };
+  return { blob: new Blob([bytes], { type: "audio/wav" }), durationSec: totalFrames / sampleRate, partStarts };
 }

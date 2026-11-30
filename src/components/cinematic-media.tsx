@@ -32,6 +32,7 @@ type Props = {
   imageClassName?: string;
   /** Fires once the visible opening media has actually decoded. */
   onFirstFrameReady?: (() => void) | undefined;
+  onMediaError?: (() => void) | undefined;
 };
 
 type Scene = { key: string; item: CinematicMoment; duration: number; imageClassName: string; index: number };
@@ -48,7 +49,7 @@ const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
  * as the active layer (no remount/black flashes on Safari).
  */
 export function CinematicMedia({
-  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration = 7, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady,
+  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration = 7, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady, onMediaError,
 }: Props) {
   const key = String(sceneKey ?? item.url);
   const [failedScenes,setFailedScenes]=useState<Set<string>>(()=>new Set());
@@ -292,7 +293,7 @@ export function CinematicMedia({
             if (event.currentTarget.readyState >= 2)
               setBufferingVideos(old => { if (!old.has(scene.key)) return old; const next = new Set(old); next.delete(scene.key); return next; });
           }}
-          onError={() => { if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
+          onError={() => { if(scene.key===key && onMediaError){onMediaError();return;} if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
             if (old.pending !== slot) return old;
             const slots = [...old.slots] as Layers;
             slots[slot] = null;
@@ -316,7 +317,7 @@ export function CinematicMedia({
               void element.decode().catch(() => undefined).finally(ready);
             else ready();
           }}
-          onError={() => { if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
+          onError={() => { if(scene.key===key && onMediaError){onMediaError();return;} if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
             if (old.pending !== slot) return old;
             const slots = [...old.slots] as Layers;
             slots[slot] = null;

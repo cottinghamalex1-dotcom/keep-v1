@@ -148,6 +148,32 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain("Trevor, you");
   });
 
+  it("opens a new paragraph on each contributor handoff, even inside a caption cue", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen"
+      audioDuration={6} messageParagraphs={["You are so loved.", "I am proud of you.", "Always remember this."]}
+      paragraphSpeakers={["a", "b", "a"]} speakerNames={["Alex", "Hannah", "Alex"]}
+      captionCues={[{ text: "You are so loved. I am", start: 0.5, end: 2.5 },
+        { text: "proud of you. Always remember this.", start: 2.5, end: 5.5 }]} />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", { configurable: true, value: 6 });
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    const letter = screen.getByRole("article", { name: "Written message" });
+    voice.currentTime = 1.6;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(1);
+    voice.currentTime = 2.6;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(2);
+    expect(letter.querySelectorAll("p")[0]?.textContent).toBe("You are so loved.");
+    expect(letter.querySelectorAll("p")[1]?.textContent).toContain("I am");
+    voice.currentTime = 5;
+    fireEvent.timeUpdate(voice);
+    expect(letter.querySelectorAll("p")).toHaveLength(3);
+    expect(letter.querySelectorAll("p")[2]?.textContent).toContain("Always remember");
+  });
+
   it("uses the saved message when caption timing is missing", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -188,6 +214,36 @@ describe("reading-specific cue selection", () => {
 });
 
 describe("living letter timing", () => {
+  it("uses contributor changes, not caption boundaries or identical names, to group words", () => {
+    const paragraphs = ["You are so loved.", "I am proud of you.", "Always remember this."];
+    const captions = [{ text: "You are so loved. I am", start: .5, end: 2.5 },
+      { text: "proud of you. Always remember this.", start: 2.5, end: 5.5 }];
+    const textOf = (groups: ReturnType<typeof makeTimedLetter>) => groups.map(g=>g.map(w=>w.text).join(" "));
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","b","a"]))).toEqual(paragraphs);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","b"]))).toEqual([
+      "You are so loved. I am proud of you.", "Always remember this."]);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","a"]))).toEqual([paragraphs.join(" ")]);
+  });
+
+  it("aligns old recordings to the script despite inserted or omitted words", () => {
+    const script = ["You mean so much to me.", "Thank you for being here.", "We love you."];
+    const captions = [{ text: "You really mean much to me. Thank you for being here.", start: 0, end: 4 },
+      { text: "We love you.", start: 4, end: 5.5 }];
+    const groups = makeTimedLetter(captions, script, 6, ["a","b","a"]);
+    expect(groups.map(g=>g.map(w=>w.text).join(" "))).toEqual([
+      "You really mean much to me.", "Thank you for being here.", "We love you."]);
+  });
+
+  it("uses actual recording handoffs when the transcript differs from the script", () => {
+    const captions = [{ text: "We love you", start: .5, end: 2 },
+      { text: "Thank you for everything", start: 5, end: 7 }];
+    const groups = makeTimedLetter(captions, ["Different first script.", "Different second script."], 8, ["a","b"], [4.8]);
+    expect(groups.map(g=>g.map(w=>w.text).join(" "))).toEqual(["We love you","Thank you for everything"]);
+    expect(groups[1]?.[0]?.start).toBe(5);
+    const withoutCaptions = makeTimedLetter([], ["A short part.", "A much longer second part."], 10, ["a","b"], [6.3]);
+    expect(withoutCaptions[1]?.[0]?.start).toBeCloseTo(6.3);
+  });
+
   it("interpolates the reveal smoothly without overshooting the spoken word's timing", () => {
     const word = { text: "Love", start: 1, end: 1.2 };
     expect(letterWordRevealAtTime(word, .99)).toBe(0);

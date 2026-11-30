@@ -2,9 +2,8 @@ import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Check, Download, Loader2, PenLine, RotateCcw } from "lucide-react";
-import type { RenderResult } from "@/components/keep-film-render";
-import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepPurchase } from "@/components/keep-purchase";
+import { publicationRequest } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { loadCheckoutKeep, type CheckoutKeep } from "@/lib/keep-checkout";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
@@ -14,8 +13,7 @@ export const Route = createFileRoute("/checkout")({
   component: CheckoutRoute,
 });
 
-/** The same saved Keep ID survives a refresh, so no source re-upload or
- * duplicate render is needed to finish if a creator leaves mid-save. */
+/** The same saved Keep ID survives a refresh; no upload or render is needed. */
 function CheckoutRoute() {
   const [keep, setKeep] = useState<CheckoutKeep | null>(null);
   const [error, setError] = useState("");
@@ -41,23 +39,39 @@ function CheckoutRoute() {
 }
 
 export function KeepSaveAndPurchase({ keep }: { keep: CheckoutKeep }) {
-  const [film, setFilm] = useState<RenderResult | null>(null);
-  return film?.videoUrl ? <div className="space-y-6">
+  return <div className="space-y-6">
     <div className="flex items-center gap-2 text-xs font-medium text-[#47715B]" role="status"><Check className="size-4" /> Your finished Keep is saved.</div>
     <a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#D8CCBE] bg-[#FFFCF8] px-4 py-3 text-sm text-[#594A3B]">
       <PenLine className="size-5 shrink-0" aria-hidden="true" />
       <span><strong className="block font-medium">Edit opening, closing &amp; card</strong><small className="mt-1 block text-xs text-muted-foreground">Review your final words and engraving before checkout</small></span>
     </a>
     <KeepPurchase keep={keep} />
-    <details className="rounded-xl border border-border p-4">
-      <summary className="cursor-pointer text-sm">View your finished film &amp; link</summary>
-      <video src={film.videoUrl} controls playsInline preload="metadata" aria-label="Completed, seekable Keep film" className="mx-auto my-4 aspect-[9/16] max-h-[65dvh] w-full max-w-[280px] rounded-xl bg-[#171311] object-contain" />
-      <a href={film.videoUrl} target="_blank" rel="noreferrer" className="mb-4 flex min-h-11 items-center justify-center gap-2 text-sm"><Download className="size-4" /> Save or download film</a>
-      <ViewingLink token={keep.recipient_token} />
-    </details>
+    <SavedKeepLinks keep={keep} />
     <div className="flex justify-center gap-5 text-xs text-muted-foreground">
       <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="underline">Back to editor</a>
       <a href="/app" className="underline">My Keeps</a>
     </div>
-  </div> : <KeepFinishingDialog keep={keep} onReady={setFilm} resume />;
+  </div>;
+}
+
+
+// An existing MP4 is an optional archive, never a purchase prerequisite.
+function SavedKeepLinks({keep}: {keep: CheckoutKeep}) {
+  const [open, setOpen] = useState(false);
+  const [archive, setArchive] = useState<string>();
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!open || loaded) return;
+    let cancelled = false;
+    void publicationRequest({action:"resolve",token:keep.recipient_token})
+      .then(result => { if (!cancelled) {setArchive(result?.project?.renderedVideoUrl);setLoaded(true);} })
+      .catch(() => { if (!cancelled) setLoaded(true); });
+    return () => { cancelled = true; };
+  }, [open, loaded, keep.recipient_token]);
+  return <details className="rounded-xl border border-border p-4" onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary className="cursor-pointer text-sm">Experience your Keep &amp; share its link</summary>
+    <a href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`} target="_blank" rel="noreferrer" className="my-4 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium">Experience your Keep</a>
+    <ViewingLink token={keep.recipient_token} />
+    {archive && <a href={archive} target="_blank" rel="noreferrer" className="mt-4 flex min-h-11 items-center justify-center gap-2 text-sm"><Download className="size-4" /> Download previously saved film</a>}
+  </details>;
 }

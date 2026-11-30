@@ -68,6 +68,28 @@ describe("personal Keep cover on repeat visits", () => {
     expect(screen.getByRole("button", { name: "Read their letter" })).toBeEnabled();
   });
 
+  it("returns to the recipient menu after finishing the letter or narration, reserving the closing screen for the film", () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep-a", "1");
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const { container } = render(<KeepRecipientExperience {...props} audioUrl="/voice.wav" />);
+    fireEvent.click(screen.getByRole("button", { name: "Read their letter" }));
+    fireEvent.click(screen.getByRole("button", { name: "Finish reading" }));
+    expect(screen.getByRole("button", { name: "Hear their words" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Hear their words" }));
+    fireEvent.ended(container.querySelector("audio")!);
+    fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
+    expect(screen.getByRole("button", { name: "Read their letter" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    fireEvent.ended(container.querySelector("video")!);
+    expect(screen.getByText(/Some things are/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Experience it again" }));
+    expect(screen.getByRole("button", { name: "Read their letter" })).toBeEnabled();
+  });
+
   it("automatically starts the first completed film only if audible autoplay is permitted", async () => {
     vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
     const first = vi.fn();
@@ -159,4 +181,22 @@ describe("personal Keep cover on repeat visits", () => {
     expect(screen.queryByRole("button", { name: "Revisit the moments" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Other ways to experience" })).not.toBeInTheDocument();
   });
+  it("prefers online playback on a published Keep and preserves a one-tap saved film fallback",async()=>{
+    vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const project={...newProject(),recipientName:"Hannah",voiceUrl:"/voice.wav",voiceDuration:60,renderedVideoUrl:"/finished.mp4",
+      memories:[{id:"cover",kind:"image",url:"/photo.jpg"}],messageParagraphs:["You are loved."]} as PublishedProject;
+    const {container}=render(<KeepPublishedExperience project={project} experienceKey="online-test" onFirstExperience={vi.fn()}/>);
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Experience your Keep"}));
+    const audio=container.querySelector("audio[src='/voice.wav']")!;
+    expect(audio).toBeInTheDocument();
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeNull();
+    fireEvent.error(audio);
+    expect(screen.getByRole("alert")).toHaveTextContent("couldn’t load fully");
+    fireEvent.click(screen.getByRole("button",{name:"Watch previously saved film"}));
+    expect(container.querySelector("video[src='/finished.mp4']")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+  });
+
 });

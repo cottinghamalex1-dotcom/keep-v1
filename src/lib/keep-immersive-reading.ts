@@ -68,13 +68,79 @@ export function readingFrameAtTime(frames: ReadingFrame[], time: number): number
 
 export type LetterWord = { text: string; start: number; end: number };
 
+/** Locate the authored word offset of each change of speaker, including
+ * a returning contributor (A → B → A). Blank paragraphs do not create turns. */
+function speakerScript(paragraphs: string[], speakers: string[]) {
+  const words: string[] = [];
+  const breaks: number[] = [];
+  let prior = "";
+  paragraphs.forEach((p, index) => {
+    const next = p.trim().split(/\s+/u).filter(Boolean);
+    if (!next.length) return;
+    const speaker = speakers[index] ?? "";
+    if (words.length && prior && speaker && speaker !== prior) breaks.push(words.length);
+    words.push(...next);
+    prior = speaker;
+  });
+  return { words, breaks };
+}
+
+const normalizedWord = (word: string) => word.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+
+/** Align older published Keeps' actual caption transcript to the saved script.
+ * Normalization ignores punctuation/case; insertions and omissions do not
+ * shift every later speaker boundary. Bound the allocation for very long text. */
+function alignedSpeakerBreaks(script: string[], breaks: number[], spoken: LetterWord[]): number[] {
+  if (!breaks.length || !script.length || !spoken.length) return [];
+  const a = script.map(normalizedWord);
+  const b = spoken.map(word => normalizedWord(word.text));
+  const n = a.length, m = b.length;
+  if (n === m && a.every((word,i) => word === b[i])) return breaks;
+  if ((n+1)*(m+1) > 4_000_000) return breaks.map(index => Math.round(index / n * m));
+  const width = m + 1;
+  const directions = new Uint8Array((n+1)*width);
+  let prior = Uint32Array.from({length:width},(_,i)=>i);
+  let row = new Uint32Array(width);
+  // Direction 1 = diagonal (match/substitute), 2 = omitted script word,
+  // 3 = inserted spoken word. Use an exact match over an edit on ties.
+  for (let i = 1; i <= n; i++) {
+    row[0] = i;
+    directions[i*width] = 2;
+    for (let j = 1; j <= m; j++) {
+      const diagonal = prior[j-1]! + Number(a[i-1] !== b[j-1]);
+      const deletion = prior[j]! + 1;
+      const insertion = row[j-1]! + 1;
+      const cost = Math.min(diagonal, deletion, insertion);
+      row[j] = cost;
+      directions[i*width+j] = diagonal === cost ? 1 : deletion === cost ? 2 : 3;
+    }
+    [prior,row] = [row,prior];
+  }
+  const map = new Array<number>(n);
+  let i = n, j = m;
+  while (i > 0 && j > 0) {
+    const direction = directions[i*width+j];
+    if (direction === 1) { map[i-1] = j-1; i--; j--; }
+    else if (direction === 2) { map[i-1] = j; i--; }
+    else j--;
+  }
+  while (i > 0) { map[i-1] = 0; i--; }
+  return breaks.map(index => map[index] ?? m);
+}
+
 /**
  * Build one continuous letter from the original timed speech. A caption cue
  * may cover a phrase rather than individual words; distribute its words
  * within that measured interval without borrowing time from adjacent cues.
  * Legacy Keeps without cues use a word-weighted estimate of the saved text.
  */
-export function makeTimedLetter(cues: CaptionCue[], paragraphs: string[], duration: number): LetterWord[][] {
+export function makeTimedLetter(
+  cues: CaptionCue[],
+  paragraphs: string[],
+  duration: number,
+  speakerIds: string[] = [],
+  speakerHandoffs: number[] = [],
+): LetterWord[][] {
   const seconds = Math.max(1, Number.isFinite(duration) ? duration : 150);
   const corrected = recoverCaptionTiming([], cues, seconds).cues
     .filter(cue => cue.text?.trim() && Number.isFinite(cue.start) && Number.isFinite(cue.end) && cue.end > cue.start);
@@ -84,29 +150,58 @@ export function makeTimedLetter(cues: CaptionCue[], paragraphs: string[], durati
     start: start + (end - start) * index / words.length,
     end: start + (end - start) * (index + 1) / words.length,
   }));
+  const script = speakerScript(paragraphs, speakerIds);
+  const handoffs = Array.from(new Set(speakerHandoffs.filter(t => Number.isFinite(t) && t > 0 && t < seconds))).sort((a,b) => a-b);
 
   if (!corrected.length) {
     const groups = paragraphs.map(split).filter(words => words.length);
     const total = groups.reduce((sum, words) => sum + words.length, 0);
+    // Retain the authored paragraph layout, using actual take boundaries for
+    // older recordings without captions whenever those boundaries are saved.
+    const anchors = [{word:0,time:0}, ...(handoffs.length === script.breaks.length
+      ? script.breaks.map((word,i) => ({word,time:handoffs[i]!})) : []), {word:total,time:seconds}];
+    const at = (offset: number) => {
+      const right = anchors.findIndex((point,i) => i > 0 && offset <= point.word);
+      if (right < 1) return seconds;
+      const left = anchors[right-1]!, next = anchors[right]!;
+      return left.time + (next.time-left.time) * (offset-left.word) / Math.max(1,next.word-left.word);
+    };
     let count = 0;
     return groups.map(words => {
-      const start = count / total * seconds;
+      const start = at(count);
       count += words.length;
-      return timed(words, start, count / total * seconds);
+      return timed(words, start, at(count));
     });
   }
 
-  const letter: LetterWord[][] = [];
-  let passage: LetterWord[] = [];
-  for (const cue of corrected) {
+  const words = corrected.flatMap(cue => {
     const start = Math.max(0, Math.min(seconds, cue.start));
     const end = Math.max(start, Math.min(seconds, cue.end));
-    for (const word of timed(split(cue.text), start, end)) {
-      passage.push(word);
-      if (passage.length >= 38 || (passage.length >= 15 && /[.!?]["'”’)]?$/u.test(word.text))) {
-        letter.push(passage);
-        passage = [];
-      }
+    return timed(split(cue.text), start, end);
+  });
+  const aligned = alignedSpeakerBreaks(script.words, script.breaks, words);
+  // Actual joined recording times are authoritative. If the caption cue spans
+  // a handoff, script alignment can identify the correct word within that cue
+  // even when its interpolated timestamp is a fraction of a second early.
+  const indices = handoffs.length ? handoffs.map((time,i) => {
+    const match = handoffs.length === aligned.length ? aligned[i] : undefined;
+    const matchedWord = match === undefined ? undefined : words[match];
+    if (matchedWord && matchedWord.start >= time - .25 && matchedWord.start <= time + 1) return match!;
+    return words.findIndex(word => word.start >= time - .001);
+  }) : aligned;
+  const boundaries = new Set(indices.filter(index => index > 0 && index < words.length));
+
+  const letter: LetterWord[][] = [];
+  let passage: LetterWord[] = [];
+  for (const [index, word] of words.entries()) {
+    if (boundaries.has(index) && passage.length) {
+      letter.push(passage);
+      passage = [];
+    }
+    passage.push(word);
+    if (passage.length >= 38 || (passage.length >= 15 && /[.!?]["'”’)]?$/u.test(word.text))) {
+      letter.push(passage);
+      passage = [];
     }
   }
   if (passage.length) letter.push(passage);

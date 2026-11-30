@@ -148,7 +148,7 @@ const topics: Record<HelpStage, [string, string, string][]> = {
     [
       "What happens when I save?",
       "Review before moving on",
-      "Keep will prepare and check your finished film. Once it's ready, you can choose your card and delivery options.",
+      "Keep securely saves and checks your online experience. Once it's ready, you can choose your card and delivery options.",
     ],
   ],
   saving: [

@@ -10,7 +10,7 @@ const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
 const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
 export const viewingLink = (token: string) => `https://keep-v1.vercel.app/recipient?keep=${encodeURIComponent(token)}`;
 export type PublishedProject = Pick<KeepProject, 'recipientName' | 'openingMessage' | 'closingLine' | 'engraveOpeningMessage' | 'occasion' | 'messageParagraphs' | 'readMemoryOrder' | 'musicMood' | 'voiceMusicBalance' | 'voiceVolume' | 'musicVolume' | 'audioMix' | 'captionStyle' | 'captionPosition' | 'captionLines' | 'captionSize' | 'captionCues' | 'visualStyle' | 'cardEngraving' | 'cardEngravingLayout' | 'voiceMode' | 'contributors' | 'paragraphSpeakers'> & {
-  memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null;
+  memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null; speakerHandoffs?: number[];
 };
 async function boundedFetch(url: string, init: RequestInit, timeoutMs = 120_000): Promise<Response> {
   const controller = new AbortController();
@@ -28,7 +28,7 @@ export async function publicationRequest(body: unknown, session?: KeepSession | 
   return data;
 }
 export function publicationSettings(p: KeepProject) {
-  return { voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
+  return { voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,
     // Omit the unchanged default to preserve fingerprints of previously rendered Keeps.
     ...(normalizeCaptionSize(p.captionSize) !== CAPTION_SIZE_DEFAULT ? {captionSize: normalizeCaptionSize(p.captionSize)} : {}),
@@ -63,7 +63,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   if (!p.memories.length) throw new Error('Create your story before publishing.');
   const sourceFingerprint = await publicationFingerprint(p);
   if (sourceFingerprint && p.publicationToken) {
-    progress("Checking your saved film…");
+    progress("Checking your saved Keep…");
     const response = await boundedFetch(endpoint + "/rest/v1/keeps?select=id,recipient_token,published_project,published_at&id=eq." + encodeURIComponent(keepId) + "&owner_id=eq." + encodeURIComponent(session.user.id) + "&limit=1", {
       headers: {apikey:publicKey, Authorization:"Bearer "+session.access_token},
     });
@@ -97,7 +97,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
       if(m.source==='upload')blob=(await getBlob(sourceKey))??undefined;
       else{const response=await fetch(m.url);if(response.ok)blob=await response.blob();}
       if(!blob)throw new Error('A photo or video is missing. Reopen your saved draft or add that memory again.');
-      // Give the film renderer the original pixels, not an editor thumbnail.
+      // Preserve original-quality pixels for the saved online experience.
       // HEIC/HEIF may require a quality-checked compatible format.
       if (m.kind === "image" && (/image\/hei[cf]/i.test(blob.type) || /\.hei[cf]$/i.test(m.name ?? ""))) {
         progress(`Preparing original-quality photo ${memories.length + 1} of ${p.memories.length}…`);

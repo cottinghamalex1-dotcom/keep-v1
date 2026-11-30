@@ -85,7 +85,7 @@ describe("Private Keep details", () => {
               ],
             },
           ])
-        : response({ status: "ready", videoUrl: "https://example.com/film.mp4" }),
+        : response({ project: {voiceUrl:"/voice.wav",memories:[{url:"/photo.jpg"}],renderedVideoUrl: "https://example.com/film.mp4"} }),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(<KeepDetailsDialog keep={keep} />);
@@ -116,8 +116,8 @@ describe("Private Keep details", () => {
       "Hannah",
       "Alex",
     ]);
-    expect(await within(dialog).findByText("Finished film saved")).toBeInTheDocument();
-    expect(within(dialog).getByRole("link", { name: "Film & card options" })).toHaveAttribute(
+    expect(await within(dialog).findByText("Keep ready to experience")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Keep & card options" })).toHaveAttribute(
       "href",
       "/checkout?keep=mom",
     );
@@ -129,7 +129,7 @@ describe("Private Keep details", () => {
       fetchMock.mock.calls
         .filter(([url]) => url.includes("/functions/v1/keep-render"))
         .map(([, init]) => JSON.parse(String(init?.body)).action),
-    ).toEqual(["status"]);
+    ).toEqual([]);
     const back = within(dialog).getByRole("button", { name: "Back to your Keeps" });
     expect(back).toHaveClass("keep-home-create-cta", "keep-library-view-button");
     expect(back).not.toHaveClass("keep-premium-action");
@@ -157,9 +157,9 @@ describe("Private Keep details", () => {
     expect(
       await within(dialog).findByText(/Creation notes couldn’t be loaded/),
     ).toBeInTheDocument();
-    expect(await within(dialog).findByText("Status unavailable")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Keep status unavailable")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Try again" })).toBeEnabled();
-    expect(within(dialog).getByRole("button", { name: "Refresh film status" })).toBeEnabled();
+    expect(within(dialog).getByRole("button", { name: "Refresh Keep status" })).toBeEnabled();
   });
 
   it("retains same-snapshot prior-render availability", async () => {
@@ -168,14 +168,14 @@ describe("Private Keep details", () => {
         ? response([{ published_project: keep.published_project }])
         : url.includes("/keep-render")
           ? response({ status: "not_started" })
-          : response({ project: { renderedVideoUrl: "https://example.com/prior.mp4" } }),
+          : response({ project: {voiceUrl:"/voice.wav",memories:[{url:"/photo.jpg"}],renderedVideoUrl: "https://example.com/prior.mp4" } }),
     );
     vi.stubGlobal("fetch", fetchMock);
     render(<KeepDetailsDialog keep={keep} />);
     fireEvent.click(screen.getByRole("button", { name: "Details" }));
-    expect(await screen.findByText("Current render not started")).toBeInTheDocument();
+    expect(await screen.findByText("Keep ready to experience")).toBeInTheDocument();
     expect(
-      screen.getByText(/A previously rendered film of this same Keep is available/),
+      screen.getByText(/A previously saved MP4 is also available/),
     ).toBeInTheDocument();
   });
 

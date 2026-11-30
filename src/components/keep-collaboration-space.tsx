@@ -14,7 +14,7 @@ export function KeepCollaborationProgress({progress,onRefresh,refreshing=false}:
     {label:"Voices combined",detail:"Bring everyone’s recordings together",active:"Combining voices"},
     {label:"Edit & preview",detail:"Music, captions, and film styling",active:"Creator editing"},
     {label:"Final touches",detail:"Opening and closing messages",active:"Creator finishing"},
-    {label:"Finished Keep",detail:"Save the final film",active:progress.filmStatus==="failed"?"Needs attention":progress.filmStatus==="not-started"?"Awaiting film": "Preparing film"},
+    {label:"Finished Keep",detail:"Save the finished Keep",active:progress.filmStatus==="failed"?"Needs attention":progress.filmStatus==="not-started"?"Awaiting save": "Saving Keep"},
   ];
   const creatorDone=["combine","edit","final-touches","finish","ready"].indexOf(creatorStage);
   const allContributed=n>0&&counts.every(count=>count===n);
@@ -28,7 +28,7 @@ export function KeepCollaborationProgress({progress,onRefresh,refreshing=false}:
   const completed=counts.reduce((sum,count)=>sum+count/Math.max(1,n),0)+(allContributed?creatorDone:0);
   const percent=Math.round(100*completed/stages.length);
   const ready=current===stages.length;
-  const summary=ready?"All steps complete":current===3?"All voices are ready":current===4?"Creator editing the film":current===5?"Adding the final touches":current===6?(progress.filmStatus==="failed"?"Film needs attention":"Preparing the finished film"):current>=0?`${counts[current]} of ${n} ${current===0?"stories submitted":current===1?"people approved":"voices recorded"}`:"Waiting for contributions";
+  const summary=ready?"All steps complete":current===3?"All voices are ready":current===4?"Creator editing the film":current===5?"Adding the final touches":current===6?(progress.filmStatus==="failed"?"Keep needs attention":"Saving the finished Keep"):current>=0?`${counts[current]} of ${n} ${current===0?"stories submitted":current===1?"people approved":"voices recorded"}`:"Waiting for contributions";
   return <div className="space-y-5">
     <section aria-label="Group progress" className="rounded-[23px] border border-[#DCD1C4] bg-[#FFFDF9] p-5">
       <div className="flex items-start justify-between gap-3">

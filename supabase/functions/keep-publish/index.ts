@@ -28,22 +28,24 @@ Deno.serve(async(req:Request)=>{
       const {voicePath,renderVoicePath:_renderVoicePath,memories,sourceFingerprint:_sourceFingerprint,keepOrder:_checkoutPreferences,...settings}=project;
       // Only expose a completed video for the exact published revision.
       // A previous film must not be shown after the creator edits the Keep.
-      const revision=await renderRevisionHash(keep.published_project);
-      const findFilm=(hash:string)=>admin.from('keep_render_jobs').select('render_path')
-        .eq('keep_id',keep.id).eq('owner_id',keep.owner_id)
-        .eq('revision_hash',hash).eq('status','ready').maybeSingle();
-      let {data:film}=await findFilm(revision);
-      // Keep the same published snapshot's prior MP4 available until a new
-      // corrected render is ready. Never return a different snapshot.
-      for(const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
-        if(film) break;
-        ({data:film}=await findFilm(await renderRevisionHash(keep.published_project,version)));
-      }
       let renderedVideoUrl:string|undefined;
-      if(film?.render_path){
-        const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,86400);
-        if(!movieError&&movie?.signedUrl)renderedVideoUrl=movie.signedUrl;
-      }
+      if(body.includeArchive!==false)try {
+        const revision=await renderRevisionHash(keep.published_project);
+        const findFilm=(hash:string)=>admin.from('keep_render_jobs').select('render_path')
+          .eq('keep_id',keep.id).eq('owner_id',keep.owner_id)
+          .eq('revision_hash',hash).eq('status','ready').maybeSingle();
+        let {data:film}=await findFilm(revision);
+        // Keep the same published snapshot's prior MP4 available until a new
+        // corrected render is ready. Never return a different snapshot.
+        for(const version of LEGACY_RENDER_COMPOSITION_VERSIONS) {
+          if(film) break;
+          ({data:film}=await findFilm(await renderRevisionHash(keep.published_project,version)));
+        }
+        if(film?.render_path){
+          const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,86400);
+          if(!movieError&&movie?.signedUrl)renderedVideoUrl=movie.signedUrl;
+        }
+      } catch { /* An unavailable archive must not block online playback. */ }
       // The cover is resolved from the same owner-selected ID as the library
       // thumbnails. It is not part of the immutable film revision above.
       return reply({project:{...settings,coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
@@ -82,6 +84,17 @@ Deno.serve(async(req:Request)=>{
     // RLS checks ownership for both insert and update. Never replace recipient_token.
     const {data,error}=await client.from('keeps').upsert({id:body.keepId,owner_id:user.id,recipient_name:project.recipientName,occasion:project.occasion,status:'ready',published_project:project,message_paragraphs:project.messageParagraphs,music_mood:project.musicMood,caption_style:project.captionStyle,visual_style:project.visualStyle,published_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'id'}).select('id,recipient_token').single();
     if(error) return fail('This Keep could not be published to your account. Please try again.',403);
+    // The fully verified online Keep is ready. An existing opt-in notification
+    // should not depend on an MP4 or block publishing if email is unavailable.
+    if(project.voiceMode==='together'){
+      const task=fetch(endpoint+'/functions/v1/keep-gift-events',{
+        method:'POST',headers:{Authorization:'Bearer '+Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),'Content-Type':'application/json'},
+        body:JSON.stringify({action:'notify-ready-worker',keepId:data.id}),
+        signal:AbortSignal.timeout(20_000),
+      }).then(response=>{if(!response.ok)throw new Error("Notification dispatch failed");}).catch(()=>console.error('Keep ready notification dispatch failed'));
+      const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil:(p:Promise<void>)=>void}}).EdgeRuntime;
+      if(runtime)runtime.waitUntil(task);else await task;
+    }
     return reply({keepId:data.id,token:data.recipient_token});
   } catch {return fail('Unable to complete this request. Please try again.',500);}
 });

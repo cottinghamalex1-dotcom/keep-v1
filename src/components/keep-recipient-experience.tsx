@@ -35,9 +35,14 @@ type Props = {
   readMedia?: PlayerMedia[] | undefined;
   audioUrl?: string | undefined;
   renderedVideoUrl?: string | undefined;
+  /** Online playback is preferred for real published Keeps; old MP4s stay available. */
+  preferOnline?: boolean;
   audioDuration?: number | undefined;
   messageParagraphs?: string[] | undefined;
   speakerNames?: string[] | undefined;
+  /** Stable contributor IDs for paragraph grouping; names may be identical. */
+  paragraphSpeakers?: string[] | undefined;
+  speakerHandoffs?: number[] | undefined;
   style?: string | undefined;
   captions?: string | undefined;
   lines?: string[] | undefined;
@@ -81,10 +86,13 @@ export function KeepRecipientExperience({
   coverPhotoUrl,
   coverPhotoIndex,
   audioUrl,
-  renderedVideoUrl,
+  renderedVideoUrl: savedFilmUrl,
+  preferOnline = false,
   audioDuration = 150,
   messageParagraphs,
   speakerNames,
+  paragraphSpeakers,
+  speakerHandoffs,
   style = "Natural",
   captions = "Reel",
   lines,
@@ -106,6 +114,10 @@ export function KeepRecipientExperience({
   onFirstExperience,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
+  const onlineAvailable = !!audioUrl && !!media?.length;
+  const [useSavedFilm,setUseSavedFilm] = useState(false);
+  const renderedVideoUrl = !preferOnline || !onlineAvailable || useSavedFilm ? savedFilmUrl : undefined;
+  const [playbackIssue,setPlaybackIssue] = useState("");
   const visitKey = publicCover && persistVisit ? `keep.recipient.visit.v2.${visitId}` : null;
   // Published viewers are keyed by the viewing link and mounted after resolving
   // the project on the client. Do not briefly show the first-open cover on a return.
@@ -192,6 +204,12 @@ export function KeepRecipientExperience({
       : lines?.some(text => text.trim())
         ? lines.filter(text => text.trim())
         : audioUrl ? [] : demoMessage, [messageParagraphs, captionCues, lines, audioUrl]);
+  const listeningSpeakers = useMemo(() => {
+    const assignments = paragraphSpeakers?.length ? paragraphSpeakers : speakerNames;
+    return assignments && messageParagraphs?.length
+      ? messageParagraphs.flatMap((p,i) => p.trim() ? [assignments[i] ?? ""] : [])
+      : undefined;
+  }, [paragraphSpeakers, speakerNames, messageParagraphs]);
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
@@ -321,6 +339,7 @@ export function KeepRecipientExperience({
   },[stage,experience,musicMood,voiceMusicBalance,audioMix?.fadeIn,audioMix?.fadeOut,audioMix?.ducking]);
 
   const enter = () => {
+    setPlaybackIssue("");
     // Keep the finished video mounted behind the personal cover. Starting it
     // directly in this tap (not an effect or after a network request) preserves
     // the browser's permission to play with sound and enter fullscreen.
@@ -367,12 +386,20 @@ export function KeepRecipientExperience({
     }
   };
 
+  const watchSavedFilm = () => {
+    // Mount the existing MP4 synchronously so play retains this tap's permission.
+    if (!publicCover) {setUseSavedFilm(true);setPlaybackIssue("");setStage("reveal");return;}
+    flushSync(()=>setUseSavedFilm(true));
+    enter();
+  };
+
   const choose = (next: KeepExperienceMode) => {
     if (next === "watch") {
       setGalleryOpen(false);
       // The returning recipient's cover is already the invitation. Play from
       // the beginning in the same gesture, rather than asking for a second tap.
-      if (publicCover) { enter(); return; }
+      if (publicCover) { if(preferOnline && onlineAvailable) flushSync(()=>setUseSavedFilm(false)); enter(); return; }
+      if(preferOnline && onlineAvailable)setUseSavedFilm(false);
       // Preserve the editor/contributor preview's existing cover flow.
       setIntroHandoff(false);
       setOpeningFrameReady(false);
@@ -423,10 +450,16 @@ export function KeepRecipientExperience({
       onCreatorExit();
       return;
     }
+    setUseSavedFilm(false);
     setStage("choose");
   };
 
-  const finishExperience = () => {
+  const onlinePlaybackFailed = () => {
+    backToChoose();
+    setPlaybackIssue("Your Keep couldn’t load fully. Check your connection and try again, or choose another way to experience it.");
+  };
+
+  const finishFilm = () => {
     if (renderedFilm.current) leaveKeepVideoFullscreen(renderedFilm.current);
     setRenderedStarting(false);
     setIntroHandoff(false);
@@ -540,7 +573,7 @@ export function KeepRecipientExperience({
           onSeeking={event => syncRenderedOpening(event.currentTarget.currentTime, true)}
           onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
           onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
-          onError={() => { setRenderedStarting(false); if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishExperience}
+          onError={() => { setRenderedStarting(false); if (preferOnline && useSavedFilm) { onlinePlaybackFailed(); } else if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
           className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
@@ -553,7 +586,7 @@ export function KeepRecipientExperience({
       </div>}
       {watching && !renderedVideoUrl && <KeepPlayer key="recipient-film"
         name={name.toUpperCase()} from={from} year={year} subtitle={subtitle} openingMessage={openingMessage} closingLine={closingLine}
-        recipient onExit={backToChoose} onFinish={finishExperience}
+        recipient onExit={backToChoose} onFinish={finishFilm}
         style={style} captions={captions} media={media} audioUrl={audioUrl}
         audioDuration={audioDuration} lines={lines} captionCues={captionCues}
         musicMood={musicMood} voiceMusicBalance={voiceMusicBalance}
@@ -563,10 +596,13 @@ export function KeepRecipientExperience({
         externalCinematicOpening={cinematicCover}
         onOpeningProgress={cinematicActive ? setOpeningSeconds : undefined}
         onOpeningBlocked={cinematicActive ? () => setIntroHandoff(false) : undefined}
+        onPlaybackError={preferOnline ? onlinePlaybackFailed : undefined}
         onOpeningFrameReady={() => { setOpeningFrameReady(true); reportExperience(); }} />}
       {publicCover && stage === "choose" && <KeepReturnCover name={name} from={from} year={year}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}
+        onSavedFilm={preferOnline && onlineAvailable && savedFilmUrl ? watchSavedFilm : undefined}
+        playbackIssue={playbackIssue}
         galleryPhotoUrl={coverPhotoUrl ?? media?.find(moment => moment.kind === "image")?.url} />}
       {(stage === "reveal" || (watching && introHandoff) || retainedOpening) && <div key="recipient-intro"
         aria-hidden={watching && !cinematicActive} inert={watching && !cinematicActive}
@@ -591,7 +627,7 @@ export function KeepRecipientExperience({
 
   if (stage === "experience" && experience === "listen") {
     return <KeepListenAndRead
-      name={name} paragraphs={paragraphs}
+      name={name} paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
       audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete}
       knownDuration={listenDuration} onToggle={toggleListen}
@@ -621,7 +657,7 @@ export function KeepRecipientExperience({
   if (stage === "experience" && experience === "read") {
     return <KeepReadLetter name={name} from={from} year={year} paragraphs={paragraphs}
       speakerNames={speakerNames} musicMood={musicMood} creatorPreview={creatorPreview}
-      onBack={backToChoose} onFinish={finishExperience} />;
+      onBack={backToChoose} onFinish={backToChoose} />;
   }
 
   if (stage === "ending") {
@@ -637,7 +673,7 @@ export function KeepRecipientExperience({
           <p className="mt-10 font-display text-[17px] italic text-[#8D7763]">{from ? `With love, ${from}` : "With love"}{year ? ` · ${year}` : ""}</p>
         </div>
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
-          <button type="button" className="keep-completion-replay" onClick={() => setStage("choose")}>
+          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage("choose");}}>
             <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
             <span className="keep-completion-replay__label">Experience it again</span>
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -653,11 +689,13 @@ export function KeepRecipientExperience({
       <span className="keep-wordmark">Keep</span><div className="flex flex-1 flex-col justify-center py-12">
         <p className="eyebrow">{visited && !creatorPreview ? "WELCOME BACK" : "A KEEP FOR"}</p><h1 className="keep-editorial-title mt-5">{name}</h1><p className="mt-4 text-sm text-muted-foreground">from {from} · {year}</p>
         <p className="mt-10 max-w-sm font-display text-[32px] leading-[1.12] tracking-tight">{visited && !creatorPreview ? "How would you like to experience it?" : "How would you like to experience it?"}</p>
+        {playbackIssue && <p role="alert" className="mt-5 text-sm text-muted-foreground">{playbackIssue}</p>}
         <div className="mt-8 space-y-3">
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("watch")}><span className="flex items-center gap-4"><Images className="size-5" /><span><strong className="block font-normal">Watch, Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Voice, photos, videos, music &amp; captions</small></span></span><ArrowRight /></Button>
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("listen")}><span className="flex items-center gap-4"><Headphones className="size-5" /><span><strong className="block font-normal">Listen &amp; Read</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to their voice while reading every word</small></span></span><ArrowRight /></Button>
           <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-5 text-left" onClick={() => choose("read")}><span className="flex items-center gap-4"><BookOpen className="size-5" /><span><strong className="block font-normal">Read</strong><small className="mt-1 block font-normal text-muted-foreground">Just the written message, no media</small></span></span><ArrowRight /></Button>
         </div>
+        {preferOnline && onlineAvailable && savedFilmUrl && <button type="button" className="mt-3 min-h-11 text-center text-xs text-muted-foreground underline" onClick={watchSavedFilm}>Watch previously saved film</button>}
         {!!media?.length && <button type="button" className="mx-auto mt-6 block text-center text-[13px] text-[#7B6754] underline decoration-[#A58F78] underline-offset-4 hover:text-[#33291F]" onClick={openGallery}>Want to see the photos &amp; videos?</button>}
       </div>
     </div></main>{galleryOpen && !!media?.length && <KeepMemoryGallery media={media} musicMood={musicMood} onClose={() => setGalleryOpen(false)} />}</>;
@@ -668,6 +706,7 @@ export function KeepRecipientExperience({
 
 type ListenReadProps = {
   name: string; paragraphs: string[]; captionCues: CaptionCue[];
+  speakerIds?: string[] | undefined; speakerHandoffs?: number[] | undefined;
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
   listening: boolean; progress: number; complete: boolean;
@@ -677,10 +716,10 @@ type ListenReadProps = {
   onBuffering: () => void; onBufferEnded: () => void;
 };
 
-function KeepListenAndRead({ name, paragraphs, captionCues, audioUrl, audioDuration, knownDuration, audioRef,
+function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, audioUrl, audioDuration, knownDuration, audioRef,
   listening, progress, complete, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
-  const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds), [captionCues, paragraphs, seconds]);
+  const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs]);
   // Reuse settled word elements. The visible word changes only its reveal,
   // not its layout, so earlier lines remain still as the next word appears.
   const settledWords = useMemo(() => letter.map(passage => passage.map((word, index) =>
