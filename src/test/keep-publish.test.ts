@@ -2,7 +2,7 @@ import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderedEngravingLines, type CardEngravingLayout } from '@/lib/keep-card-engraving';
 import { newProject } from '@/lib/keep-project';
-import { publishKeep, publicationSettings, publicationFingerprint, viewingLink } from '@/lib/keep-publish';
+import { publishKeep, publicationSettings, publicationFingerprint, viewingLink, markPendingPublication, clearPendingPublication } from '@/lib/keep-publish';
 import { activeKeepSession } from '@/lib/keep-cloud';
 import { getBlob } from '@/lib/keep-media-store';
 import { renderKeepVoice } from '@/lib/keep-voice-render';
@@ -101,6 +101,27 @@ describe('Publishing a Keep',()=>{
    expect(parsed.renderVoicePath).toMatch(/\/voice-treated$/);
    expect(ownedPaths(parsed,owner,id)).toContain(parsed.renderVoicePath);
    expect(()=>ownedPaths({...parsed,renderVoicePath:'other-owner/voice'},owner,id)).toThrow();
+ });
+ it('resumes confirmed publication uploads after interruption without uploading those files twice',async()=>{
+   const p={...project(),draftOwnerId:owner};
+   clearPendingPublication(owner,id);
+   try {
+     await markPendingPublication(p,id);
+     vi.mocked(fetch)
+       .mockResolvedValueOnce(new Response('[]'))
+       .mockResolvedValueOnce(new Response('{}'))
+       .mockRejectedValueOnce(new Error('connection lost'));
+     await expect(publishKeep(p,id,()=>{},true)).rejects.toThrow('interrupted');
+     const originalPhotoPath=String(vi.mocked(fetch).mock.calls[1]![0]).split('/keep-media/')[1];
+     vi.mocked(fetch).mockReset();
+     vi.mocked(fetch).mockImplementation(async(url)=>new Response(String(url).includes('/rest/v1/')?'[]':JSON.stringify({keepId:id,token:'permanent'})));
+     const result=await publishKeep(p,id,()=>{},true);
+     expect(result.token).toBe('permanent');
+     const calls=vi.mocked(fetch).mock.calls;
+     expect(calls).toHaveLength(3);
+     expect(String(calls[1]![0])).toMatch(/\/voice$/);
+     expect(JSON.parse(calls[2]![1]!.body as string).project.memories[0].storagePath).toBe(originalPhotoPath);
+   }finally{clearPendingPublication(owner,id);}
  });
  it('does not publish metadata after a failed upload',async()=>{
    vi.mocked(fetch).mockResolvedValue(new Response('',{status:500}));
