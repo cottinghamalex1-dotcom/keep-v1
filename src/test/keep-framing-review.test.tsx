@@ -126,3 +126,42 @@ describe("Guided photo and video review", () => {
     expect(screen.getByRole("button", { name: "Finish review" })).toBeInTheDocument();
   });
 });
+
+it("trims only videos, remembers selection, and restores the full source", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  function Harness() {
+    const [moments, setMoments] = useState([photo, video]);
+    const [index, setIndex] = useState(0);
+    return <KeepFramingReview moments={moments} index={index} onIndex={setIndex}
+      onFocus={vi.fn()} onComplete={vi.fn()}
+      onTrim={(id, trim) => setMoments(old => old.map(moment => moment.id === id ? {...moment,...trim} : moment))}/>;
+  }
+  render(<Harness/>);
+  expect(screen.queryByRole("button", {name:/Trim video/})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:"Next moment"}));
+  const element = screen.getByLabelText("Video 2 framing preview");
+  Object.defineProperty(element,"duration",{value:15});
+  fireEvent.loadedMetadata(element);
+  fireEvent.click(screen.getByRole("button", {name:/Trim video/}));
+  const start=screen.getByRole("slider",{name:"Trim start"});
+  const end=screen.getByRole("slider",{name:"Trim end"});
+  start.focus();
+  for(let i=0;i<50;i++) fireEvent.keyDown(start,{key:"ArrowRight"});
+  end.focus();
+  for(let i=0;i<60;i++) fireEvent.keyDown(end,{key:"ArrowLeft"});
+  expect(start).toHaveAttribute("aria-valuenow","5");
+  expect(end).toHaveAttribute("aria-valuenow","9");
+  expect(screen.getByRole("button",{name:/Trim video 4.0s/})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", {name:"Preview clip"}));
+  expect((element as HTMLVideoElement).currentTime).toBe(5);
+  fireEvent.click(screen.getByRole("button", {name:"Previous moment"}));
+  fireEvent.click(screen.getByRole("button", {name:"Next moment"}));
+  expect(screen.getByRole("button",{name:/Trim video 4.0s/})).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:/Trim video/}));
+  fireEvent.click(screen.getByRole("button",{name:"Restore full video"}));
+  expect(screen.getByRole("button",{name:/Trim video 15.0s/})).toBeInTheDocument();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});

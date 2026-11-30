@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { videoWindow } from "../../supabase/functions/keep-render/video-window";
 import { cameraMotion, transitionSeconds } from "../../supabase/functions/keep-render/composition";
 
 export type CinematicMoment = {
   url: string;
   kind: "image" | "video";
+  videoEndSec?: number | undefined;
   videoStartSec?: number | undefined; // selfie closing scene begins near the end of the filmed take
   isSelfie?: boolean | undefined;
   focusX?: number | undefined;
@@ -85,7 +87,7 @@ export function CinematicMedia({
         if (old.url === item.url && old.kind === item.kind &&
           old.focusX === item.focusX && old.focusY === item.focusY &&
           old.zoom === item.zoom && old.motion === item.motion &&
-          old.transition === item.transition && old.videoStartSec === item.videoStartSec && current.duration === duration &&
+          old.transition === item.transition && old.videoStartSec === item.videoStartSec && old.videoEndSec === item.videoEndSec && current.duration === duration &&
           current.imageClassName === imageClassName && current.index === motionIndex) return previous;
         const slots = [...previous.slots] as Layers;
         slots[previous.active] = next;
@@ -151,16 +153,17 @@ export function CinematicMedia({
     const video = videos.current[foreground];
     if (!video || video.seeking || video.readyState < 2 || !Number.isFinite(video.duration) || video.duration <= 0) return;
     const offset = visible.item.videoStartSec ?? 0;
+    const range = videoWindow(visible.item, video.duration);
     // Small regular clips loop naturally. Modulo is essential: clamping a
     // 5-second video at its final frame while the photo scene lasts 15 seconds
     // repeatedly seeks Safari at every tick and causes black flashes.
     const loop = !visible.item.isSelfie;
     const wanted = loop
-      ? (offset + sceneElapsed) % video.duration
+      ? visible.item.videoEndSec !== undefined ? range.start + (sceneElapsed % Math.max(.01, range.length)) : (offset + sceneElapsed) % video.duration
       : Math.max(0, Math.min(video.duration - 0.05, offset + sceneElapsed));
     const difference = Math.abs(video.currentTime - wanted);
-    const drift = loop ? Math.min(difference, Math.abs(video.duration - difference)) : difference;
-    if (drift > 1.0 && !bufferingVideos.has(visible.key)) {
+    const drift = loop && visible.item.videoEndSec === undefined ? Math.min(difference, Math.abs(video.duration - difference)) : difference;
+    if ((drift > 1.0 || (visible.item.videoEndSec !== undefined && (video.currentTime < range.start - .04 || video.currentTime >= range.end))) && !bufferingVideos.has(visible.key)) {
       try { video.currentTime = wanted; } catch { /* Safari may still be preparing this clip. */ }
     }
   }, [sceneElapsed, state.active, state.pending, state.revealed, state.slots, key]);
@@ -242,12 +245,26 @@ export function CinematicMedia({
       ? <video
           key={scene.key}
           ref={(node) => { videos.current[slot] = node; }}
-          src={moment.url} muted playsInline loop={!moment.isSelfie} autoPlay={false}
+          src={moment.url} muted playsInline loop={!moment.isSelfie && moment.videoEndSec === undefined} autoPlay={false}
           preload="auto" onLoadedMetadata={(event)=>{
              if(typeof moment.videoStartSec==="number" && moment.videoStartSec>0.05) {
                try{event.currentTarget.currentTime=Math.min(Math.max(0,event.currentTarget.duration-.05),moment.videoStartSec);}catch{/* Safari not ready */}
              }
            }}
+          onTimeUpdate={(event) => {
+            const clip = event.currentTarget;
+            if (moment.videoEndSec !== undefined && !clip.seeking) {
+              const range = videoWindow(moment, clip.duration);
+              if (range.length > 0 && (clip.currentTime < range.start - .04 || clip.currentTime >= range.end)) clip.currentTime = range.start;
+            }
+          }}
+          onEnded={(event) => {
+            if (moment.videoEndSec !== undefined && playing) {
+              const clip = event.currentTarget;
+              clip.currentTime = videoWindow(moment, clip.duration).start;
+              void clip.play()?.catch(() => undefined);
+            }
+          }}
           onLoadedData={(event) => {
             setBufferingVideos(old => {
               if (!old.has(scene.key)) return old;

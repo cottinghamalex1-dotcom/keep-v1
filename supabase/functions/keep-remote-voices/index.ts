@@ -29,13 +29,16 @@ const tokenHash = async (token: string) => Array.from(
   (v) => v.toString(16).padStart(2,"0")).join("");
 type Part = { index: number; text: string };
 const equalParts=(a:Part[]|null|undefined,b:Part[])=>!!a&&a.length===b.length&&a.every((part,i)=>part?.index===b[i]?.index&&typeof part?.text==="string"&&part.text.trim()===b[i]?.text.trim());
-type Framing = { focusX:number; focusY:number; zoom:number };
-function normalizeFraming(value:unknown):Framing|null {
+type Framing = { focusX:number; focusY:number; zoom:number; videoStartSec?:number; videoEndSec?:number };
+function normalizeFraming(value:unknown, duration?:number|null):Framing|null {
   if(!value||typeof value!=="object")return null;
   const framing=value as Record<string,unknown>;
   const bounded=(v:unknown,min:number,max:number,fallback:number)=>
     typeof v==="number"&&Number.isFinite(v)?Math.min(max,Math.max(min,v)):fallback;
-  return {focusX:bounded(framing.focusX,0,100,50),focusY:bounded(framing.focusY,0,100,50),
+  const start=framing.videoStartSec, end=framing.videoEndSec;
+  const trim=typeof start==="number" && typeof end==="number" && Number.isFinite(start) && Number.isFinite(end)
+    && start>=0 && end>start && end<=90.5 && (duration===undefined || (duration!==null && end<=duration+.15)) ? {videoStartSec:start,videoEndSec:end} : {};
+  return {...trim,focusX:bounded(framing.focusX,0,100,50),focusY:bounded(framing.focusY,0,100,50),
     zoom:bounded(framing.zoom,1.03,1.35,1.08)};
 }
 type CreativeStory = {relationship:string;answers:{question:string;transcript:string}[];question?:string;written?:string;completed:boolean;unfinishedAnswer?:string;interviewMode?:"choice"|"guided"|"written"};
@@ -517,7 +520,7 @@ Deno.serve(async req => {
       const filePath=`${invite.owner_id}/remote/${invite.id}/moments/${mediaId}.${format.ext}`;
       const {data:signed,error:signError}=await admin.storage.from(BUCKET).createSignedUploadUrl(filePath);
       if(signError||!signed?.signedUrl)return error("Couldn't prepare this photo or video. Try again.",500);
-      const pending={...(invite.pending_media??{}),[mediaId]:{path:filePath,mime,kind:format.kind,name,size,duration,purpose,paragraphIndex,framing:purpose==="moment"?normalizeFraming(body.framing):null,createdAt:Date.now()}};
+      const pending={...(invite.pending_media??{}),[mediaId]:{path:filePath,mime,kind:format.kind,name,size,duration,purpose,paragraphIndex,framing:purpose==="moment"?normalizeFraming(body.framing,duration):null,createdAt:Date.now()}};
       const {error:updateError}=await admin.from("keep_remote_invites").update({pending_media:pending,media_upload_attempts:(invite.media_upload_attempts??0)+1}).eq("id",invite.id);
       if(updateError)return error("Couldn't reserve the upload. Please retry.",500);
       return answer({signedUrl:signed.signedUrl,mediaId,path:filePath});
@@ -537,7 +540,7 @@ Deno.serve(async req => {
       const {error:writeError}=await admin.from("keep_remote_media").insert({
         id:mediaId,invite_id:invite.id,kind:pending.kind,file_path:pending.path,
         original_name:pending.name,content_type:pending.mime,size_bytes:actualSize,
-        duration_seconds:pending.duration,purpose:pending.purpose??"moment",paragraph_index:pending.paragraphIndex??null,framing:normalizeFraming(pending.framing),
+        duration_seconds:pending.duration,purpose:pending.purpose??"moment",paragraph_index:pending.paragraphIndex??null,framing:normalizeFraming(pending.framing,pending.duration),
          uploaded_at:new Date().toISOString()
       });
       if(writeError)return error("Couldn't save this moment. Please retry.",500);

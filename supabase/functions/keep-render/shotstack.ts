@@ -1,3 +1,4 @@
+import { videoWindow } from "./video-window.ts";
 import {
   FILM_BACKGROUND, FILM_WIDTH, FILM_HEIGHT, KEEP_MUSIC_TAIL_SECONDS, KEEP_OPENING_PHOTO_FADE_SECONDS,
   captionDisplayIntervals, captionLayout, cameraGeometry, coverCrop,
@@ -15,7 +16,7 @@ export type RenderProject = {
   voiceMusicBalance?: string; audioMix?: {voiceMuted?:boolean;musicMuted?:boolean;ducking?:boolean;fadeIn?:number;fadeOut?:number};
   captionStyle: string; captionPosition?: CaptionPosition; captionLines?:number; captionSize?:number;
   captionCues: FilmCaptionCue[]; visualStyle: string;
-  memories: Array<FilmMoment & {storagePath:string;kind:"image"|"video";videoStartSec?:number;videoDurationSec?:number;isSelfie?:boolean}>;
+  memories: Array<FilmMoment & {storagePath:string;kind:"image"|"video";videoStartSec?:number;videoEndSec?:number;videoDurationSec?:number;isSelfie?:boolean}>;
 };
 export type ShotstackSources = {
   voiceUrl: string; musicUrl?: string; musicDurationSec?: number;
@@ -172,24 +173,29 @@ export function buildShotstackEdit(project:RenderProject,sources:ShotstackSource
         images[layer]!.push(clip(0,length,moment.videoStartSec??0));
         continue;
       }
+      const range = moment.videoEndSec !== undefined ? videoWindow(moment, duration) : {start:0,end:duration};
       let at=0;
       // When an intro photo is actually a video, hold its selected first frame
       // behind the dedication (the live player begins at voice start).
-      let trim=clamp(moment.videoStartSec??0,0,Math.max(0,duration-0.05));
+      let trim=clamp(moment.videoStartSec??0,0,Math.max(0,range.end-0.05));
       if(activeOffset>0){images[layer]!.push(clip(0,activeOffset,trim,true));at=activeOffset;}
       while(at<length-0.015){
-        const remainder=duration-trim;
-        const playable=Math.max(0.05,Math.min(remainder,length-at,activeOffset+activeLength-at));
+        const remainder=range.end-trim;
+        const playable=Math.min(remainder,length-at,activeOffset+activeLength-at);
         if(at>=activeOffset+activeLength-0.015 || (moment.isSelfie&&remainder<=0.05)){
-          images[layer]!.push(clip(at,length-at,Math.max(0,duration-0.05),true));break;
+          images[layer]!.push(clip(at,length-at,Math.max(range.start,range.end-0.05),true));break;
+        }
+        if(playable<=0.015){
+          if (remainder<=0.015 && !moment.isSelfie) { trim=range.start; continue; }
+          images[layer]!.push(clip(at,length-at,Math.max(range.start,range.end-0.05),true));break;
         }
         images[layer]!.push(clip(at,playable,trim));at+=playable;trim+=playable;
         if(at>=activeOffset+activeLength-0.015 && at<length-0.015){
-          images[layer]!.push(clip(at,length-at,clamp(trim-0.05,0,duration-0.05),true));break;
+          images[layer]!.push(clip(at,length-at,clamp(trim-0.05,range.start,Math.max(range.start,range.end-0.05)),true));break;
         }
-        if(trim>=duration-0.015){
-          if(moment.isSelfie){if(at<length-0.015)images[layer]!.push(clip(at,length-at,Math.max(0,duration-0.05),true));break;}
-          trim=0;
+        if(trim>=range.end-0.015){
+          if(moment.isSelfie){if(at<length-0.015)images[layer]!.push(clip(at,length-at,Math.max(range.start,range.end-0.05),true));break;}
+          trim=range.start;
         }
         if(images[layer]!.length>4000)throw new Error("Video has too many repeated frames for rendering.");
       }

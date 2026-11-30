@@ -75,6 +75,12 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
           ? <video key={index} src={selected.url} controls playsInline muted preload="metadata" className="h-full max-h-full w-full object-contain" aria-label={"Video memory " + (index + 1)} onLoadedMetadata={event => {
             const clip = event.currentTarget;
             if (selected.videoStartSec) clip.currentTime = Math.min(selected.videoStartSec, Math.max(0, clip.duration - 0.1));
+          }} onTimeUpdate={event => {
+            const clip = event.currentTarget;
+            if (selected.videoEndSec !== undefined && !clip.seeking) {
+              if (clip.currentTime < (selected.videoStartSec??0)) clip.currentTime=selected.videoStartSec??0;
+              else if (clip.currentTime >= selected.videoEndSec) { clip.pause(); clip.currentTime=selected.videoStartSec??0; }
+            }
           }} />
           : <img key={index} src={selected.url} alt={"Memory " + (index + 1) + " of " + media.length} className="h-full max-h-full w-full object-contain" />}
         {media.length > 1 && <>

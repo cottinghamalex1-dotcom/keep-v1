@@ -43,8 +43,8 @@ export function verifyNarration(probe: unknown, expected: number) {
   if (duration !== undefined && !durationMatches(duration, expected, Math.max(1.5, expected * 0.015)))
     invalid("the voice recording length. Reopen the editor and re-sync captions or combine your voices again.");
 }
-export function verifyVideoSource(duration: number | undefined, start: number | undefined, index: number) {
-  if (!finite(duration) || duration <= 0 || (start ?? 0) >= duration + 0.15)
+export function verifyVideoSource(duration: number | undefined, start: number | undefined, index: number, end?: number) {
+  if (!finite(duration) || duration <= 0 || (start ?? 0) >= duration + 0.15 || (end !== undefined && (!finite(end) || end <= (start ?? 0) || end > duration + .15)))
     invalid("video " + index + "'s playback or trim. Check that moment in the editor.");
 }
 

@@ -1,4 +1,5 @@
 import type { MediaItem } from './keep-project';
+import { selectedVideoLength } from '../../supabase/functions/keep-render/video-window';
 import { defaultMotionAt } from './keep-film-timing';
 
 export type CreationStyle = 'memories' | 'words';
@@ -6,9 +7,15 @@ export const recommendedStyle = (count: number, seconds: number): CreationStyle 
 
 export function spreadMemories(media: MediaItem[], duration: number): MediaItem[] {
   const seconds = Math.max(8, duration);
+  // An explicitly selected clip keeps its chosen length when narration can
+  // accommodate it. Other moments absorb the remaining narration time.
+  const trimmed = media.map(item => item.kind === 'video' ? selectedVideoLength(item) : undefined);
+  const selected = trimmed.reduce<number>((sum, length) => sum + (length ?? 0), 0);
+  const otherCount = trimmed.filter(length => length === undefined).length;
+  const useSelected = otherCount > 0 && seconds - selected >= otherCount * .6;
   return media.map((item, index) => ({
     ...item,
-    displayDurationSec: seconds / Math.max(1, media.length),
+    displayDurationSec: useSelected ? trimmed[index] ?? (seconds - selected) / otherCount : selected > 0 && !otherCount ? seconds * (trimmed[index] ?? 0) / selected : seconds / Math.max(1, media.length),
     motion: item.motion ?? defaultMotionAt(index),
     transition: item.transition ?? (index % 3 === 1 ? 'fade' as const : 'dissolve' as const),
   }));
@@ -37,8 +44,11 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
   const photos = media.filter(item => item.source !== 'text');
   const photoCount = Math.min(photos.length, Math.floor(seconds / 18));
   const photoDuration = photoCount ? Math.min(7, seconds * .35 / photoCount) : 0;
-  const wordCount = Math.max(1, Math.ceil((seconds - photoCount * photoDuration) / 9));
-  const wordDuration = (seconds - photoCount * photoDuration) / wordCount;
+  const photoDurations = photos.slice(0, photoCount).map(item => item.kind === 'video'
+    ? Math.min(photoDuration, selectedVideoLength(item) ?? photoDuration) : photoDuration);
+  const wordSeconds = seconds - photoDurations.reduce((sum, n) => sum + n, 0);
+  const wordCount = Math.max(1, Math.ceil(wordSeconds / 9));
+  const wordDuration = wordSeconds / wordCount;
   const result: MediaItem[] = [];
   let photoIndex = 0;
   for (let i = 0; i < wordCount; i++) {
@@ -47,7 +57,7 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
       const photo = photos[photoIndex++]!;
       result.push({
         ...photo,
-        displayDurationSec: photoDuration,
+        displayDurationSec: photoDurations[photoIndex - 1]!,
         motion: photo.motion ?? defaultMotionAt(result.length),
         transition: photo.transition ?? 'dissolve',
       });

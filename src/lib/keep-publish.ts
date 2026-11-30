@@ -39,7 +39,7 @@ export function publicationSettings(p: KeepProject) {
 // URLs, timestamps, or private interview answers. A no-op Done must not replace
 // a finished render with another revision just because upload paths changed.
 function sceneSettings(m: MediaItem) {
-  return {id:m.id,kind:m.kind,source:m.source,displayDurationSec:m.displayDurationSec,videoStartSec:m.videoStartSec,videoDurationSec:m.videoDurationSec,isSelfie:m.isSelfie,selfieRole:m.selfieRole,focusX:m.focusX,focusY:m.focusY,zoom:m.zoom,motion:m.motion,transition:m.transition};
+  return {id:m.id,kind:m.kind,source:m.source,displayDurationSec:m.displayDurationSec,videoStartSec:m.videoStartSec,videoEndSec:m.videoEndSec,videoDurationSec:m.videoDurationSec,isSelfie:m.isSelfie,selfieRole:m.selfieRole,focusX:m.focusX,focusY:m.focusY,zoom:m.zoom,motion:m.motion,transition:m.transition};
 }
 export async function publicationFingerprint(p: KeepProject): Promise<string | undefined> {
   if (!crypto.subtle) return undefined;

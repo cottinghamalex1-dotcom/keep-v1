@@ -17,7 +17,8 @@ export type MediaItem = {
   selfiePartIndex?: number | undefined;
   selfieRole?: "full" | "intro" | "outro" | undefined;
   videoStartSec?: number | undefined;
-  videoDurationSec?: number | undefined;
+  videoDurationSec?: number | undefined; // full source duration
+  videoEndSec?: number | undefined; // optional exclusive end of selected source clip
   sampleIndex?: number | undefined;
   persisted?: boolean | undefined; // blob saved in IndexedDB
   displayDurationSec?: number | undefined; // how long this moment stays on screen in watch mode
