@@ -144,3 +144,7 @@
   .keep-admin-footer { margin-top: 26px; }
 }
 @media (prefers-reduced-motion: reduce) { .keep-admin * { transition: none !important; } .keep-admin .animate-spin { animation: none; } }
+.keep-admin-artwork { margin-top: 20px; border: 1px solid var(--admin-line); border-radius: 13px; padding: 16px; background: #faf7f2; }
+.keep-admin-artwork-preview { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 16px; align-items: center; padding: 13px; background: #f1ebe3; border-radius: 12px; margin-top: 12px; }
+.keep-admin-artwork-card { display: block; width: 100%; aspect-ratio: 85.6 / 53.98; border-radius: 7px; background: #111; box-shadow: 0 4px 14px #241b1324; }
+@media (max-width: 600px) { .keep-admin-artwork-preview { grid-template-columns: minmax(0,1fr); } .keep-admin-artwork-card { max-width: 320px; margin-inline:auto; } }

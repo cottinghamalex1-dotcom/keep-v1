@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { KeepTapPhoneIcon } from "@/components/keep-tap-phone-icon";
-import { orderedEngravingLines, type CardEngravingLayout } from "@/lib/keep-card-engraving";
+import { engravingFooter, type CardEngravingLayout } from "@/lib/keep-card-engraving";
 
 type Props = {
   engraving: readonly string[];
@@ -16,15 +16,9 @@ type Props = {
  */
 export function KeepCardFront({ engraving, layout, openingMessage = "", showOpeningMessage = false, className = "" }: Props) {
   const dedication = showOpeningMessage ? openingMessage.trim() : "";
-  const lines = orderedEngravingLines(engraving, layout);
-  // Preserve the editable field order while balancing the single footer row.
-  // With the usual Title / From / Date selection, the title sits at the
-  // left and the sender and date appear together at the right.
-  const split = Math.max(1, Math.floor(lines.length / 2));
-  const leftDetails = lines.slice(0, split).join(" • ");
-  const rightDetails = lines.slice(split).join(" • ");
-  const detailLength = lines.join(" ").length;
-  const denseDetails = detailLength > 105;
+  // Shared with the actual production SVG; keep optional field order and
+  // left/right grouping independent of the dedication toggle.
+  const { lines, leftDetails, rightDetails, denseDetails } = engravingFooter(engraving, layout);
   const footer = useRef<HTMLDivElement>(null);
   const leftLine = useRef<HTMLSpanElement>(null);
   const rightLine = useRef<HTMLSpanElement>(null);

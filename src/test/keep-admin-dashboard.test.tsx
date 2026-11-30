@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "@/routeTree.gen";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
+import { loadOrderArtwork } from "@/lib/keep-admin-engraving";
 
 const mock = vi.hoisted(() => ({
   session: { access_token: "customer-token", refresh_token: "refresh", user: { id: "customer-1", email: "test@example.invalid" } },
@@ -91,5 +92,38 @@ describe("customer account",()=>{
     mock.admin.mockResolvedValue(true);
     render(<KeepAccountCommerce accountId={mock.session.user.id}/>);
     expect((await screen.findByRole("link",{name:"Open private admin dashboard"})).getAttribute("href")).toBe("/admin");
+  });
+});
+
+describe("admin engraving data flow", () => {
+  const purchase = {id:"p1",keep_id:"k1",status:"reserved",paid_at:"2026-11-30",package_tier:"signature"};
+  const row = {purchase_id:"p1",order_reference:"QA-1",package_tier:"signature",card_count:1,extra_engraved_cards:0,extra_logo_cards:0,included_card_engraved:true,engraving_1:"Legacy note"};
+  const keep = {id:"k1",published_at:"2026-11-30T12:00:00Z",published_project:{cardEngraving:["HANNAH","ALEX","2026"],openingMessage:"You are loved.",engraveOpeningMessage:true,closingLine:"Not for the card",keepOrder:{tier:"basic"}}};
+  it("fetches the exact paid purchase and linked published design, ignoring draft and legacy text",async()=>{
+    mock.request.mockImplementation(async(path:string)=>{
+      if(path.includes("/keep_purchases?"))return [purchase];
+      if(path.includes("/keep_fulfillment?"))return [row];
+      if(path.includes("/keeps?"))return [keep];
+      throw new Error("Unexpected request");
+    });
+    const actual=await loadOrderArtwork("p1",mock.session);
+    expect(actual.designs).toEqual([{quantity:1,design:{variant:"signature",engraving:["HANNAH","ALEX","2026"],openingMessage:"You are loved.",showOpeningMessage:true}}]);
+    expect(actual.revision).toBe(keep.published_at);
+    expect(mock.request).toHaveBeenCalledWith(expect.stringContaining("id=eq.k1&status=eq.ready&published_at=not.is.null"),mock.session,{cache:"no-store"});
+  });
+  it("never generates draft artwork or pulls a Keep for a refunded purchase",async()=>{
+    mock.request.mockImplementation(async(path:string)=>{
+      if(path.includes("/keep_purchases?"))return [{...purchase,status:"refunded"}];
+      if(path.includes("/keep_fulfillment?"))return [row];
+      throw new Error("Unexpected request");
+    });
+    await expect(loadOrderArtwork("p1",mock.session)).rejects.toThrow(/verified paid/);
+    expect(mock.request).toHaveBeenCalledTimes(2);
+    mock.request.mockImplementation(async(path:string)=>{
+      if(path.includes("/keep_purchases?"))return [purchase];
+      if(path.includes("/keep_fulfillment?"))return [row];
+      return [];
+    });
+    await expect(loadOrderArtwork("p1",mock.session)).rejects.toThrow(/finish and save/);
   });
 });
