@@ -16,15 +16,15 @@ describe("Photo-first recording flow", () => {
     expect(nextAfterMessage(draft(), false)).toBe("memories");
     expect(nextAfterMessage(draft({ voiceMode: "together" }), false)).toBe("memories");
   });
-  it("only offers the backup for fewer than the suggested minimum", () => {
-    expect(nextAfterMedia(draft(), 0, 0)).toBe("offerSelfie");
-    expect(nextAfterMedia(draft(), 5, 12)).toBe("offerSelfie");
-    expect(nextAfterMedia(draft(), 12, 12)).toBe("recordPrep");
-    expect(nextAfterMedia(draft(), 30, 12)).toBe("recordPrep");
+  it("only offers the backup with zero uploaded moments for solo and together", () => {
+    for (const project of [draft(), draft({voiceMode: "together"})]) {
+      expect(nextAfterMedia(project, 0)).toBe("offerSelfie");
+      for (const count of [1, 5, 12, 30]) expect(nextAfterMedia(project, count)).toBe("recordPrep");
+    }
   });
   it("does not ask to record again when someone already has a narration", () => {
     const recorded = draft({ finalVoiceRecording: voice, memories: [photo] });
-    expect(nextAfterMedia(recorded, 0, 12)).toBe("storyStyle");
+    expect(nextAfterMedia(recorded, 0)).toBe("storyStyle");
     expect(nextAfterVoice(recorded)).toBe("memories");
     expect(nextAfterVoice({ ...recorded, recordingVisualMode: "photos" })).toBe("storyStyle");
     expect(nextAfterVoice({ ...recorded, recordingVisualMode: "selfie" })).toBe("storyStyle");
@@ -33,7 +33,7 @@ describe("Photo-first recording flow", () => {
     expect(nextAfterMessage(draft(), true)).toBe("recordPrep");
     const remote = draft({ voiceMode: "together", voiceRecordingLocation: "remote" });
     expect(nextAfterMessage(remote, false)).toBe("remoteInvite");
-    expect(nextAfterMedia(remote, 0, 12)).toBe("storyStyle");
+    expect(nextAfterMedia(remote, 0)).toBe("storyStyle");
   });
   it("skips the duplicate media and framing steps after combining remote voices", () => {
     const framedPhoto = { ...photo, remoteMediaId: "shared-photo", focusX: 72, focusY: 35, zoom: 1.22 };
@@ -82,27 +82,36 @@ describe("Photo-first recording flow", () => {
     }] });
     expect(hasSavedVoice(partial)).toBe(true);
     expect(resumeKeepRecordingFlow(partial)).toBe("groupRecord");
-    expect(nextAfterMedia(partial, 0, 12)).toBe("recordPrep");
+    expect(nextAfterMedia(partial, 0)).toBe("recordPrep");
   });
 });
 
 describe("Optional camera backup", () => {
+  it("never shows the backup once at least one photo or video has been added", () => {
+    const actions = { onClose: vi.fn(), onVoice: vi.fn(), onSelfie: vi.fn() };
+    const view = render(<KeepSelfieBackup open momentCount={1} {...actions} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    view.rerender(<KeepSelfieBackup open momentCount={0} {...actions} />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    view.rerender(<KeepSelfieBackup open momentCount={2} {...actions} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
   it("keeps the initial upload page free from camera choices", () => {
     const actions = { onClose: vi.fn(), onVoice: vi.fn(), onSelfie: vi.fn() };
     const upload = vi.fn();
     render(<><KeepMomentsUploader moments={[]} busy={false} onAdd={vi.fn()} onRemove={vi.fn()} onContinue={upload} continueLabel="Continue to recording" />
       <KeepSelfieBackup open={false} momentCount={0} {...actions} /></>);
-    expect(screen.queryByRole("button", { name: "Record my message on camera" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record a selfie video" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Continue to recording" }));
     expect(upload).toHaveBeenCalledOnce();
   });
   it("offers voice first and captures face and voice as a single optional take", () => {
     const actions = { onClose: vi.fn(), onVoice: vi.fn(), onSelfie: vi.fn() };
-    render(<KeepSelfieBackup open momentCount={2} {...actions} />);
+    render(<KeepSelfieBackup open momentCount={0} {...actions} />);
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getByText(/capturing your face and voice in the same take/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Continue with my moments" }));
-    fireEvent.click(screen.getByRole("button", { name: "Record my message on camera" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue with voice only" }));
+    fireEvent.click(screen.getByRole("button", { name: "Record a selfie video" }));
     fireEvent.click(screen.getByRole("button", { name: "Back to photos & videos" }));
     expect(actions.onVoice).toHaveBeenCalledOnce();
     expect(actions.onSelfie).toHaveBeenCalledOnce();

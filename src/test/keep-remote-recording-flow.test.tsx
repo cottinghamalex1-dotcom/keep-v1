@@ -49,7 +49,7 @@ async function openMedia(count:number,completed=0){
   expect(screen.getByRole("region",{name:"Share photos and videos"})).toBeInTheDocument();
   expect(screen.getByRole("region",{name:"Share photos and videos"})).not.toContainElement(screen.getByRole("button",{name:"Open navigation menu"}));
   expectContextualMenu();
-  expect(screen.queryByRole("button",{name:"Record my message on camera"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("button",{name:"Record a selfie video"})).not.toBeInTheDocument();
   return view;
 }
 function expectCleanRecorder(){
@@ -84,7 +84,7 @@ describe("remote media-first recording",()=>{
   it("records each section with the selected selfie fallback without another choice",async()=>{
     const view=await openMedia(0);
     fireEvent.click(screen.getByRole("button",{name:"Continue to recording"}));
-    fireEvent.click(screen.getByRole("button",{name:"Record my message on camera"}));
+    fireEvent.click(screen.getByRole("button",{name:"Record a selfie video"}));
     expectCleanRecorder();
     fireEvent.click(screen.getByRole("button",{name:"Start recording"}));
     expect(start).toHaveBeenLastCalledWith({selfie:true,countdown:true});
@@ -104,7 +104,7 @@ describe("remote media-first recording",()=>{
   it("offers a voice-only recovery if the selected camera is unavailable",async()=>{
     await openMedia(0);
     fireEvent.click(screen.getByRole("button",{name:"Continue to recording"}));
-    fireEvent.click(screen.getByRole("button",{name:"Record my message on camera"}));
+    fireEvent.click(screen.getByRole("button",{name:"Record a selfie video"}));
     start.mockResolvedValueOnce(false);
     fireEvent.click(screen.getByRole("button",{name:"Start recording"}));
     fireEvent.click(await screen.findByRole("button",{name:"Continue with voice only"}));
@@ -191,7 +191,7 @@ describe("contributor handoff confirmations",()=>{
   it("waits for a failed selfie to be retried or skipped before final confirmation",async()=>{
     const view=await openMedia(0,1);
     fireEvent.click(screen.getByRole("button",{name:"Continue to recording"}));
-    fireEvent.click(screen.getByRole("button",{name:"Record my message on camera"}));
+    fireEvent.click(screen.getByRole("button",{name:"Record a selfie video"}));
     stop.mockResolvedValue({blob:new Blob(["voice"],{type:"audio/webm"}),durationSec:2,mimeType:"audio/webm",selfieBlob:new Blob(["camera"],{type:"video/webm"}),selfieMimeType:"video/webm"});
     vi.mocked(resolveRemoteInvitation).mockResolvedValue(invite(0,2));
     vi.mocked(uploadRemoteMedia).mockRejectedValueOnce(new Error("Selfie failed."));

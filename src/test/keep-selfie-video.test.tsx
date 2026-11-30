@@ -1,7 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { KeepSelfiePrompt } from "@/components/keep-selfie-prompt";
-import { KeepSelfieEditor } from "@/components/keep-selfie-editor";
+import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { composeSelfieStory, withoutSelfieScenes } from "@/lib/keep-selfie-story";
 import { filmTotal } from "@/lib/keep-film-timing";
 import type { MediaItem } from "@/lib/keep-project";
@@ -62,20 +61,15 @@ describe("optional selfie presentation",()=>{
   });
 });
 
-describe("selfie UI is always optional",()=>{
-  it("offers a clear voice-only choice before camera permission",()=>{
-    const onChoose=vi.fn();
-    render(<KeepSelfiePrompt enabled={false} preparing={false} onChoose={onChoose} onVoiceOnly={vi.fn()}/>);
-    expect(screen.getByRole("button",{name:/Voice only/})).toHaveAttribute("aria-pressed","true");
-    fireEvent.click(screen.getByRole("button",{name:/Record selfie too/}));
-    expect(onChoose).toHaveBeenCalledOnce();
-  });
-  it("has a dedicated editor with distinct automatic, full and bookend options",()=>{
-    const onChange=vi.fn();
-    render(<KeepSelfieEditor takes={[take("my-selfie")]} settings={{selfiePresentation:"auto",selfieBookendSeconds:4}}
-      hasOtherMoments onClose={vi.fn()} onChange={onChange} onRecord={vi.fn()} onRemove={vi.fn()}/>);
-    expect(screen.getByRole("region",{name:"Selfie video editor"})).toBeTruthy();
-    fireEvent.click(screen.getByRole("button",{name:/Opening & closing/}));
-    expect(onChange).toHaveBeenCalledWith({selfiePresentation:"bookends"});
+describe("saved selfie footage remains usable without a separate editor",()=>{
+  it("preserves synced recordings and allows adding ordinary moments",()=>{
+    render(<KeepPhotosEditor moments={[take("saved"),photo("family")]} selectedIndex={0}
+      onClose={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onReplace={vi.fn()} onMove={vi.fn()}
+      onTransition={vi.fn()} onPreviewTransition={vi.fn()} onRemove={vi.fn()}/>);
+    expect(screen.getByRole("button",{name:/add moments/i})).toBeEnabled();
+    expect(screen.getByRole("button",{name:"Replace"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Remove moment"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Later"})).toBeDisabled();
+    expect(screen.queryByRole("button",{name:/record selfie/i})).not.toBeInTheDocument();
   });
 });
