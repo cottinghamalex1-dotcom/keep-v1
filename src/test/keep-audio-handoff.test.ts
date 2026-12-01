@@ -58,7 +58,7 @@ function harness() {
     state = "suspended";
     sampleRate = 44100;
     destination = node();
-    constructor() {
+    constructor(readonly options?: AudioContextOptions) {
       super();
       contexts.push(this);
     }
@@ -103,7 +103,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 it("gates narration startup and stalls independently from the original PCM score", async () => {
-  const { gains, sources } = harness();
+  const { gains, sources, contexts } = harness();
   const narration = new Audio(),
     mix = createKeepVoiceMix(narration, "Piano", "Balanced", 100)!;
   const gate = gains[2]!.gain;
@@ -114,13 +114,85 @@ it("gates narration startup and stalls independently from the original PCM score
   narration.dispatchEvent(new Event("playing"));
   expect(gate.setValueAtTime).toHaveBeenLastCalledWith(0, 0);
   expect(gate.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, KEEP_VOICE_ATTACK_SECONDS);
-  narration.dispatchEvent(new Event("waiting"));
-  expect(gate.setValueAtTime).toHaveBeenLastCalledWith(0, 0);
+  // Duplicate playing/waiting events must not introduce abrupt gate jumps.
   narration.dispatchEvent(new Event("playing"));
+  expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(1);
+  contexts[0]!.currentTime = 1;
+  narration.dispatchEvent(new Event("waiting"));
+  expect(gate.setValueAtTime).toHaveBeenLastCalledWith(1, 1);
+  expect(gate.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 1.025);
+  narration.dispatchEvent(new Event("waiting"));
   expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(2);
+  contexts[0]!.currentTime = 1.0125;
+  narration.dispatchEvent(new Event("playing"));
+  expect(gate.setValueAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0.5);
+  expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(3);
   await mix.stop();
   narration.dispatchEvent(new Event("playing"));
-  expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(2);
+  expect(gate.linearRampToValueAtTime).toHaveBeenCalledTimes(3);
+});
+it("requests playback buffering for completed Keeps and auditions, not interactive low-latency mode", async () => {
+  const { contexts } = harness();
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 3, {}, false, undefined, true)!;
+  await mix.play();
+  expect(contexts[0]!.options).toEqual({ latencyHint: "playback" });
+  await mix.stop();
+  await playMusicSample("Piano");
+  expect(contexts[1]!.options).toEqual({ latencyHint: "playback" });
+  stopMusicSample();
+});
+it("keeps completed Keep voice processing fixed and avoids unused live worklet and creative effects", async () => {
+  const { FakeAudioContext } = harness();
+  const addModule = vi.fn(async () => {});
+  const createWaveShaper = vi.fn(() => ({ ...node(), curve: null }));
+  const createConvolver = vi.fn(() => ({ ...node(), buffer: null }));
+  class ProfileContext extends FakeAudioContext {
+    audioWorklet = { addModule };
+    createWaveShaper = createWaveShaper;
+    createConvolver = createConvolver;
+    createBuffer = (_channels: number, length: number) => ({ getChannelData: () => new Float32Array(length) });
+  }
+  vi.stubGlobal("AudioContext", ProfileContext);
+  vi.stubGlobal("AudioWorkletNode", class {});
+  const natural = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 3, {voiceTone:"natural"}, false, undefined, true)!;
+  expect(addModule).not.toHaveBeenCalled();
+  expect(createWaveShaper).not.toHaveBeenCalled();
+  expect(createConvolver).not.toHaveBeenCalled();
+  await natural.stop();
+  const vintage = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 3, {voiceTone:"vintage",voiceTreatmentVersion:2}, false, undefined, true)!;
+  expect(createWaveShaper).toHaveBeenCalledTimes(1);
+  expect(createConvolver).not.toHaveBeenCalled();
+  await vintage.stop();
+  const dreamscape = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 3, {voiceTone:"dreamscape"}, false, undefined, true)!;
+  expect(createConvolver).toHaveBeenCalledTimes(1);
+  expect(addModule).not.toHaveBeenCalled();
+  await dreamscape.stop();
+});
+it("holds the true soundtrack attack level when pausing during its first few samples on WebKit", async () => {
+  const { FakeAudioContext, gains, sources } = harness();
+  const ctx = new FakeAudioContext();
+  const transport = createSoundtrackTransport(ctx as unknown as AudioContext, ctx.destination as unknown as AudioNode, "Piano", 100);
+  await transport.play();
+  ctx.currentTime = 0.01;
+  transport.pause();
+  expect(gains[0]!.gain.setValueAtTime.mock.calls.at(-1)![0]).toBeCloseTo(0.4);
+  expect(gains[0]!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 0.035);
+  expect(sources[0]!.stop).toHaveBeenLastCalledWith(0.035);
+  await transport.play();
+  expect(sources[1]!.start).toHaveBeenCalledWith(0.035, 0.01);
+  transport.stop();
+});
+it("does not cancel the song's volume envelope while its source is fading out on a stall", async () => {
+  const { gains, contexts } = harness();
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100)!;
+  await mix.play();
+  // Music envelope is the gain directly preceding the source gate.
+  const envelope = gains.at(-2)!.gain;
+  const cancels = envelope.cancelScheduledValues.mock.calls.length;
+  contexts[0]!.currentTime = 1.25;
+  await mix.pause();
+  expect(envelope.cancelScheduledValues).toHaveBeenCalledTimes(cancels);
+  await mix.stop();
 });
 it("forty caption corrections, voice treatments, fades, mutes and balance changes never recreate, retime or re-decode music", async () => {
   const { media, sources, contexts, fetcher, decode } = harness();

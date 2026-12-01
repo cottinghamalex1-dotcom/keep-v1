@@ -50,11 +50,43 @@ async function verify(mood,rate) {
  if(normalizedError>0.0001||signal===0) throw Error('waveform mismatch '+mood+' '+rate+' '+normalizedError);
  return {mood,rate,normalizedError,peak};
 }
+async function verifyPauseResume() {
+ const rate=48000,length=rate*2,ctx=new OfflineAudioContext(2,length,rate);
+ const mood='Piano', original=await ctx.decodeAudioData(await (await fetch(MUSIC_FILES[mood],{integrity:soundtrackIntegrity(mood)})).arrayBuffer());
+ const transport=createSoundtrackTransport(ctx,ctx.destination,mood,120);
+ transport.seek(37);
+ await transport.play();
+ let pausedAt=0;
+ const interrupted=ctx.suspend(.4).then(async()=>{
+   pausedAt=ctx.currentTime;
+   // Repeated stall and playing signals in the same audio quantum must
+  // produce only one clean fade-out and one clean fade-in, not two sources.
+   transport.pause();transport.pause();
+   await Promise.all([transport.play(),transport.play()]);
+   await ctx.resume();
+ });
+ const rendered=await ctx.startRendering();
+ await interrupted;
+ const at=Math.round(pausedAt*rate), fade=Math.round(.025*rate), offset=37*rate;
+ let signal=0,error=0;
+ for(let c=0;c<2;c++) {
+   const actual=rendered.getChannelData(c),expected=original.getChannelData(c);
+   for(let i=at;i<length;i++) {
+     const gain=i<at+fade?Math.max(0,1-(i-at)/fade):Math.min(1,(i-at-fade)/fade);
+     const sample=expected[offset+i-(i>=at+fade?fade:0)]*gain;
+     const d=actual[i]-sample;error+=d*d;signal+=sample*sample;
+   }
+ }
+ transport.stop();
+ const normalizedError=Math.sqrt(error/Math.max(signal,1e-20));
+ if(normalizedError>.0001||signal===0)throw Error('pause/resume waveform mismatch '+normalizedError);
+ return {normalizedError,pausedAt};
+}
 try {
  for(const rate of [44100,48000]) for(const mood of Object.keys(MUSIC_FILES)){results.push(await verify(mood,rate));window.progress=results.length;}
  let invalidRejected=false;try{await fetch(MUSIC_FILES.Piano,{integrity:soundtrackIntegrity('Romantic')});}catch{invalidRejected=true;}
  if(!invalidRejected)throw Error('bad-file integrity mismatch not rejected');
- window.done={results,invalidRejected};
+ window.done={results,invalidRejected,pauseResume:await verifyPauseResume()};
 }catch(e){window.done={error:String(e),results};}
 </script></body></html>`;
 const server = http.createServer((req, res) => {
