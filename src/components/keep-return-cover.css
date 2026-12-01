@@ -218,6 +218,14 @@
   .keep-return-cover__dedication { padding-bottom: 30px; }
   .keep-return-cover__alternatives { margin-top: 24px; }
 }
+.keep-return-cover__thanks { margin-top: 12px; }
+/* Preserve a quiet, visible thank-you action on shorter phone viewports. */
+@media (max-width: 540px) and (max-height: 780px) {
+  .keep-return-cover--with-thanks { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
+  .keep-return-cover--with-thanks .keep-return-cover__body { padding-top: 20px; padding-bottom: 4px; }
+  .keep-return-cover--with-thanks .keep-return-cover__dedication { padding-bottom: 24px; }
+  .keep-return-cover--with-thanks .keep-return-cover__alternatives { margin-top: 24px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .keep-return-cover__tile, .keep-return-cover__play-mark { transition: none; }
   .keep-return-cover__tile:active { transform: none; }

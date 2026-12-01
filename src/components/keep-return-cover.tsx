@@ -26,7 +26,7 @@ export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGa
   const [failedPhoto, setFailedPhoto] = useState<string>();
   const hasGalleryPhoto = !!galleryPhotoUrl && failedPhoto !== galleryPhotoUrl;
   return (
-    <section className="keep-return-cover" aria-label={`Keep for ${recipient}`}>
+    <section className={`keep-return-cover${allowThankYou ? " keep-return-cover--with-thanks" : ""}`} aria-label={`Keep for ${recipient}`}>
       <header className="keep-return-cover__header"><span className="keep-wordmark">Keep</span></header>
       <div className="keep-return-cover__body">
         <div className="keep-return-cover__dedication">
@@ -82,7 +82,7 @@ export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGa
           </div>
           {onSavedFilm && <button type="button" className="mt-4 min-h-11 w-full text-center text-xs text-muted-foreground underline underline-offset-4" onClick={onSavedFilm}>Watch previously saved film</button>}
         </section>
-        {allowThankYou && <footer className="mt-5"><KeepThankYou /></footer>}
+        {allowThankYou && <footer className="keep-return-cover__thanks"><KeepThankYou /></footer>}
       </div>
     </section>
   );
