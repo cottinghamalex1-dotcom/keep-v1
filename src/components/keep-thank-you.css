@@ -1,0 +1,66 @@
+/* A quiet, optional gesture; the film and its replay remain the focus. */
+.keep-thank-you-link {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 0 auto;
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: #766354;
+  font-size: 13px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.keep-thank-you-link span {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  text-decoration-color: #b6a28f;
+}
+.keep-thank-you-link:hover { color: #30271f; }
+.keep-thank-you-link:focus-visible, .keep-thank-you-sms:focus-visible, .keep-thank-you-copy:focus-visible {
+  outline: 2px solid #796350;
+  outline-offset: 3px;
+}
+.keep-thank-you-link--first-watch {
+  animation: keep-thank-you-appear 850ms ease-out 1000ms both;
+}
+@keyframes keep-thank-you-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keep-thank-you-link--first-watch { animation: none; }
+}
+.keep-thank-you-sms {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 52px;
+  width: 100%;
+  border: 1px solid #51463b;
+  border-radius: 13px;
+  background: linear-gradient(155deg, #302b26, #1c1916 65%, #151311);
+  color: #faf6ef;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.keep-thank-you-sms:disabled, .keep-thank-you-copy:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.keep-thank-you-copy {
+  min-height: 44px;
+  margin: -8px auto 0;
+  padding: 5px 12px;
+  border-radius: 8px;
+  color: #766354;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+  cursor: pointer;
+}

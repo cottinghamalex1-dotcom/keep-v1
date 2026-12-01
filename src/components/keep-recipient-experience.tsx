@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
 import { KeepFirstPlayReveal } from "@/components/keep-first-play-reveal";
 import { KeepReturnCover } from "@/components/keep-return-cover";
+import { KeepThankYou } from "@/components/keep-thank-you";
 import type { KeepCoverDetails } from "@/components/keep-cover-details";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
@@ -140,6 +141,15 @@ export function KeepRecipientExperience({
     if (!visitKey) return false;
     try { return localStorage.getItem(visitKey) === "1"; } catch { return false; }
   });
+  // A visit begins at playback start, but the thank-you invitation must wait
+  // until the actual film ends. Keep this milestone separate from visit history.
+  const thankYouKey = visitKey ? `keep.recipient.thank-you.v1.${visitId}` : null;
+  const completedWatch = useRef<boolean | null>(null);
+  if (completedWatch.current === null) {
+    try { completedWatch.current = !!thankYouKey && localStorage.getItem(thankYouKey) === "1"; }
+    catch { completedWatch.current = false; }
+  }
+  const [showThankYou, setShowThankYou] = useState(false);
   const [stage, setStage] = useState<"reveal" | "choose" | "experience" | "ending">(
     creatorPreview && initialExperience ? "experience" : visited ? "choose" : "reveal"
   );
@@ -367,6 +377,7 @@ export function KeepRecipientExperience({
   },[stage,experience,musicMood,voiceMusicBalance,audioMix?.fadeIn,audioMix?.fadeOut,audioMix?.ducking]);
 
   const enter = () => {
+    setShowThankYou(false);
     setPlaybackIssue("");
     // Keep the finished video mounted behind the personal cover. Starting it
     // directly in this tap (not an effect or after a network request) preserves
@@ -498,6 +509,12 @@ export function KeepRecipientExperience({
   }, [listenStalled]);
 
   const finishFilm = () => {
+    if (stage !== "experience" || experience !== "watch") return;
+    if (thankYouKey && !completedWatch.current) {
+      completedWatch.current = true;
+      setShowThankYou(true);
+      try { localStorage.setItem(thankYouKey, "1"); } catch { /* private browsing */ }
+    }
     if (renderedFilm.current) leaveKeepVideoFullscreen(renderedFilm.current);
     setRenderedStarting(false);
     setIntroHandoff(false);
@@ -647,6 +664,7 @@ export function KeepRecipientExperience({
       {publicCover && stage === "choose" && <KeepReturnCover name={coverName} details={identity}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}
+        allowThankYou={!!thankYouKey}
         onSavedFilm={preferOnline && onlineAvailable && savedFilmUrl ? watchSavedFilm : undefined}
         playbackIssue={playbackIssue}
         onRefreshMedia={playbackIssue ? onRefreshMedia : undefined}
@@ -727,6 +745,7 @@ export function KeepRecipientExperience({
             <span className="keep-completion-replay__label">Experience it again</span>
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
           </button>
+          {thankYouKey && showThankYou && <KeepThankYou firstWatch />}
           {creatorPreview && <Button variant="quiet" size="touch" className="w-full justify-between border border-[#DED4CA]" onClick={onCreatorExit ?? onCreatorContinue}>Back to editor <ArrowRight className="size-4" /></Button>}
         </footer>
       </section>
