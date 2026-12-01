@@ -32,7 +32,7 @@ export function createSoundtrackTransport(
     disposed = false;
   let starting: Promise<void> | null = null;
   const retiring = new Set<PlayingSource>();
-  const fade = 0.012;
+  const fade = 0.025;
   function load() {
     if (buffer) return Promise.resolve(buffer);
     if (loading) return loading;
@@ -117,12 +117,12 @@ export function createSoundtrackTransport(
     const now = ctx.currentTime,
       end = immediate || old.anchor > now ? now : now + fade;
     const gain = old.gate.gain;
-    if (typeof gain.cancelAndHoldAtTime === "function") gain.cancelAndHoldAtTime(now);
-    else {
-      const held = gain.value;
-      gain.cancelScheduledValues(now);
-      gain.setValueAtTime(held, now);
-    }
+    // The gate has exactly one attack ramp. Calculate the held value rather
+    // than relying on AudioParam.value or cancelAndHoldAtTime, whose behavior
+    // differs across WebKit and Chromium (including while rendering stalls).
+    const held = Math.max(0, Math.min(1, (now - old.anchor) / fade));
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(held, now);
     gain.linearRampToValueAtTime(0, end);
     quietUntil = Math.max(quietUntil, end);
     try {
@@ -249,7 +249,9 @@ export function createStandaloneSoundtrack(
     window.AudioContext ||
     (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Context) throw new Error("Music playback is unavailable on this device.");
-  const ctx = new Context(),
+  // This is a film, not a live instrument: prioritize hardware buffering
+  // over interactive latency to reduce underruns on busy mobile devices.
+  const ctx = new Context({ latencyHint: "playback" }),
     gain = ctx.createGain();
   gain.gain.value = volume;
   gain.connect(ctx.destination);

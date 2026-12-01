@@ -44,6 +44,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const [playbackRetry, setPlaybackRetry] = useState(0);
   const [audioTime, setAudioTime] = useState(0);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [masterDuration, setMasterDuration] = useState(audioDuration);
@@ -231,7 +232,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   useEffect(() => {
     const a = audio.current;
     if (!a || !audioUrl) return;
-    const controller = createKeepVoiceMix(a, musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioDuration || 1, introSeconds, audioMix, false, () => { setPlaying(false); setBlocked(true); });
+    const controller = createKeepVoiceMix(a, musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioDuration || 1, introSeconds, audioMix, false, () => { setPlaying(false); setBlocked(true); }, recipient);
     mix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     if (controller) controller.setMuted(muted);
@@ -271,7 +272,9 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (!cancelled) setBlocked(true);
         return;
       }
-      if (cancelled) { void controller.pause(); return; }
+      // A stale asynchronous start must not pause a newer playback attempt.
+      // The current effect owns pausing; disposal owns the old controller.
+      if (cancelled) return;
       setBlocked(false);
       setOpeningMusicStarted(true);
       if (voiceStartedRef.current) {
@@ -287,11 +290,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         voiceStartedRef.current = true;
         setVoiceStarted(true);
         setScene((current) => current < 0 ? 0 : current);
-        void a.play().then(() => setBlocked(false)).catch(() => {
+        void a.play().then(() => { if (!cancelled) setBlocked(false); }).catch(() => {
           // iOS may reject delayed audio.play(). Freeze the soundtrack's
           // envelope so it cannot run ahead of narration while we request a tap.
-          void mix.current?.pause();
-          if (!cancelled) setBlocked(true);
+          if (!cancelled) { void controller.pause(); setBlocked(true); }
         });
       }, introRemainingRef.current);
     };
@@ -304,7 +306,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         introRemainingRef.current = Math.max(0, introRemainingRef.current - (performance.now() - introStartedAtRef.current));
       }
     };
-  }, [playing, mediaReady, end, audioUrl]);
+  }, [playing, mediaReady, end, audioUrl, playbackRetry]);
 
   // After the final spoken word, keep the music outro playing. If the viewer
   // pauses, freeze this remaining tail instead of firing the completion screen
@@ -345,13 +347,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     }
     void controller.play().then(() => {
       setBlocked(false);
-      if (voiceStartedRef.current) {
-        setPlaying(true);
-        if (!audio.current?.ended) void audio.current?.play().catch(() => { void controller.pause(); setBlocked(true); });
-      } else {
-        setPlaying(false);
-        requestAnimationFrame(() => setPlaying(true));
-      }
+      // Retry the playback effect after unlocking, without a synthetic
+      // pause/play cycle that used to stop and recreate the soundtrack.
+      setPlaying(true);
+      setPlaybackRetry(value => value + 1);
     }).catch(() => setBlocked(true));
   };
   const totalSeconds = audioUrl

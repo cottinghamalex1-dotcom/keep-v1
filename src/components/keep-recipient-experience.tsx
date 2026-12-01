@@ -337,7 +337,7 @@ export function KeepRecipientExperience({
   useEffect(() => {
     if (stage !== "experience" || experience !== "listen" || !audioUrl || !audio.current) return;
     const balance = (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance;
-    const controller = createKeepVoiceMix(audio.current, musicMood, balance, audioDuration, KEEP_MUSIC_LEAD_SECONDS, audioMix, false, () => { cancelPendingListen(); setListening(false); setListenIssue("Audio was interrupted. Press play to resume your Keep."); });
+    const controller = createKeepVoiceMix(audio.current, musicMood, balance, audioDuration, KEEP_MUSIC_LEAD_SECONDS, audioMix, false, () => { cancelPendingListen(); setListening(false); setListenIssue("Audio was interrupted. Press play to resume your Keep."); }, true);
     listenMix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     listenHasStarted.current = false;

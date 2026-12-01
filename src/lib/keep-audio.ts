@@ -71,21 +71,24 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
     },
     pause(immediate = false) {
       ++epoch; playing = false; transport.pause(immediate);
-      gain.gain.cancelScheduledValues(ctx.currentTime);
+      // Let the source gate finish its ramp against the existing envelope.
+      // Cancelling a pending envelope ramp here can jump its level during
+      // the fade and produce a click on a buffering event or a rapid pause.
     },
     seek(seconds) { transport.seek(seconds); if (playing) schedule(transport.position(), true); },
     stop() { ++epoch; playing = false; transport.stop(); gain.disconnect(); },
   };
 }
 
-export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds = 3.2, initialOptions: MixOptions = {}, voiceOnly = false, onInterrupted?: () => void) {
+export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds = 3.2, initialOptions: MixOptions = {}, voiceOnly = false, onInterrupted?: () => void, fixedVoiceProfile = false) {
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
   if (!AudioCtx) return null;
 
-  const ctx: AudioContext = new AudioCtx();
+  // Give WebKit audio rendering more headroom while images/video decode.
+  const ctx: AudioContext = new AudioCtx({ latencyHint: "playback" });
   const source = ctx.createMediaElementSource(audio);
   const unlockVoiceRate = lockOriginalAudioRate(audio);
-  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural", initialOptions.voiceTreatmentVersion ?? 2, true);
+  const treatment = createVoiceTreatment(ctx, initialOptions.voiceTone ?? "natural", initialOptions.voiceTreatmentVersion ?? 2, !fixedVoiceProfile);
   const highpass = treatment.input;
 
   const voiceGain = ctx.createGain();
@@ -94,17 +97,23 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   // behind a silent gain until narration is actually ready to play.
   const voiceOnset = ctx.createGain();
   voiceOnset.gain.value = audio.paused ? 0 : 1;
-  const openVoice = () => {
+  // A media element can emit multiple playing/waiting events around a
+  // stall. Reopening an already open gate used to jump to zero repeatedly.
+  // Track the ramp ourselves (including WebKit without cancelAndHoldAtTime)
+  // so reversing a ramp never creates an instantaneous amplitude step.
+  let voiceRamp = { from: voiceOnset.gain.value, to: voiceOnset.gain.value, start: ctx.currentTime, end: ctx.currentTime };
+  const setVoiceGate = (target: number) => {
+    if (voiceRamp.to === target) return;
     const at = ctx.currentTime;
+    const held = at >= voiceRamp.end ? voiceRamp.to : voiceRamp.from + (voiceRamp.to - voiceRamp.from) * Math.max(0, (at - voiceRamp.start) / (voiceRamp.end - voiceRamp.start));
+    const end = at + (target ? KEEP_VOICE_ATTACK_SECONDS : 0.025);
     voiceOnset.gain.cancelScheduledValues(at);
-    voiceOnset.gain.setValueAtTime(0, at);
-    voiceOnset.gain.linearRampToValueAtTime(1, at + KEEP_VOICE_ATTACK_SECONDS);
+    voiceOnset.gain.setValueAtTime(held, at);
+    voiceOnset.gain.linearRampToValueAtTime(target, end);
+    voiceRamp = { from: held, to: target, start: at, end };
   };
-  const closeVoice = () => {
-    const at = ctx.currentTime;
-    voiceOnset.gain.cancelScheduledValues(at);
-    voiceOnset.gain.setValueAtTime(0, at);
-  };
+  const openVoice = () => setVoiceGate(1);
+  const closeVoice = () => setVoiceGate(0);
   audio.addEventListener("playing", openVoice);
   audio.addEventListener("pause", closeVoice);
   audio.addEventListener("waiting", closeVoice);
@@ -122,12 +131,14 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   source.connect(highpass);
   treatment.output.connect(voiceGain);
-  // A low-level adaptive expander attenuates background noise between phrases.
-  // AudioWorklet is optional; the EQ/compression/limiter stay active on older iOS.
+  // The optional live cleanup processor is for editing. Recipient playback
+  // retains the selected voice EQ/compression/limiter but avoids per-quantum
+  // JavaScript work and unused creative effects on the same real-time thread
+  // that supplies the soundtrack. This is especially important on iPhones.
   let disposed = false;
   let playbackStarted = false;
   let reducer: AudioWorkletNode | null = null;
-  if (ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
+  if (!fixedVoiceProfile && ctx.audioWorklet && typeof AudioWorkletNode !== "undefined") {
     void ctx.audioWorklet.addModule("/audio/keep-noise-reducer.js").then(() => {
       // Never rewire the audio graph after the opening music starts. The optional
       // cleanup must attach before playback, otherwise EQ/compression stay active
@@ -242,7 +253,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       voiceGain.gain.setTargetAtTime(v * 1.0, at, 0.025);
       musicLevel.gain.setTargetAtTime(m * 2.5, at, 0.025);
     },
-    setVoiceTone: treatment.setTone,
+    setVoiceTone: fixedVoiceProfile ? () => undefined : treatment.setTone,
     setMuted: (muted: boolean) => {
       const at = ctx.currentTime;
       master.gain.cancelScheduledValues(at);
