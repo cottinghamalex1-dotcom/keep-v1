@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, Clipboard, RefreshCw, Share2, ShieldCheck
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { listRemoteInvites, shareScriptForReview, type RemoteInviteStatus, type RemoteScriptPart } from "@/lib/keep-remote";
 import type { KeepProject } from "@/lib/keep-project";
+import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
 import { transcriptParts } from "@/lib/keep-transcript-order";
 
 export function getSpeakerParts(project:KeepProject, contributorId:string):RemoteScriptPart[] {
@@ -63,7 +64,7 @@ export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:Ke
   const remind=async(person:{id:string;name:string},mode:"share"|"copy")=>{
     const url=statusFor(person.id)?.url;
     if(!url)return;
-    const message=`Hi ${person.name}! Our Keep for ${project.recipientName} is ready for your review. Please read, edit if you'd like, and approve your own words using this same private link. We'll record when everyone has approved.\n\n${url}`;
+    const message=`Hi ${person.name}! Our Keep for ${keepInvitationOccasion(project)} is ready for your review. Please read, edit if you'd like, and approve your own words using this same private link. We'll record when everyone has approved.\n\n${url}`;
     try{
       if(mode==="share"&&navigator.share)await navigator.share({text:message});
       else{await navigator.clipboard.writeText(message);setNotice("Review invitation copied.");}
