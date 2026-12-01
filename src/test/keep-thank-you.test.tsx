@@ -86,20 +86,58 @@ describe("recipient thank you", () => {
     await waitFor(() => expect(prompt()).toHaveClass("keep-thank-you-link--first-watch"), {timeout: 8000});
   }, 10000);
 
-  it("never appears or records completion in a creator, contributor or recipient preview", async () => {
+  it("shows the thank-you shortcut for a previously published Keep opened through My Keeps' View Keep preview, without consuming the recipient's first watch", async () => {
     const project = {...newProject(), recipientName:"Hannah", renderedVideoUrl: "/finished.mp4", memories: [], voiceDuration: 10,
       messageParagraphs: ["You are so loved."]} as PublishedProject;
+    const visitKey = "keep.recipient.visit.v2.private-keep";
     const preview = render(<KeepPublishedExperience project={project} experienceKey="private-keep" recipientPreview/>);
     fireEvent.click(screen.getByRole("button", {name: "Other ways to experience"}));
-    expect(prompt()).not.toBeInTheDocument();
+    expect(prompt()).toBeEnabled();
+    fireEvent.click(prompt()!);
+    const dialog = screen.getByRole("dialog", {name: "A little thank you."});
+    expect(within(dialog).getByRole("textbox")).toBeEnabled();
+    fireEvent.click(within(dialog).getByRole("button", {name: "Close"}));
+    start();
+    finish(preview.container);
+    expect(prompt()).toHaveClass("keep-thank-you-link--first-watch");
+    expect(localStorage.getItem(visitKey)).toBeNull();
+    expect(localStorage.getItem(thankYouKey)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Experience it again"}));
+    expect(prompt()).toBeEnabled();
     start();
     finish(preview.container);
     expect(prompt()).not.toBeInTheDocument();
-    expect(localStorage.getItem(thankYouKey)).toBeNull();
     preview.unmount();
+    const recipient = render(<KeepPublishedExperience project={project} experienceKey="private-keep" onFirstExperience={vi.fn()}/>);
+    await act(async () => {});
+    start();
+    finish(recipient.container);
+    expect(prompt()).toHaveClass("keep-thank-you-link--first-watch");
+    expect(localStorage.getItem(thankYouKey)).toBe("1");
+  });
+
+  it("shows the return-menu shortcut immediately for a previously visited published Keep", () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep", "1");
+    const project = {...newProject(), recipientName:"Hannah", renderedVideoUrl: "/finished.mp4", memories: [], voiceDuration: 10,
+      messageParagraphs: ["You are so loved."]} as PublishedProject;
+    render(<KeepPublishedExperience project={project} experienceKey="private-keep" onFirstExperience={vi.fn()}/>);
+    expect(prompt()).toBeEnabled();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(localStorage.getItem(thankYouKey)).toBeNull();
+  });
+
+  it("never appears or records completion in the editor and contributor previews", () => {
     const creator = render(<KeepRecipientExperience {...props} creatorPreview/>);
     start();
     finish(creator.container);
+    expect(prompt()).not.toBeInTheDocument();
+    expect(localStorage.getItem(thankYouKey)).toBeNull();
+    creator.unmount();
+    const project = {...newProject(), recipientName:"Hannah", renderedVideoUrl: "/finished.mp4", memories: [], voiceDuration: 10,
+      messageParagraphs: ["You are so loved."]} as PublishedProject;
+    const contributor = render(<KeepPublishedExperience project={project} experienceKey="private-keep"/>);
+    start();
+    finish(contributor.container);
     expect(prompt()).not.toBeInTheDocument();
     expect(localStorage.getItem(thankYouKey)).toBeNull();
   });
