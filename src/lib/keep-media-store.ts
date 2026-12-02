@@ -91,6 +91,7 @@ export type PendingMomentBatch = {
   owner: string;
   keepId: string;
   replacementId?: string;
+  contributorId?: string | undefined; // chosen before opening the picker; kept with recovery queue
   files: { id: string; name: string; type: string }[];
 };
 const pendingMomentsKey = (owner: string, keepId: string) =>

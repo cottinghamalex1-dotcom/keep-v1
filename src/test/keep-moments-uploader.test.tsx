@@ -74,6 +74,35 @@ describe("Moments uploader", () => {
     expect(screen.getByRole("heading", { name: "Your photos may take a moment." })).toBeInTheDocument();
   });
 
+  it("lets the creator choose a contributor with no uploads before opening the library", () => {
+    const actions=controls();
+    const contributors=[{id:"a",name:"Alex"},{id:"b",name:"Mark"},{id:"c",name:"Diane"}];
+    render(<KeepMomentsUploader moments={[{...samples[0]!,contributorId:"a"}]} busy={false} {...actions}
+      contributors={contributors} defaultContributorId="a" onAssignContributor={vi.fn()} />);
+    expect(screen.getByText("Mark: 0")).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("combobox",{name:"Add photos or videos for"}),{target:{value:"b"}});
+    fireEvent.click(screen.getByRole("button",{name:"Add photos & videos for Mark"}));
+    fireEvent.click(screen.getByRole("button",{name:"I understand",exact:true}));
+    fireEvent.click(screen.getByRole("button",{name:"I understand — open library"}));
+    expect(actions.onAdd).toHaveBeenCalledWith("b");
+  });
+  it("assigns existing photos in the creative process without needing film alignment or another editor step", () => {
+    const assign=vi.fn();
+    render(<KeepMomentsUploader moments={[{...samples[0]!,contributorId:"a"}, {...samples[1]!,contributorId:"c"}]} busy={false}
+      {...controls()} contributors={[{id:"a",name:"Alex"},{id:"b",name:"Mark"},{id:"c",name:"Diane"}]} onAssignContributor={assign} />);
+    fireEvent.click(screen.getByRole("button",{name:"Assign existing photos & videos"}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"Select photo 1"}));
+    fireEvent.click(screen.getByRole("checkbox",{name:"Select video 2"}));
+    fireEvent.change(screen.getByRole("combobox",{name:"Assign selected moments to"}),{target:{value:"b"}});
+    fireEvent.click(screen.getByRole("button",{name:"Save assignments"}));
+    expect(assign).toHaveBeenCalledWith(["first","second"],"b");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Continue",exact:true})).toBeEnabled();
+  });
+  it("does not show collaborative controls when there is only one contributor", () => {
+    render(<KeepMomentsUploader moments={[]} busy={false} {...controls()} contributors={[{id:"a",name:"Alex"}]} />);
+    expect(screen.queryByRole("combobox",{name:"Add photos or videos for"})).not.toBeInTheDocument();
+  });
   it("prevents re-opening the upload picker while another upload is underway", () => {
     const actions = controls();
     const { rerender } = render(<KeepMomentsUploader moments={[]} busy {...actions} />);

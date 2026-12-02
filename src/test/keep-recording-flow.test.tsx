@@ -59,6 +59,7 @@ describe("Photo-first recording flow", () => {
     expect(resumeKeepRecordingFlow({ ...shared, stage: "framing" })).toBe("storyStyle");
     expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "editor" })).toBe("framing");
     expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "remoteInvite" })).toBe("framing");
+    expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", framingReviewOrigin: "sharedMoments" })).toBe("framing");
     expect(resumeKeepRecordingFlow({ ...shared, stage: "remoteInvite" })).toBe("remoteInvite");
     expect(resumeKeepRecordingFlow({ ...shared, stage: "memories", finalVoiceRecording: null })).toBe("memories");
     expect(resumeKeepRecordingFlow({ ...shared, stage: "framing", finalVoiceRecording: null })).toBe("framing");

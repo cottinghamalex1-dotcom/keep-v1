@@ -142,6 +142,14 @@ export function alignContributorMoments(project: KeepProject, media: MediaItem[]
   });
 }
 
+/** Explicit upload attribution survives interrupted batches; old batches keep
+ * their existing default. Validate against this Keep's current contributors. */
+export function uploadMomentContributor(project: Pick<KeepProject, "voiceMode" | "voiceRecordingLocation" | "contributors">, chosen?: string): string | undefined {
+  if (project.voiceMode !== "together") return undefined;
+  if (chosen === "" || (chosen !== undefined && project.contributors?.some(person => person.id === chosen))) return chosen;
+  return project.voiceRecordingLocation === "remote" ? project.contributors?.[0]?.id : undefined;
+}
+
 /** Attribute existing personal media by stable ID, including uploads outside
  * the timed film. Only film attribution changes; the original upload identity,
  * file, framing and timing stay intact until the creator aligns the film. */

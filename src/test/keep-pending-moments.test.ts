@@ -65,6 +65,16 @@ describe("interruption-safe media import queue",()=>{
     expect(await store.getBlob("one")).toBe(selected[0]);
     expect(await store.getBlob("two")).toBeNull();
   });
+  it("retains the chosen contributor for every recovered photo, including an explicit shared assignment",async()=>{
+    deviceStore();
+    const store=await import("@/lib/keep-media-store");
+    for(const contributorId of ["mark",""]) {
+      const assigned={...batch,contributorId};
+      expect(await store.storePendingMoments(assigned,files())).toBe(true);
+      expect(await store.loadPendingMoments("owner-a","keep-a")).toEqual(assigned);
+      expect(await store.finishPendingMoments(assigned,[])).toBe(true);
+    }
+  });
   it("does not report a partial batch as backed up if storage is interrupted",async()=>{
     const device=deviceStore();
     device.failOn("two");

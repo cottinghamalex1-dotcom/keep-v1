@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager";
+import { KeepMomentsUploader } from "@/components/keep-moments-uploader";
 import { newProject } from "@/lib/keep-project";
 import { prepareRemoteMoment } from "@/lib/keep-remote-media-prep";
 import { createRemoteInvite, releaseRemoteScript, listRemoteInvites, listRemoteMedia, uploadRemoteMedia } from "@/lib/keep-remote";
@@ -252,4 +253,27 @@ it("returns to the selection screen when a contributor deletes the last moment",
   await waitFor(()=>expect(screen.getByRole("button",{name:"Choose photos or videos"})).toBeEnabled());
   expect(busy).toHaveBeenLastCalledWith(false);
   expect(uploadRemoteMedia).not.toHaveBeenCalled();
+});
+
+it("offers creator uploads for every contributor directly in the remote Photos step, without another required step", async()=>{
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[readyInvite("a","Alex"),readyInvite("b","Kristen")]});
+  const onAdd=vi.fn(), onCombine=vi.fn();
+  const onReviewRequired=vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+  render(<KeepRemoteInviteManager project={groupProject} initialStep={1} onContinue={vi.fn()} onCombine={onCombine}
+    onImportMedia={vi.fn()} onBack={vi.fn()} combining={false}
+    onReviewRequired={onReviewRequired}
+    renderLocalMoments={busy=><KeepMomentsUploader moments={[]} busy={busy} contributors={groupProject.contributors}
+      defaultContributorId="a" onAdd={onAdd} onRemove={vi.fn()}/>}
+  />);
+  fireEvent.change(screen.getByRole("combobox",{name:"Add photos or videos for"}),{target:{value:"b"}});
+  fireEvent.click(screen.getByRole("button",{name:/Add photos & videos for Kristen/}));
+  fireEvent.click(screen.getByRole("button",{name:"I understand",exact:true}));
+  fireEvent.click(screen.getByRole("button",{name:"I understand — open library"}));
+  expect(onAdd).toHaveBeenCalledWith("b");
+  fireEvent.click(screen.getByRole("button",{name:"Continue to finish"}));
+  expect(screen.getByRole("button",{name:/2. Photos/})).toHaveAttribute("aria-current","step");
+  fireEvent.click(screen.getByRole("button",{name:"Continue to finish"}));
+  expect(screen.getByRole("button",{name:/3. Finish/})).toHaveAttribute("aria-current","step");
+  fireEvent.click(await screen.findByRole("button",{name:"Bring every voice together"}));
+  expect(onCombine).toHaveBeenCalledOnce();
 });
