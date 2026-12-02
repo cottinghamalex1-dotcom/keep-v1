@@ -40,12 +40,14 @@ export function KeepDraftActions({
   onDelete,
   discloseDelete = true,
   children,
+  moreChildren,
 }: {
   editHref: string;
   deleting: boolean;
   onDelete: () => void;
   discloseDelete?: boolean;
   children?: ReactNode;
+  moreChildren?: ReactNode;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
@@ -87,6 +89,7 @@ export function KeepDraftActions({
         )}
         {showDelete && (
           <div id={moreId} className={discloseDelete ? "keep-draft-actions__drawer" : undefined}>
+            {moreChildren}
             <button
               type="button"
               disabled={deleting}
@@ -126,15 +129,13 @@ export function KeepLibraryActions({
   const allowReadyNotifications=(keep.voice_mode ?? keep.published_project?.voiceMode)==="together";
   const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
   if (!published)
-    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete}>
-      {collaboration}
+    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} moreChildren={collaboration}>
       <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/>
     </KeepDraftActions>;
 
   return (
     <div className="space-y-2.5">
       <KeepGiftSummary activity={activity} failed={activityFailed} />
-      {collaboration}
       <a
         href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`}
         target="_blank"
@@ -172,6 +173,7 @@ export function KeepLibraryActions({
       </div>
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
+          {collaboration}
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
           {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
