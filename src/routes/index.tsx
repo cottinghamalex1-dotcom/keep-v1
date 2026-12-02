@@ -917,7 +917,7 @@ function KeepApp() {
       const prompt = project.messageParagraphs.join(" ").slice(0, 700);
       const timed = await transcribeTimedAudio(blob, mimeType, prompt, (completed, total) => {
         if (request === captionSyncToken.current) setCaptionSyncProgress({completed, total});
-      }, { troubleshooting, ...(checkpoint ? { checkpoint } : {}) });
+      }, { troubleshooting, expectedScript: project.messageParagraphs.join(" "), ...(checkpoint ? { checkpoint } : {}) });
       const cues = groupTimedWords(timed.words, project.captionWordsPerCue ?? 5);
       const trueDuration = timed.audioDurationSec > 0 ? timed.audioDurationSec : recordedDuration;
       if (!cues.length || captionTimingIsBroken(timed.words, cues, trueDuration)) {
