@@ -4,7 +4,8 @@ import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, releaseRemoteScript, listRemoteInvites, listRemoteMedia, revokeRemoteInvite, type RemoteInviteStatus, type RemoteMediaItem } from "@/lib/keep-remote";
 import type { KeepProject } from "@/lib/keep-project";
 import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
-import { getSpeakerParts } from "./keep-remote-script-approval";
+import { getSpeakerParts, matchesReview } from "./keep-remote-script-approval";
+import { KeepContributorNextStage, nextStageMessage } from "./keep-contributor-next-stage";
 export { getSpeakerParts } from "./keep-remote-script-approval";
 
 type Props = {
@@ -43,8 +44,9 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     window.addEventListener("focus",onFocus);
     return ()=>{window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
   },[refresh]);
-  const shareText=(name:string,url:string)=>
-    `Hi ${name}! ${creatorName.trim()||"I"} is making a special Keep for ${keepInvitationOccasion(project)} and would love your voice and a few photos or short video memories, if you have them. This private link walks you through the recording and sharing steps—no app or login needed: ${url}`;
+  const shareText=(name:string,url:string)=>reviewApprovedForAll
+    ? `${nextStageMessage(project,name,"record")}\n\n${url}`
+    : `Hi ${name}! ${creatorName.trim()||"I"} is making a special Keep for ${keepInvitationOccasion(project)} and would love your voice and a few photos or short video memories, if you have them. This private link walks you through the recording and sharing steps—no app or login needed: ${url}`;
   const invite=async(id:string,name:string,recordMyPart=false)=>{
     // Opening synchronously from the tap lets mobile Safari create the recording tab.
     // The invite is prepared asynchronously after the draft is safely saved.
@@ -131,6 +133,15 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     return s && s.total===getSpeakerParts(project,person.id).length && s.completed===s.total;
   }).length;
   const allReady=people.length>0 && readyCount===people.length;
+  const reviewApprovedForAll=!!project.collaborativeCreative&&people.length>1&&people.every(person=>{
+    const status=statuses.find(item=>item.contributorId===person.id);
+    return matchesReview(project,status,person.id)&&!!status?.approvedAt;
+  });
+  const readyToRecord=reviewApprovedForAll?people.slice(1).flatMap(person=>{
+    const status=statuses.find(item=>item.contributorId===person.id);
+    return status?.url&&status.total>0&&status.completed<status.total&&new Date(status.expiresAt).getTime()>Date.now()
+      ?[{id:person.id,name:person.name,url:status.url}]:[];
+  }):[];
   const navigationBusy=combining||mediaImporting||!!busyId;
   const goToStep=(next:number)=>{
     if(next===step||navigationBusy)return;
@@ -181,6 +192,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
         <input value={creatorName} onChange={e=>setCreatorName(e.target.value.slice(0,60))} placeholder="Your name"
           className="keep-premium-field mt-2 min-h-12 w-full px-4 text-[16px]" />
       </label>
+    <KeepContributorNextStage project={project} stage="record" recipients={readyToRecord}/>
     {project.collaborativeCreative&&statuses.some(s=>s.creativeStory?.completed&&!s.total)&&<button type="button" disabled={!!busyId} className="keep-message-actions__primary w-full" onClick={()=>void releaseAll()}><span>{busyId==="release"?"Sharing their words…":"Share speaking parts with contributors"}</span><ArrowRight size={19}/></button>}
     <div className="space-y-3">
       {people.map(person=>{

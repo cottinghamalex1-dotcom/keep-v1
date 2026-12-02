@@ -99,6 +99,34 @@ const groupProject={...newProject(),publicationId:"keep-id",recipientName:"Mom",
 const readyInvite=(id:string,name:string)=>({id:`invite-${id}`,contributorId:id,contributorName:name,total:1,completed:1,
   expiresAt:"2099-12-15T00:00:00Z",emailSent:false,mediaCount:0});
 
+it("prompts the creator to text each guest when all words are approved and recording unlocks",async()=>{
+  const recorded={...readyInvite("a","Alex"),reviewRequired:true,approvedAt:"2026-12-01",creativeBaseParts:[{index:0,text:"Happy birthday"}],parts:[{index:0,text:"Happy birthday"}]};
+  const guest={...readyInvite("b","Kristen"),completed:0,reviewRequired:true,approvedAt:"2026-12-01",creativeBaseParts:[{index:1,text:"You are loved"}],parts:[{index:1,text:"You are loved"}],url:"https://example.com/original-private"};
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[recorded,guest]});
+  render(<KeepRemoteInviteManager project={{...groupProject,collaborativeCreative:true,occasion:"Mother's Day"}} onContinue={vi.fn()} onCombine={vi.fn()}
+    onImportMedia={vi.fn()} combining={false} onBack={vi.fn()}/>);
+  const notify=await screen.findByRole("region",{name:"Notify contributors for recording"});
+  fireEvent.click(within(notify).getByRole("button",{name:"Text Kristen"}));
+  expect((screen.getByRole("textbox",{name:"Your message"}) as HTMLTextAreaElement).value).toContain("Mom on Mother's Day");
+  expect(screen.getByRole("link",{name:"Open text message"})).toHaveAttribute("href",expect.stringContaining(encodeURIComponent(guest.url)));
+  expect(createRemoteInvite).not.toHaveBeenCalled();
+});
+
+it("does not prompt for recording before every contributor approves, or after their voice is saved",async()=>{
+  const recorded={...readyInvite("a","Alex"),reviewRequired:true,approvedAt:"2026-12-01",creativeBaseParts:[{index:0,text:"Happy birthday"}],parts:[{index:0,text:"Happy birthday"}]};
+  const guest={...readyInvite("b","Kristen"),completed:0,reviewRequired:true,approvedAt:null,creativeBaseParts:[{index:1,text:"You are loved"}],parts:[{index:1,text:"You are loved"}],url:"https://example.com/original-private"};
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[recorded,guest]});
+  const view=render(<KeepRemoteInviteManager project={{...groupProject,collaborativeCreative:true}} onContinue={vi.fn()} onCombine={vi.fn()}
+    onImportMedia={vi.fn()} combining={false} onBack={vi.fn()}/>);
+  await screen.findByRole("region",{name:"Kristen’s recording"});
+  expect(screen.queryByRole("region",{name:"Notify contributors for recording"})).not.toBeInTheDocument();
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[recorded,{...guest,completed:1,approvedAt:"2026-12-01"}]});
+  fireEvent.click(screen.getByRole("button",{name:"Refresh"}));
+  await screen.findByText("Everyone’s voice is ready.");
+  expect(screen.queryByRole("region",{name:"Notify contributors for recording"})).not.toBeInTheDocument();
+  view.unmount();
+});
+
 it("shows only the active step, keeps the highlighted navigation, and allows photos while voices are pending",async()=>{
   vi.mocked(listRemoteInvites).mockResolvedValue({invites:[readyInvite("a","Alex")],notificationsEnabled:true});
   const onContinue=vi.fn(), onCombine=vi.fn();
