@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Users, ArrowRight } from "lucide-react";
+import { Users, ArrowRight, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { KeepCollaborationProgress } from "./keep-collaboration-space";
 import { fetchOwnerCollaboration, type CollaborationProgress } from "@/lib/keep-remote";
 
-export function KeepOwnerCollaboration({keepId,recipientName,compact=false}:{keepId:string;recipientName:string;compact?:boolean}) {
+export function KeepOwnerCollaboration({keepId,recipientName,compact=false,variant="default"}:{keepId:string;recipientName:string;compact?:boolean;variant?:"default"|"library"}) {
   const [open,setOpen]=useState(false);
   const [progress,setProgress]=useState<CollaborationProgress|null>(null);
   const [loading,setLoading]=useState(false);
@@ -29,8 +29,8 @@ export function KeepOwnerCollaboration({keepId,recipientName,compact=false}:{kee
   },[open,refresh]);
   return <>
     <button type="button" aria-label="Collaboration space" onClick={()=>{setProgress(null);setError("");setOpen(true);}}
-      className={compact?"grid size-10 shrink-0 place-items-center rounded-full border border-[#D8C9B8] bg-[#F5F0E8] text-[#77614C]":"flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-[#D8C9B8] bg-[#FFFDF9] px-4 text-sm font-medium text-[#65503F]"}>
-      {compact?<Users size={18}/>:<><span className="flex min-w-0 items-center gap-2"><Users size={17}/> Collaboration space</span><ArrowRight size={16}/></>}
+      className={variant==="library"?"keep-library-more-option":compact?"grid size-10 shrink-0 place-items-center rounded-full border border-[#D8C9B8] bg-[#F5F0E8] text-[#77614C]":"flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-[#D8C9B8] bg-[#FFFDF9] px-4 text-sm font-medium text-[#65503F]"}>
+      {variant==="library"?<><span className="keep-library-more-icon" aria-hidden="true"><Users className="size-4" strokeWidth={1.7}/></span><span className="keep-library-more-label">Collaboration space</span><ChevronRight className="keep-library-more-arrow" aria-hidden="true"/></>:compact?<Users size={18}/>:<><span className="flex min-w-0 items-center gap-2"><Users size={17}/> Collaboration space</span><ArrowRight size={16}/></>}
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1.5rem)] max-w-xl overflow-y-auto rounded-[24px] border-[#DCD1C4] bg-[#F7F5F2] p-4 text-[#30271F] sm:p-6">

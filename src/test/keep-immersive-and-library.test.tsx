@@ -113,6 +113,10 @@ describe("My Keeps illustrated cards",()=>{
     expect(edit).toHaveAttribute("href","/?edit=keep-1");
     fireEvent.click(more);
     const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    expect(collaboration).toHaveClass("keep-library-more-option");
+    expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Collaboration space");
+    expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-draft-actions__drawer")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
     expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
@@ -134,6 +138,10 @@ describe("My Keeps illustrated cards",()=>{
     }
     fireEvent.click(more);
     const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    expect(collaboration).toHaveClass("keep-library-more-option");
+    expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Collaboration space");
+    expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-library-more-panel")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
     expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
