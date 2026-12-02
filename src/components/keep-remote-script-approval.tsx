@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, Clipboard, RefreshCw, Share2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, RefreshCw, ShieldCheck } from "lucide-react";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { listRemoteInvites, shareScriptForReview, type RemoteInviteStatus, type RemoteScriptPart } from "@/lib/keep-remote";
 import type { KeepProject } from "@/lib/keep-project";
-import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
 import { transcriptParts } from "@/lib/keep-transcript-order";
+import { KeepContributorNextStage } from "./keep-contributor-next-stage";
 
 export function getSpeakerParts(project:KeepProject, contributorId:string):RemoteScriptPart[] {
   return transcriptParts(project).filter(part=>part.text.trim()&&part.speaker===contributorId)
@@ -47,6 +47,11 @@ export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:Ke
   const shared=loaded&&people.length>1&&people.every(person=>matchesReview(project,statusFor(person.id),person.id));
   const approved=people.filter(person=>matchesReview(project,statusFor(person.id),person.id)&&!!statusFor(person.id)?.approvedAt).length;
   const ready=shared&&approved===people.length;
+  const reviewers=shared?people.slice(1).flatMap(person=>{
+    const status=statusFor(person.id);
+    return matchesReview(project,status,person.id)&&!status?.approvedAt&&status?.url
+      ?[{id:person.id,name:person.name,url:status.url}]:[];
+  }):[];
   const legacyStarted=loaded&&!statuses.some(s=>s.reviewRequired)&&statuses.some(s=>s.completed>0);
   const publish=async()=>{
     if(busy)return;
@@ -60,15 +65,6 @@ export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:Ke
       setNotice("Your words are approved. Everyone can review their own words using their original private invitation.");
     }catch(e){setError(e instanceof Error?e.message:"Couldn't share the script. Try again.");}
     finally{setBusy(false);}
-  };
-  const remind=async(person:{id:string;name:string},mode:"share"|"copy")=>{
-    const url=statusFor(person.id)?.url;
-    if(!url)return;
-    const message=`Hi ${person.name}! Our Keep for ${keepInvitationOccasion(project)} is ready for your review. Please read, edit if you'd like, and approve your own words using this same private link. We'll record when everyone has approved.\n\n${url}`;
-    try{
-      if(mode==="share"&&navigator.share)await navigator.share({text:message});
-      else{await navigator.clipboard.writeText(message);setNotice("Review invitation copied.");}
-    }catch(e){if(!(e instanceof Error&&e.name==="AbortError"))setError("Couldn't share the invitation. Please try again.");}
   };
   const continueToVoices=async()=>{
     if(busy||!ready)return;
@@ -96,13 +92,14 @@ export function KeepRemoteScriptApproval({project,onBack,onContinue}:{project:Ke
       <div className="flex items-center justify-between gap-2"><strong className="text-sm font-medium">{loaded?`${approved} of ${people.length} approved`:"Checking approvals…"}</strong><button type="button" onClick={()=>void refresh()} className="flex items-center gap-1 text-xs text-[#6A5849]"><RefreshCw size={14}/> Refresh</button></div>
       <div role="progressbar" aria-label="Transcript approvals" aria-valuemin={0} aria-valuemax={people.length} aria-valuenow={approved} className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#E7DED3]"><div className="h-full rounded-full bg-[#867158]" style={{width:`${people.length?approved/people.length*100:0}%`}}/></div>
     </section>
+    <KeepContributorNextStage project={project} stage="review" recipients={reviewers}/>
     {people.map((person,index)=>{
       const status=statusFor(person.id);const current=matchesReview(project,status,person.id);const accepted=current&&!!status?.approvedAt;
       const parts=current&&status?.parts?status.parts:getSpeakerParts(project,person.id);
       return <section key={person.id} className="space-y-3 rounded-2xl border border-[#D8CCBF] bg-[#FFFDF9] p-4">
         <div className="flex items-center gap-3"><div className="grid size-10 shrink-0 place-items-center rounded-full border border-[#D7C9B9] bg-[#EEE5D9] font-display text-xl">{person.name.charAt(0).toUpperCase()}</div><div className="min-w-0 flex-1"><h2 className="font-display text-2xl">{person.name}{index===0&&<span className="font-sans text-xs text-muted-foreground"> (You)</span>}</h2><p className="text-xs text-muted-foreground">{parts.length} speaking {parts.length===1?"part":"parts"}</p></div><span className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium ${accepted?"bg-[#E7F1E5] text-[#437045]":"bg-[#EEEAE3] text-[#776454]"}`}>{accepted?<><Check size={12}/> Approved</>:current?"Awaiting approval":status?.reviewRequired?"Words changed":"Not shared"}</span></div>
         <details open={index===0&&!accepted?true:undefined} className="rounded-xl border border-[#E6DCD0] p-3 text-sm leading-6"><summary className="cursor-pointer text-xs font-medium text-[#6A5849]">Read {index===0?"my":person.name+"’s"} words</summary>{parts.map(part=><p className="mt-3 whitespace-pre-wrap" key={part.index}>{part.text}</p>)}</details>
-        {index>0&&current&&!accepted&&status?.url&&<div className="grid grid-cols-2 gap-2"><a href={status.url} target="_blank" rel="noopener noreferrer" className="keep-message-actions__primary col-span-2 w-full"><span>Review here</span><ArrowRight size={18}/></a><button type="button" className="keep-invite-action" onClick={()=>void remind(person,"share")}><Share2 size={16}/> Share review</button><button type="button" className="keep-invite-action keep-invite-action--copy" onClick={()=>void remind(person,"copy")}><Clipboard size={16}/> Copy invitation</button></div>}
+        {index>0&&current&&!accepted&&status?.url&&<a href={status.url} target="_blank" rel="noopener noreferrer" className="keep-message-actions__primary w-full"><span>Review here</span><ArrowRight size={18}/></a>}
       </section>;
     })}
     {error&&<p role="alert" className="rounded-xl bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error}</p>}
