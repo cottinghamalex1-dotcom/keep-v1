@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowRight, Check, Clipboard, RefreshCw, Share2, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./ui/dialog";
 import { KeepCreativeInterview, emptyStory } from "./keep-creative-interview";
-import { fetchCollaborativeDraft, type InterviewContext } from "@/lib/keep-ai";
+import { fetchCollaborativeDraft, suggestContributionOrder, type InterviewContext } from "@/lib/keep-ai";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, listRemoteInvites, type RemoteInviteStatus } from "@/lib/keep-remote";
 import type { CreativeStory, KeepProject } from "@/lib/keep-project";
@@ -42,7 +42,8 @@ function CombineProgress({ startedAt }: { startedAt: number }) {
 
 export function KeepCreativeCollaboration({project,onChange,onComplete,renderHeader}:{project:KeepProject;onChange:(change:Partial<KeepProject>)=>void;onComplete:(change:Partial<KeepProject>)=>void;renderHeader?:(onBack:(()=>void)|undefined,help:ReactNode)=>ReactNode}) {
   const people=project.contributors??[];
-  const remote=project.voiceRecordingLocation==="remote";
+  const independent=!!project.independentContributions;
+  const remote=independent||project.voiceRecordingLocation==="remote";
   const [active,setActiveState]=useState<string|null>(project.activeContributorId??null);
   const setActive=(id:string|null)=>{setActiveState(id);onChange({activeContributorId:id});};
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
@@ -59,16 +60,17 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
   const context:InterviewContext={recipientName:project.recipientName,relationship:project.relationship,occasion:project.occasion,occasionDetail:project.occasionDetail??"",intent:project.intent,recipientFeelings:project.recipientFeelings??[],answers:[]};
   const refresh=async()=>{if(!remote||!project.publicationId)return;try{setStatuses((await listRemoteInvites(project.publicationId)).invites);setRefreshError("");}catch{setRefreshError("Unable to refresh invitations right now. Please try again.");}};
   useEffect(()=>{if(!remote)return;void refresh();const timer=window.setInterval(()=>void refresh(),15000);const focus=()=>void refresh();window.addEventListener("focus",focus);return()=>{window.clearInterval(timer);window.removeEventListener("focus",focus);};},[remote,project.publicationId]);
-  const storyOf=(id:string,index:number):CreativeStory|undefined=>remote&&index>0?(statuses.find(s=>s.contributorId===id)?.creativeStory??people[index]?.story):people[index]?.story;
-  const ready=people.filter((p,i)=>storyOf(p.id,i)?.completed).length;
+  const storyOf=(id:string,index:number):CreativeStory|undefined=>remote&&(independent||index>0)?(statuses.find(s=>s.contributorId===id)?.creativeStory??people[index]?.story):people[index]?.story;
+  const completed=(id:string)=>{const status=statuses.find(s=>s.contributorId===id);return !!status?.selfDrafted&&!!status.approvedAt&&status.total>0&&status.completed===status.total;};
+  const ready=people.filter((p,i)=>independent?completed(p.id):storyOf(p.id,i)?.completed).length;
   const allReady=people.length>=2&&ready===people.length;
-  const selected=people.find(p=>p.id===active);
+  const selected=independent?undefined:people.find(p=>p.id===active);
   const save=async(story:CreativeStory)=>{
     const contributors=people.map(p=>p.id===active?{...p,relationship:story.relationship,story}:p);
     onChange({contributors,collaborativeCreative:true});
   };
   const invitationText=(name:string)=>`Hi ${name}! I'd love to create a Keep with you for ${keepInvitationOccasion(project)}. This private link lets you share your own memories, photos and voice. No account needed:`;
-  const prepareInvitation=async(id:string,name:string,mode:"share"|"copy")=>{
+  const prepareInvitation=async(id:string,name:string,mode:"share"|"copy"|"here")=>{
     setInvitation({id,name,mode,message:messageEdits[id]??invitationText(name),url:""});
     setBusy(id);setError("");setNotice("");setInviteError("");
     try{
@@ -82,7 +84,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
       if(!url){
         const person=people.find(p=>p.id===id)!;
         await saveCloudDraft({...project,stage:"collaboration",collaborativeCreative:true},session);
-        const result=await createRemoteInvite({keepId:project.publicationId,contributorId:id,contributorName:person.name,creatorName:people[0]?.name??"",recipientName:project.recipientName,occasion:project.occasion,parts:[],creative:true,relationship:person.relationship??""});
+        const result=await createRemoteInvite({keepId:project.publicationId,contributorId:id,contributorName:person.name,creatorName:people[0]?.name??"",recipientName:project.recipientName,occasion:project.occasion,parts:[],creative:true,relationship:person.relationship||(id===people[0]?.id?project.relationship:"")});
         url=result.url;
         await refresh();
       }
@@ -114,7 +116,18 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     try{
       const latest=remote&&project.publicationId?(await Promise.race([listRemoteInvites(project.publicationId),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("Unable to refresh contributor submissions. Please try again.")),8_000))])).invites:statuses;
       if(remote)setStatuses(latest);
-      const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??p.story:p.story}));
+      const contributors=people.map((p,i)=>({...p,story:remote&&(independent||i>0)?latest.find(s=>s.contributorId===p.id)?.creativeStory??p.story:p.story}));
+      if(independent){
+        const sections=people.flatMap(person=>{
+          const status=latest.find(s=>s.contributorId===person.id);
+          if(!status?.selfDrafted||!status.approvedAt||!status.parts?.length||status.total!==status.parts.length||status.completed!==status.total)throw new Error("Wait until every contributor has finished recording.");
+          return status.parts.map(part=>({id:person.id+":"+part.index,name:person.name,contributorId:person.id,index:part.index,text:part.text.trim()}));
+        });
+        const order=await suggestContributionOrder(sections.map(({id,name,text})=>({id,name,text})));
+        const ordered=order.map(id=>sections.find(part=>part.id===id)!);
+        onComplete({contributors,collaborativeCreative:true,independentContributions:true,voiceRecordingLocation:"remote",messageParagraphs:ordered.map(p=>p.text),paragraphSpeakers:ordered.map(p=>p.contributorId),contributionSourceIndexes:ordered.map(p=>p.index),messageSource:"ai",remoteReviewFinished:true,remoteInviteStep:1});
+        return;
+      }
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
       const {parts,sourceFallback}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
       if(sourceFallback)throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
@@ -133,15 +146,15 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     <header><p className="eyebrow">CREATING TOGETHER</p><h1 className="mt-2 font-display text-[clamp(36px,9vw,48px)] leading-tight">Every story matters.</h1><p className="mt-3 text-sm leading-6 text-muted-foreground">{remote?"Share memories on this device or invite contributors from anywhere.":"Take turns sharing your own memories on this device."}</p></header>
     <KeepSharedIntention message={project.intent} feelings={project.recipientFeelings} note="Everyone brings their own perspective to this shared gift." />
     <div className="rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-4">
-      <p className="eyebrow mb-2">YOUR COLLABORATION</p><h2 className="font-display text-2xl mb-2">{allReady?"Ready to bring it together":"Share your memories"}</h2><p className="mb-4 text-xs leading-5 text-muted-foreground">{allReady?"Everyone has contributed. Create your shared message next.":"Everyone shares their own words first. Next, you’ll review the shared message and record your voices."}</p><div className="flex items-center justify-between gap-3"><span aria-live="polite" className="text-sm font-medium">{ready} of {people.length} stories submitted</span>{remote&&<button className="flex items-center gap-1 text-xs" type="button" disabled={!!busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button>}</div>
+      <p className="eyebrow mb-2">YOUR COLLABORATION</p><h2 className="font-display text-2xl mb-2">{allReady?"Ready to bring it together":"Share your memories"}</h2><p className="mb-4 text-xs leading-5 text-muted-foreground">{independent?(allReady?"Everyone’s words and voices are saved. Bring the recordings together.":"Each person can complete their own words, voice and optional moments in one sitting."):(allReady?"Everyone has contributed. Create your shared message next.":"Everyone shares their own words first. Next, you’ll review the shared message and record your voices.")}</p><div className="flex items-center justify-between gap-3"><span aria-live="polite" className="text-sm font-medium">{ready} of {people.length} {independent?"contributions complete":"stories submitted"}</span>{remote&&<button className="flex items-center gap-1 text-xs" type="button" disabled={!!busy} onClick={()=>void refresh()}><RefreshCw size={14}/> Refresh</button>}</div>
       <div role="progressbar" aria-label="Stories submitted" aria-valuemin={0} aria-valuemax={people.length||1} aria-valuenow={ready} className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#E7DED3]"><div className="h-full rounded-full bg-[#867158]" style={{width:`${people.length?ready/people.length*100:0}%`}}/></div>
     </div>
-    {people.map((p,i)=>{const story=storyOf(p.id,i);const local=!remote||i===0;const status=statuses.find(s=>s.contributorId===p.id);return <section key={p.id} className="space-y-3 rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-4">
-      <div className="flex items-center gap-3"><div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#EEE5D9] font-display text-xl">{p.name.charAt(0).toUpperCase()}</div><div className="min-w-0 flex-1"><h2 className="font-display text-2xl">{p.name} {i===0&&<span className="font-sans text-xs text-muted-foreground">(You)</span>}</h2><p className="text-xs text-muted-foreground">{story?.relationship||p.relationship||"Contributor"}</p></div><span className="rounded-full bg-[#EEEAE3] px-2.5 py-1 text-[11px]">{story?.completed?"Submitted ✓":(story?.answers.length||story?.written?.trim()||story?.question)?"In progress":status?"Invited":"Not started"}</span></div>
-      {!story?.completed&&<p className="text-xs leading-5 text-muted-foreground">{local?"Share your own memories by answering questions or writing in your own words.":status?"Waiting for their memories. You can resend the same private invitation.":"Send a private invitation so they can contribute from their own device."}</p>}
-      {local?<button className="keep-message-actions__primary w-full" type="button" disabled={!!busy} onClick={()=>setActive(p.id)}><span>{story?.completed?"Review my memories":(story?.answers.length||story?.written?.trim()||story?.question)?"Continue my memories":"Start"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>:!story?.completed&&
+    {people.map((p,i)=>{const story=storyOf(p.id,i);const local=!independent&&(!remote||i===0);const status=statuses.find(s=>s.contributorId===p.id);return <section key={p.id} className="space-y-3 rounded-2xl border border-[#DDD5CB] bg-[#FFFDF9] p-4">
+      <div className="flex items-center gap-3"><div className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#EEE5D9] font-display text-xl">{p.name.charAt(0).toUpperCase()}</div><div className="min-w-0 flex-1"><h2 className="font-display text-2xl">{p.name} {i===0&&<span className="font-sans text-xs text-muted-foreground">(You)</span>}</h2><p className="text-xs text-muted-foreground">{story?.relationship||p.relationship||"Contributor"}</p></div><span className="rounded-full bg-[#EEEAE3] px-2.5 py-1 text-[11px]">{independent?(completed(p.id)?"Complete ✓":status?.approvedAt?"Recording":status?.total?"Reviewing words":story?.completed?"Preparing words":status?"Invited":"Not started"):story?.completed?"Submitted ✓":(story?.answers.length||story?.written?.trim()||story?.question)?"In progress":status?"Invited":"Not started"}</span></div>
+      {(!independent&&!story?.completed)&&<p className="text-xs leading-5 text-muted-foreground">{local?"Share your own memories by answering questions or writing in your own words.":status?"Waiting for their memories. You can resend the same private invitation.":"Send a private invitation so they can contribute from their own device."}</p>}
+      {local?<button className="keep-message-actions__primary w-full" type="button" disabled={!!busy} onClick={()=>setActive(p.id)}><span>{story?.completed?"Review my memories":(story?.answers.length||story?.written?.trim()||story?.question)?"Continue my memories":"Start"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>:(independent?!completed(p.id):!story?.completed)&&
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className="keep-message-actions__primary col-span-2 w-full" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"here")}><span>Share memories here</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>
+          <button type="button" className="keep-message-actions__primary col-span-2 w-full" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"here")}><span>{independent?(i===0?"Complete my contribution":"Contribute on this device"):"Share memories here"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={18}/></span></button>
           <button type="button" className="keep-invite-action" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"share")}><Share2 size={16} aria-hidden="true"/>Share invitation</button>
           <button type="button" className="keep-invite-action keep-invite-action--copy" disabled={!!busy} onClick={()=>void prepareInvitation(p.id,p.name,"copy")}><Clipboard size={16} aria-hidden="true"/>Copy invitation</button>
         </div>}
@@ -176,6 +189,6 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     {(error||refreshError)&&<p role="alert" className="rounded-xl bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error||refreshError}</p>}
     <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":project.collaborativeCreative&&project.messageParagraphs.length?"Regenerate transcript":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
     {busy==="combine"&&combineStartedAt!==null&&<CombineProgress startedAt={combineStartedAt}/>}
-    <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted-foreground">{ready===people.length?<Check size={15}/>:<Users size={15}/>} {ready===people.length?"Everyone’s story is ready.":"Once everyone has contributed, we’ll create your shared message."}</p>
+    <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted-foreground">{ready===people.length?<Check size={15}/>:<Users size={15}/>} {independent?(allReady?"Every contribution is complete.":"No one needs to wait to finish their own contribution."):(ready===people.length?"Everyone’s story is ready.":"Once everyone has contributed, we’ll create your shared message.")}</p>
   </div></>;
 }
