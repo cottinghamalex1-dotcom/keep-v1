@@ -84,7 +84,7 @@ describe("creative collaboration",()=>{
     expect(screen.getByRole("button",{name:"Bring our stories together"})).toBeEnabled();
   });
 
-  it("allows review of originals when AI cannot reliably weave them",async()=>{
+  it("blocks raw fallback and regenerates from saved contributions without resubmission",async()=>{
     const people=[
       {id:"alex",name:"Alex",relationship:"husband",story:{relationship:"husband",written:"My words",answers:[],completed:true}},
       {id:"diane",name:"Diane",relationship:"mom",story:{relationship:"mom",written:"Her words",answers:[],completed:true}},
@@ -95,9 +95,17 @@ describe("creative collaboration",()=>{
     ]});
     render(<KeepCreativeCollaboration project={{...newProject(),contributors:people}} onChange={()=>{}} onComplete={complete}/>);
     fireEvent.click(screen.getByRole("button",{name:"Bring our stories together"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Everyone’s submitted words are safe");
+    expect(complete).not.toHaveBeenCalled();
+    expect(screen.getByText("2 of 2 stories submitted")).toBeInTheDocument();
+    vi.mocked(fetchCollaborativeDraft).mockResolvedValueOnce({sourceFallback:false,parts:[
+      {contributorId:"alex",text:"I love you deeply."},{contributorId:"diane",text:"I am so proud of you."},
+    ]});
+    fireEvent.click(screen.getByRole("button",{name:"Bring our stories together"}));
     await waitFor(()=>expect(complete).toHaveBeenCalledWith(expect.objectContaining({
-      messageSource:"own",messageParagraphs:["My words","Her words"],paragraphSpeakers:["alex","diane"],
+      messageSource:"ai",messageParagraphs:["I love you deeply.","I am so proud of you."],paragraphSpeakers:["alex","diane"],remoteReviewFinished:false,
     })));
+    expect(vi.mocked(fetchCollaborativeDraft).mock.calls[1]?.[1].map(p=>p.story.written)).toEqual(["My words","Her words"]);
   });
 
   it("uses the trailing icon slot for all primary actions on the remote collaboration screen",()=>{

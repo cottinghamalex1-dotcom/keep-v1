@@ -625,7 +625,7 @@ export async function fetchCollaborativeDraft(ctx: InterviewContext, people: Cre
     const transient = error instanceof KeepAiHttpError
       ? [500, 502, 503, 504].includes(error.status)
       : error instanceof TypeError || (error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name));
-    if (!transient) throw new Error("We couldn’t prepare the shared message. Please check that everyone has submitted their words and try again.");
+    if (!transient) throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
     try {
       await new Promise(resolve => setTimeout(resolve, 750));
       result = await request();
@@ -634,7 +634,8 @@ export async function fetchCollaborativeDraft(ctx: InterviewContext, people: Cre
     }
   }
   const ids = new Set(people.map(person=>person.id));
+  if (result?.sourceFallback === true) throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
   const parts = result?.parts;
   if (!Array.isArray(parts) || parts.length>16 || parts.some(part=>!part||!ids.has(part.contributorId)||typeof part.text!=="string"||!part.text.trim()) || people.some(person=>!parts.some(part=>part.contributorId===person.id))) throw new Error("We couldn’t preserve every voice in the shared message. Everyone’s submitted words are still safe. Please try again.");
-  return {parts:parts.map(part=>({contributorId:part.contributorId,text:part.text.trim()})),sourceFallback:result.sourceFallback===true};
+  return {parts:parts.map(part=>({contributorId:part.contributorId,text:part.text.trim()})),sourceFallback:false};
 }

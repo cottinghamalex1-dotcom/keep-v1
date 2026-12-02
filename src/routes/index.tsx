@@ -417,7 +417,7 @@ function KeepApp() {
       // A creator returning from their own contribution link should land on
       // shared moments, not repeat approved words or record a second time.
       // Recheck the exact current script and recording status after restoration.
-      if (collaborationFinishRequested && next?.active && next.collaborativeCreative &&
+      if (collaborationFinishRequested && next?.active && next.collaborativeCreative && next.messageSource !== "own" &&
           usesRemoteRecording(next) && !next.restoreIncomplete && next.messageParagraphs.length &&
           (!next.finalVoiceRecording || next.stage === "remoteInvite")) {
         next = { ...next, stage: "remoteInvite" };
@@ -442,7 +442,7 @@ function KeepApp() {
       }
       if (resumeRequested) {
         if (!next?.active) { setResumeError("There isn't a saved draft to continue yet."); return; }
-        const stage = resumeKeepRecordingFlow(next, finalTouchesRequested, editorRequested) as Screen;
+        const stage = (next.collaborativeCreative && next.messageSource === "own" && !next.finalVoiceRecording && ["message","remoteInvite","groupRecord","record","recordPrep"].includes(next.stage) ? "message" : resumeKeepRecordingFlow(next, finalTouchesRequested, editorRequested)) as Screen;
         // Open the editor on an explicit Edit click, then let refreshes resume
         // the current checkpoint (including an interrupted final save).
         if (editorRequested && stage === "editor" && next.publicationToken && next.publicationId) {
@@ -2463,10 +2463,12 @@ function KeepApp() {
         }}
       />
     </>}
-    {screen === "message" && <>{top()}
+    {screen === "message" && project.collaborativeCreative && project.messageSource === "own" && <>{top()}<div className="mx-auto max-w-[650px] space-y-5 px-7 pb-12 pt-9">{title("", "Let’s finish your message.", "Everyone’s answers are saved. Keep needs to turn them into a written transcript before anyone approves or records.")}<button type="button" className="keep-message-actions__primary w-full" onClick={()=>go("collaboration")}><span>Regenerate transcript</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button></div></>}
+    {screen === "message" && !(project.collaborativeCreative && project.messageSource === "own") && <>{top()}
       <div className="keep-message-review mx-auto max-w-[650px] px-7 pb-32 pt-9">
-        {title("", project.messageSource === "own" ? "Your message." : "Your message is ready.", isTogether ? project.collaborativeCreative ? project.messageSource === "own" ? "Keep couldn’t weave your stories automatically, so everyone’s original words are together here. Review and refine them before recording." : "Everyone’s memories are woven into one story. Review each person’s own words before recording." : "Make these words your own, or let Keep AI help. Choose who reads each paragraph, adding or splitting paragraphs when the speaker changes. Record each part separately." : "These are your words. Make them yours, or let Keep help you shape them.")}
+        {title("", project.messageSource === "own" ? "Your message." : "Your message is ready.", isTogether ? project.collaborativeCreative ? "Everyone’s stories are woven into one message. Review each person’s words before recording." : "Make these words your own, or let Keep AI help. Choose who reads each paragraph, adding or splitting paragraphs when the speaker changes. Record each part separately." : "These are your words. Make them yours, or let Keep help you shape them.")}
         {isTogether&&!project.collaborativeCreative&&!hasSavedVoice(project)&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Create this Keep together · gather everyone’s memories <ArrowRight size={18}/></button>}
+        {project.collaborativeCreative&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Regenerate transcript <Sparkles size={18}/></button>}
         <KeepLengthGuide text={project.messageParagraphs.join(" ")} className="mb-6" />
         <button type="button" onClick={openAskKeep} className="group mb-6 flex min-h-[82px] w-full items-center gap-4 rounded-2xl border border-[#C5B6A1] bg-[#28231F] px-5 text-left text-[#FAF8F5] shadow-[0_10px_26px_rgba(38,31,25,.13)] transition-transform active:scale-[.99]">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-[#C9B69C]/40 bg-[#C9B69C]/15"><Sparkles className="size-6 text-[#E7D4B7]" strokeWidth={1.6}/></span>
