@@ -12,6 +12,8 @@ export type CheckoutKeep = {
   id: string;
   recipient_name: string;
   recipient_token: string;
+  /** Resolved, owner-verified cover for this session only. */
+  completionCoverUrl?: string;
   published_project: {
     musicMood: string;
     audioMix?: { musicMuted?: boolean };
@@ -52,7 +54,9 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   if(!resolved?.project?.voiceUrl || !resolved.project.memories?.length ||
     resolved.project.memories.some((moment:{url?:string})=>!moment.url))
     throw new Error("Your saved Keep could not be verified. Return to your editor or try again.");
-  return keep;
+  const photos = resolved.project.memories.filter((moment: {kind?: string; url?: string}) => moment.kind === "image" && !!moment.url);
+  const cover = photos.find((moment: {id?: string}) => moment.id === resolved.project.coverPhotoId) ?? photos[0];
+  return { ...keep, completionCoverUrl: cover?.url };
 }
 
 export function checkoutVoiceCount(keep: CheckoutKeep): number {

@@ -1,14 +1,14 @@
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { Check, Download, Loader2, PenLine, RotateCcw } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Download, Loader2, PenLine, Play, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { publicationRequest } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { loadCheckoutKeep, type CheckoutKeep } from "@/lib/keep-checkout";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
 
 export const Route = createFileRoute("/checkout")({
-  head: () => ({ meta: [{ title: "Keep — Finish your Keep" }, { name: "robots", content: "noindex, nofollow" }] }),
+  head: () => ({ meta: [{ title: "Keep — Your Keep is ready" }, { name: "robots", content: "noindex, nofollow" }] }),
   component: CheckoutRoute,
 });
 
@@ -26,8 +26,8 @@ function CheckoutRoute() {
     return () => controller.abort();
   }, [attempt]);
   return <main className="min-h-dvh bg-background text-foreground">
-    <div className="mx-auto w-full max-w-xl px-6 pb-12 pt-9">
-      <header className="mb-8 flex items-center justify-between border-b border-border/60 pb-6"><span className="keep-wordmark">Keep</span><KeepCreativeHelp stage="checkout" issue={error?"Saving":undefined} onRetry={error?()=>setAttempt(a=>a+1):undefined}/></header>
+    <div className="mx-auto w-full max-w-xl px-5 pb-[max(32px,env(safe-area-inset-bottom))] pt-7 sm:px-8">
+      <header className="mb-8 flex items-center justify-between sm:mb-10"><span className="keep-wordmark">Keep</span><KeepCreativeHelp stage="checkout" issue={error?"Saving":undefined} onRetry={error?()=>setAttempt(a=>a+1):undefined}/></header>
       {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} /> : error ? <div role="alert" className="space-y-4 rounded-2xl border border-border p-6 text-center">
         <p>{error}</p>
         <button type="button" onClick={() => setAttempt(a => a + 1)} className="keep-premium-action flex min-h-12 w-full items-center justify-center gap-2 px-4 text-sm"><RotateCcw className="size-4" /> Try again</button>
@@ -38,18 +38,45 @@ function CheckoutRoute() {
 }
 
 export function KeepSaveAndPurchase({ keep }: { keep: CheckoutKeep }) {
-  return <div className="space-y-6">
-    <div className="flex items-center gap-2 text-xs font-medium text-[#47715B]" role="status"><Check className="size-4" /> Your finished Keep is saved.</div>
-    <a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-[#D8CCBE] bg-[#FFFCF8] px-4 py-3 text-sm text-[#594A3B]">
-      <PenLine className="size-5 shrink-0" aria-hidden="true" />
-      <span><strong className="block font-medium">Edit opening, closing &amp; card</strong><small className="mt-1 block text-xs text-muted-foreground">Review your final words and card design</small></span>
-    </a>
-    <SavedKeepLinks keep={keep} />
-    <div className="flex justify-center gap-5 text-xs text-muted-foreground">
-      <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="underline">Back to editor</a>
-      <a href="/app" className="underline">My Keeps</a>
+  const name = keep.recipient_name?.trim();
+  return <section aria-labelledby="keep-completion-heading" className="space-y-7">
+    <header className="mx-auto max-w-md text-center">
+      <div role="status" className="mb-4 inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[.21em] text-[#625c51]">
+        <span className="flex size-6 items-center justify-center rounded-full border border-[#c9bfb1]"><Check className="size-3.5" aria-hidden="true" /></span>
+        Saved to your account
+      </div>
+      <h1 id="keep-completion-heading" className="font-display text-[clamp(38px,10vw,60px)] leading-[1.02] tracking-[-.045em] [text-wrap:balance]">Your Keep is ready.</h1>
+      <p className="mx-auto mt-3 max-w-[31ch] text-sm leading-relaxed text-muted-foreground">You’ve created something only you could give.</p>
+    </header>
+
+    <div className="relative isolate flex min-h-[270px] flex-col justify-end overflow-hidden rounded-[22px] bg-[#24211e] p-5 text-[#faf7f1] shadow-[0_12px_32px_-16px_rgba(28,23,18,.48)] sm:min-h-[330px] sm:p-7">
+      {keep.completionCoverUrl && <img src={keep.completionCoverUrl} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" onError={event=>{event.currentTarget.style.display="none";}} />}
+      <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-b from-black/10 via-black/35 to-black/90" />
+      <div className="mb-6">
+        <p className="text-[10px] font-medium uppercase tracking-[.24em] text-[#f4ede2]/85">{name ? "A Keep for" : "Made with love"}</p>
+        <p className="mt-2 break-words font-display text-[clamp(34px,9vw,54px)] leading-[1.05] tracking-[-.025em]">{name || "Someone special"}</p>
+      </div>
+      <a href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`} target="_blank" rel="noreferrer"
+        className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> Experience your Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      </a>
     </div>
-  </div>;
+
+    <SavedKeepLinks keep={keep} />
+
+    <nav aria-label="Manage your finished Keep" className="border-t border-border/70 pt-3">
+      <p className="mb-2 text-[10px] font-medium uppercase tracking-[.2em] text-muted-foreground">Make it yours</p>
+      <a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 items-center gap-3 border-b border-border/60 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+        <PenLine className="size-[18px] shrink-0 text-[#706456]" aria-hidden="true" />
+        <span className="min-w-0 flex-1">Edit opening, closing &amp; card</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </a>
+      <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="flex min-h-14 items-center gap-3 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+        <SlidersHorizontal className="size-[18px] shrink-0 text-[#706456]" aria-hidden="true" /><span className="min-w-0 flex-1">Back to editor</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      </a>
+      <a href="/app" className="mt-4 flex min-h-12 items-center justify-center rounded-xl border border-border text-sm font-medium transition-colors hover:bg-white/50 focus-visible:outline-2 focus-visible:outline-offset-2">My Keeps</a>
+    </nav>
+    <p className="text-center font-display text-lg italic text-muted-foreground">Some things are worth keeping.</p>
+  </section>;
 }
 
 
@@ -66,10 +93,11 @@ function SavedKeepLinks({keep}: {keep: CheckoutKeep}) {
       .catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
   }, [open, loaded, keep.recipient_token]);
-  return <details className="rounded-xl border border-border p-4" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary className="cursor-pointer text-sm">Experience your Keep &amp; share its link</summary>
-    <a href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`} target="_blank" rel="noreferrer" className="my-4 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-border text-sm font-medium">Experience your Keep</a>
+  return <div className="space-y-3">
     <ViewingLink token={keep.recipient_token} />
-    {archive && <a href={archive} target="_blank" rel="noreferrer" className="mt-4 flex min-h-11 items-center justify-center gap-2 text-sm"><Download className="size-4" /> Download previously saved film</a>}
-  </details>;
+    <details onToggle={e=>setOpen(e.currentTarget.open)} className="text-xs text-muted-foreground">
+      <summary className="cursor-pointer py-2">Previously saved film</summary>
+      {!loaded ? <p className="py-2" role="status">Checking for an archive…</p> : archive ? <a href={archive} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2 text-sm"><Download className="size-4" aria-hidden="true" /> Download previously saved film</a> : <p className="py-2">No downloadable archive is available. Your Keep can still be viewed and shared.</p>}
+    </details>
+  </div>;
 }
