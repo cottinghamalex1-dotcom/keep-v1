@@ -2,16 +2,16 @@ import { describe,expect,it } from "vitest";
 import { remoteMomentGuide, remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 
 describe("remote contributor photo/video targets",()=>{
-  it("splits the creator's default 19–31 moments across two remote voices",()=>{
-    expect(remoteMomentGuide(0,2)).toMatchObject({people:2,totalMin:19,totalMax:31,min:10,max:16});
+  it("splits the creator's adaptive default across two remote voices",()=>{
+    expect(remoteMomentGuide(0,2)).toMatchObject({people:2,totalMin:24,totalMax:40,min:12,max:20});
   });
-  it("splits the same target across three voices instead of giving everyone the total",()=>{
-    expect(remoteMomentGuide(0,3)).toMatchObject({people:3,totalMin:19,totalMax:31,min:7,max:11});
+  it("scales the target across three voices instead of giving everyone the total",()=>{
+    expect(remoteMomentGuide(0,3)).toMatchObject({people:3,totalMin:28,totalMax:47,min:10,max:16});
   });
   it("uses the real message length to match creator photo guidance",()=>{
     const guide=remoteMomentGuide(390,3);
-    expect(guide.totalMin).toBe(Math.ceil(Math.round(390*60/195)/5));
-    expect(guide.totalMax).toBe(Math.ceil(Math.round(390*60/195)/3));
+    expect(guide.totalMin).toBe(Math.ceil(Math.round(390*60/125)/5));
+    expect(guide.totalMax).toBe(Math.ceil(Math.round(390*60/125)/3));
     expect(guide.min).toBe(Math.ceil(guide.totalMin/3));
     expect(guide.max).toBe(Math.ceil(guide.totalMax/3));
   });

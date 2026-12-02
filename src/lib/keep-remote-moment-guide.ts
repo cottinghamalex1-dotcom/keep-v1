@@ -7,7 +7,7 @@ export function remoteMomentGuide(totalWordCount:number, contributorCount:number
   const seconds=estimateKeepSeconds(Math.max(0,Number.isFinite(totalWordCount)?totalWordCount:0));
   // Match the creator's suggested-moments calculation (one moment per 3–5s).
   // Fallback for a Keep whose total script is not yet available.
-  const {min:totalMin,max:totalMax}=keepMomentGuide(seconds);
+  const {min:totalMin,max:totalMax}=keepMomentGuide(seconds, people);
   return {
     people,totalMin,totalMax,
     min:Math.min(REMOTE_MEDIA_LIMIT,Math.ceil(totalMin/people)),

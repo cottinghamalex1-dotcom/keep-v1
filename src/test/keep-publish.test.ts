@@ -152,7 +152,7 @@ describe('Publishing a Keep',()=>{
    vi.mocked(activeKeepSession).mockResolvedValue(null);
    await expect(publishKeep(project(),id,()=>{})).rejects.toThrow('Sign in');expect(fetch).not.toHaveBeenCalled();
  });
- it('uses a stable production URL rather than a preview hostname',()=>{expect(viewingLink('abc')).toBe('https://keep-v1.vercel.app/recipient?keep=abc');});
+ it('uses a stable production URL rather than a preview hostname',()=>{expect(viewingLink('abc')).toBe('https://open.mykeepcard.com/recipient?keep=abc');});
  it('rejects cross-owner, cross-Keep and traversal storage paths',()=>{
    const valid=manifestSchema.parse({...publicationSettings(project()),voicePath:`${owner}/publications/${id}/version/voice`,memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]});
    expect(ownedPaths(valid,owner,id)).toHaveLength(2);

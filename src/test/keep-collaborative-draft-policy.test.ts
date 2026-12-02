@@ -14,13 +14,13 @@ describe("shared draft safeguards", () => {
     expect(budget.every(person => person.maxWords >= 32)).toBe(true);
   });
 
-  it("never accepts an omitted speaker or an overlong shared result", () => {
+  it("never accepts an omitted speaker, but does not reject length alone", () => {
     const budget = allocateStoryBudgets(people, 350);
     expect(draftProblems([{ contributorId: "alex", text: "Only Alex." }], budget, 350)).toContain(
       "Contributor diane is missing a speaking turn."
     );
     const long = Array.from({ length: 360 }, () => "word").join(" ");
-    expect(draftProblems(people.map(p => ({ contributorId: p.id, text: long })), budget, 350).length).toBeGreaterThan(0);
+    expect(draftProblems(people.map(p => ({ contributorId: p.id, text: long })), budget, 350)).toEqual([]);
   });
 
   it("keeps original source available for recovery, not as an approved transcript", () => {

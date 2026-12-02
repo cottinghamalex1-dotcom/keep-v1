@@ -7,7 +7,7 @@ import { fetchCreativeQuestion, transcribeAudio, type InterviewContext } from "@
 import type { CreativeStory } from "@/lib/keep-project";
 import { clearGuestDraft,draftFingerprint,readGuestDraft,saveGuestDraft } from "@/lib/keep-guest-draft";
 import { useRecorder } from "@/hooks/use-recorder";
-import { keepContributorWordGuide, KEEP_TARGET_LENGTH } from "@/lib/keep-length";
+import { keepContributorWordGuide, keepLengthPolicy } from "@/lib/keep-length";
 
 export const emptyStory=(relationship=""):CreativeStory=>({relationship,answers:[],completed:false});
 const primary="keep-message-actions__primary w-full";
@@ -103,7 +103,7 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
     const saved=result??next;
     setSavedBase(draftFingerprint(saved));setDraft(saved);setRelationshipConfirmed(true);
   });
-  const question=async(answers:CreativeStory["answers"])=>fetchCreativeQuestion({...context,relationship:draft.relationship,contributors:[],answers},name);
+  const question=async(answers:CreativeStory["answers"])=>fetchCreativeQuestion({...context,relationship:draft.relationship,contributors:[],contributorCount,answers},name);
   const advance=()=>void run("saving",async()=>{
     const answers=[...draft.answers,{question:draft.question!,transcript:answer.trim()}];
     if(answers.length>=5){await save({...draft,answers,question:undefined,completed:true});onDone();return;}
@@ -168,7 +168,7 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
     {mode==="written"&&<div className="keep-creative-interview__question">
       <div id={writingGuideId} className="keep-creative-interview__writing-guide">
         <h3>A little guidance.</h3>
-        <p>Aim for <strong>{wordGuide.min}–{wordGuide.max} words</strong> as your share of the whole {KEEP_TARGET_LENGTH} finished Keep. This is a guide, not a limit. Share a specific memory, what they mean to you, and something you’ve always wanted them to know. Your words don’t have to be perfect.</p>
+        <p>Aim for <strong>{wordGuide.min}–{wordGuide.max} words</strong> as your share of the group’s roughly {keepLengthPolicy(contributorCount).targetLength} spoken Keep. This is a guide, not a limit. Share a specific memory, what they mean to you, and something you’ve always wanted them to know. Your words don’t have to be perfect.</p>
       </div>
       <textarea aria-label="Your own words" aria-describedby={writingGuideId} value={draft.written??""} maxLength={12000} rows={8} className={field} onChange={e=>setDraft({...draft,written:e.target.value})} placeholder="A memory, a thank you, something you have always wanted to say…" disabled={busy}/>
       {phase?<InterviewTransition phase={phase}/>:<button type="button" className={primary} disabled={!draft.relationship.trim()||!draft.written?.trim()} onClick={()=>void run("saving",async()=>{await save({...draft,completed:true});onDone();})}><span>Submit my words</span>{actionIcon(<ArrowRight size={18}/>)}</button>}

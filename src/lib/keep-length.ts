@@ -1,14 +1,14 @@
 /** Keep's preferred spoken length is a flexible guideline, never a limit. */
 // Most creators read their words briskly; a cautious estimate is more useful
 // than promising a longer finished recording. Actual timing comes from the audio.
-import { KEEP_WORDS_PER_MINUTE, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_MIN_SECONDS, KEEP_TARGET_MAX_SECONDS, KEEP_TARGET_LENGTH, KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS } from "../../supabase/functions/keep-ai/length-policy";
+import { keepLengthPolicy, KEEP_WORDS_PER_MINUTE, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_LENGTH, KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS } from "../../supabase/functions/keep-ai/length-policy";
 export * from "../../supabase/functions/keep-ai/length-policy";
 
 /** Match the guide to actual narration when available; otherwise use the middle of the target. */
-export function keepMomentGuide(seconds?: number) {
+export function keepMomentGuide(seconds?: number, contributorCount = 1) {
   const duration = seconds && Number.isFinite(seconds) && seconds > 0
     ? seconds
-    : (KEEP_TARGET_MIN_SECONDS + KEEP_TARGET_MAX_SECONDS) / 2 - KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS;
+    : (keepLengthPolicy(contributorCount).minSeconds + keepLengthPolicy(contributorCount).targetSeconds) / 2;
   return { min: Math.ceil(duration / 5), max: Math.ceil(duration / 3), ideal: Math.max(1, Math.round(duration / 4)) };
 }
 
