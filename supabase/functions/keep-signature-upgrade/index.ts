@@ -8,7 +8,7 @@ const webhookSecret = settings("STRIPE_SIGNATURE_UPGRADE_WEBHOOK_SECRET");
 const upgradePrice = settings("STRIPE_PRICE_SIGNATURE_UPGRADE");
 const stripe = secret ? new Stripe(secret, { httpClient: Stripe.createFetchHttpClient() }) : null;
 const admin = createClient(settings("SUPABASE_URL"), settings("SUPABASE_SERVICE_ROLE_KEY"), { auth: { persistSession: false } });
-const site = (settings("KEEP_SITE_URL") || "https://keep-v1.vercel.app").replace(/\/$/, "");
+const site = "https://app.mykeepcard.com";
 const origins = new Set([site, "http://localhost:5173"]);
 const enabled = !!(stripe && webhookSecret && upgradePrice && settings("KEEP_STRIPE_CHECKOUT_ENABLED") === "true" &&
   settings("KEEP_SIGNATURE_UPGRADE_ENABLED") === "true" && settings("KEEP_STRIPE_TAX_VERIFIED") === "true" &&
