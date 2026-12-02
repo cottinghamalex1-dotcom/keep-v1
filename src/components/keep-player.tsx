@@ -142,21 +142,14 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     return () => window.clearTimeout(timer);
   }, [audioUrl, silentClosing, playing, onFinish]);
 
-  // A first photograph starts its single camera move when it becomes visible:
-  // the dedication dissolve (recipient) or the musical lead-in (preview).
-  // Keep the same duration and clock on BOTH sides of voice start. Switching
-  // from a free-running CSS zoom to narration time at zero snapped the image
-  // back to its initial crop just as the voice came in.
-  const photoLeadSeconds = audioUrl && scene === 0 && items[0]?.kind === "image"
-    ? (cinematicOpening ? KEEP_OPENING_PHOTO_FADE_SECONDS : introSeconds)
-    : 0;
-  const targetSceneSeconds = (sceneDuration(items, Math.max(0, scene), audioUrl ? masterDuration : undefined) || 7)
-    + photoLeadSeconds;
+  // The first photograph is already framed and decoded under the cover.
+  // Hold its exact starting camera through the music-only dedication; the
+  // shared live camera eases in only after narration begins. Do not switch
+  // between an intro-clock zoom and a narration-clock zoom at the dissolve.
+  const targetSceneSeconds = sceneDuration(items, Math.max(0, scene), audioUrl ? masterDuration : undefined) || 7;
   const visualSceneElapsed = audioUrl
-    ? voiceStarted
-      ? photoLeadSeconds + filmSceneElapsed(items, scene, audioTime, masterDuration || audioDuration)
-      : Math.max(0, Math.min(photoLeadSeconds, elapsedSeconds - (introSeconds - photoLeadSeconds)))
-    : undefined;
+    ? voiceStarted ? filmSceneElapsed(items, scene, audioTime, masterDuration || audioDuration) : 0
+    : filmSceneElapsed(items, scene, elapsedSeconds);
   // Silent/photo-only Keeps retain one clock across pause and resume, rather
   // than restarting the timer for the current image after every interruption.
   useEffect(() => {
