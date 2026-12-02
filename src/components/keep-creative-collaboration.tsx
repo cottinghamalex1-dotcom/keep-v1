@@ -96,7 +96,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     const message=invitation.message.trim()+"\n\n"+invitation.url;
     setSharing(true);setInviteError("");
     try{
-      if(invitation.mode==="here"){window.location.assign(invitation.url);return;}
+      if(invitation.mode==="here"){window.location.assign(invitation.url+(independent?"&sameDevice=1":""));return;}
       if(invitation.mode==="share"&&navigator.share){
         await navigator.share({text:message});
       }else{
@@ -111,6 +111,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
   };
   const combine=async()=>{
     if(combining.current||busy||!allReady)return;
+    if(independent&&project.finalVoiceRecording){setError("Your combined voice is already saved. Continue editing your Keep rather than reassembling it.");return;}
     if((project.finalVoiceRecording||project.voiceParts?.length)&&!window.confirm("Creating a new shared message may require recording changed speaking parts again. Unchanged local recordings will be kept. Continue?"))return;
     combining.current=true;setBusy("combine");setError("");setRefreshError("");setCombineStartedAt(Date.now());
     try{
@@ -125,7 +126,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
         });
         const order=await suggestContributionOrder(sections.map(({id,name,text})=>({id,name,text})));
         const ordered=order.map(id=>sections.find(part=>part.id===id)!);
-        onComplete({contributors,collaborativeCreative:true,independentContributions:true,voiceRecordingLocation:"remote",messageParagraphs:ordered.map(p=>p.text),paragraphSpeakers:ordered.map(p=>p.contributorId),contributionSourceIndexes:ordered.map(p=>p.index),messageSource:"ai",remoteReviewFinished:true,remoteInviteStep:1});
+        onComplete({contributors,collaborativeCreative:true,independentContributions:true,voiceRecordingLocation:"remote",messageParagraphs:ordered.map(p=>p.text),paragraphSpeakers:ordered.map(p=>p.contributorId),voiceParts:[],groupVoiceSignature:"",contributionSourceIndexes:ordered.map(p=>p.index),messageSource:"ai",remoteReviewFinished:true,remoteInviteStep:1});
         return;
       }
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
@@ -187,7 +188,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     </Dialog>
     {notice&&<p role="status" className="text-sm">{notice}</p>}
     {(error||refreshError)&&<p role="alert" className="rounded-xl bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error||refreshError}</p>}
-    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":project.collaborativeCreative&&project.messageParagraphs.length?"Regenerate transcript":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
+    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":independent?"Bring our stories together":project.collaborativeCreative&&project.messageParagraphs.length?"Regenerate transcript":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
     {busy==="combine"&&combineStartedAt!==null&&<CombineProgress startedAt={combineStartedAt}/>}
     <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted-foreground">{ready===people.length?<Check size={15}/>:<Users size={15}/>} {independent?(allReady?"Every contribution is complete.":"No one needs to wait to finish their own contribution."):(ready===people.length?"Everyone’s story is ready.":"Once everyone has contributed, we’ll create your shared message.")}</p>
   </div></>;
