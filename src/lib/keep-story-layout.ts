@@ -142,6 +142,23 @@ export function alignContributorMoments(project: KeepProject, media: MediaItem[]
   });
 }
 
+/** Attribute existing personal media by stable ID, including uploads outside
+ * the timed film. Only film attribution changes; the original upload identity,
+ * file, framing and timing stay intact until the creator aligns the film. */
+export function assignStoryMoments(project: KeepProject, ids: readonly string[], contributorId: string): KeepProject {
+  if (project.voiceMode !== "together" || (project.contributors?.length ?? 0) < 2 ||
+      (contributorId !== "" && !project.contributors?.some(person => person.id === contributorId))) return project;
+  const selected = new Set(ids);
+  const eligible = new Set(personalStoryMoments(project).filter(item => selected.has(item.id)).map(item => item.id));
+  const update = (item: MediaItem) => eligible.has(item.id) && !item.isSelfie && item.source !== "text" && item.contributorId !== contributorId
+    ? { ...item, contributorId } : item;
+  const memories = project.memories.map(update);
+  const selfieBaseMedia = project.selfieBaseMedia?.map(update);
+  if (memories.every((item, i) => item === project.memories[i]) &&
+      (!selfieBaseMedia || selfieBaseMedia.every((item, i) => item === project.selfieBaseMedia?.[i]))) return project;
+  return { ...project, memories, ...(selfieBaseMedia ? { selfieBaseMedia } : {}), automaticContributorAlignment: false };
+}
+
 /** Preserve unused original uploads alongside the timed film, never as film scenes. */
 export function contributorStoryLayout(project: KeepProject, media: MediaItem[]) {
   const memories = alignContributorMoments(project, media);

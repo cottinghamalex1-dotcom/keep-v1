@@ -50,7 +50,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
+import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -1296,19 +1296,27 @@ function KeepApp() {
     return moments.map(m => m.contributorId === undefined && m.remoteMediaId && ids.has(m.remoteMediaId)
       ? {...m, contributorId:ids.get(m.remoteMediaId)} : m);
   };
-  const realignContributorPhotos = async () => {
+  const realignContributorPhotos = async (assignmentSaved = false) => {
     const latest = mediaProject.current;
     setEditorPlaying(false); editorAudioRef.current?.pause();
     try {
       const moments = await recoverMomentContributors(latest, personalStoryMoments(latest));
-      if (mediaProject.current !== latest) { toast.info("The Keep changed. Try aligning again."); return; }
+      if (mediaProject.current !== latest) { toast.info(assignmentSaved ? "Assignment saved. The Keep changed; try aligning again." : "The Keep changed. Try aligning again."); return; }
       const layout = contributorStoryLayout(latest, moments);
-      if (!layout) { toast.info("Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
+      if (!layout) { toast.info(assignmentSaved ? "Assignment saved. Speaker timing is unavailable, so your order is unchanged." : "Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
       patch({...layout,creativePrepared:true});
       seekEditor(0, true); setFrame(0);
       const omitted = layout.selfieBaseMedia.filter(item => item.excludedFromAutoFilm).length;
       toast.success(omitted ? `Photos aligned. ${omitted} extra ${omitted === 1 ? "moment is" : "moments are"} saved outside the film.` : "Photos aligned to each contributor's voice.");
-    } catch { toast.error("Couldn't retrieve contributor details. Your photo order is unchanged."); }
+    } catch { toast.error(assignmentSaved ? "Assignment saved, but we couldn't retrieve contributor details to align the film." : "Couldn't retrieve contributor details. Your photo order is unchanged."); }
+  };
+  const assignContributorPhotos = (ids: string[], contributorId: string, align: boolean) => {
+    setEditorPlaying(false);
+    editorAudioRef.current?.pause();
+    // Commit by ID before alignment, so even excluded uploads and remote
+    // imports retain the new attribution through autosave and recovery.
+    flushSync(() => setProject(old => assignStoryMoments(old, ids, contributorId)));
+    if (align) void realignContributorPhotos(true);
   };
   const createStory = async () => {
     const latest = mediaProject.current;
@@ -2887,6 +2895,8 @@ function KeepApp() {
       onIndex={index => patch({ framingReviewIndex: index })}
       onFocus={(id, focus) => setProject(previous => updateMomentFraming(previous, id, focus))}
       onTrim={(id, trim) => setProject(previous => updateMomentTrim(previous, id, trim))}
+      contributors={isTogether ? project.contributors : undefined}
+      onAssignContributor={isTogether ? (id, contributorId) => assignContributorPhotos([id], contributorId, false) : undefined}
       onRemove={removeMomentById}
       onComplete={completeFramingReview}
     /></>}
@@ -3096,7 +3106,8 @@ function KeepApp() {
         unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm).length}
         onAlignContributors={isTogether && personalMedia.length ? () => void realignContributorPhotos() : undefined}
         contributors={isTogether ? project.contributors : undefined}
-        onAssignContributor={isTogether ? (id) => updateSelectedMoment({contributorId:id}) : undefined}
+        allMoments={personalMedia}
+        onAssignContributor={isTogether ? (ids, contributorId) => assignContributorPhotos(ids, contributorId, true) : undefined}
         onContributorMoments={isTogether && project.publicationId ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); setContributorMomentsOpen(true); } : undefined}
         onReviewFraming={personalMedia.length ? () => beginFramingReview("editor") : undefined}
         onTransition={(transition) => updateSelectedMoment({transition})}
