@@ -34,6 +34,24 @@ export function allocateStoryBudgets(people: StorySource[], total: number) {
   return people.map((person, i) => ({ ...person, maxWords: budgets[i]! }));
 }
 
+const normalized = (text: string) => text.toLowerCase().replace(/[’‘]/g, "'").replace(/[^\p{L}\p{N}' ]/gu, " ").replace(/\s+/g, " ").trim();
+
+// A response may quote an authentic complete sentence, but must not simply
+// concatenate multiple interview answers or start with a dependent answer.
+export function unshapedInterviewText(text: string, person: StorySource): boolean {
+  const answers = person.answers.map(a => normalized(a.transcript)).filter(Boolean);
+  if (!answers.length) return false;
+  const output = normalized(text);
+  const joined = normalized(sourceWords(person));
+  const rawBlocks = text.split(/\n\s*\n/).map(normalized).filter(Boolean);
+  const matches = rawBlocks.filter(block => answers.includes(block));
+  const fragment = /^(?:that(?:'s)?\s+(?:i|we|she|he|they|you)|her\s+|his\s+|their\s+|because\s+|to\s+|when\s+)/i;
+  return (!person.written.trim() && answers.length > 1 && output === joined) ||
+    (matches.length >= 2 && matches.length === rawBlocks.length) ||
+    rawBlocks.some(block => answers.includes(block) && fragment.test(block)) ||
+    /^\s*(?:question\s*\d*\s*:|answer\s*\d*\s*:|q\s*:|a\s*:)/im.test(text);
+}
+
 export function draftProblems(parts: unknown, people: (StorySource & { maxWords: number })[], maxWords: number): string[] {
   if (!Array.isArray(parts) || !parts.length || parts.length > 16 ||
     parts.some(part => !part || !people.some(person => person.id === part.contributorId) ||
@@ -45,6 +63,11 @@ export function draftProblems(parts: unknown, people: (StorySource & { maxWords:
     const words = countWords(parts.filter(part => part.contributorId === person.id).map(part => part.text).join(" "));
     if (!words) problems.push(`Contributor ${person.id} is missing a speaking turn.`);
     else if (words > person.maxWords) problems.push(`Contributor ${person.id}: ${words} words; maximum ${person.maxWords}.`);
+    const turns = parts.filter(part => part.contributorId === person.id).map(part => part.text);
+    if (turns.some(text => unshapedInterviewText(text, person)) ||
+        unshapedInterviewText(turns.join("\n\n"), person)) {
+      problems.push(`Contributor ${person.id}: rewrite raw interview answers as complete first-person spoken sentences addressed to the recipient.`);
+    }
   }
   const total = countWords(parts.map(part => part.text).join(" "));
   if (total > maxWords) problems.push(`Total: ${total} words; maximum ${maxWords}.`);
