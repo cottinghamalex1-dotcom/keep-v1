@@ -75,4 +75,28 @@ describe("opening photo camera continuity", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds(undefined,true)*1000+1); });
     expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).toContain(video);
   });
+
+  it("holds the dedication clock during slow audio startup, then plays music while opening words reveal before narration", async () => {
+    let ready!: () => void;
+    const pending = new Promise<void>(resolve => { ready = resolve; });
+    const start = mixer.play.getMockImplementation()!;
+    mixer.play.mockImplementationOnce(async () => { await pending; await start(); });
+    const progress = vi.fn();
+    const { container } = render(<KeepPlayer name="Hannah" from="Alex" year="2026" onExit={() => {}}
+      recipient externalCinematicOpening onOpeningProgress={progress}
+      audioUrl="blob:opening-voice" audioDuration={105} openingMessage="You are loved."
+      media={[{url:"/first-photo.jpg",kind:"image"}]} />);
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    const voice = container.querySelector("audio")!;
+    await act(async () => { fireEvent.load(photo); await vi.advanceTimersByTimeAsync(10000); });
+    expect(progress.mock.calls.every(([seconds]) => seconds === 0)).toBe(true);
+    expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).not.toContain(voice);
+
+    await act(async () => { ready(); await vi.advanceTimersByTimeAsync(1600); });
+    expect(progress.mock.calls.at(-1)![0]).toBeGreaterThan(1.3);
+    expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).not.toContain(voice);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds("You are loved.", true)*1000); });
+    expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).toContain(voice);
+  });
 });
