@@ -13,7 +13,7 @@ export type RemoteInviteStatus = {
   total: number; completed: number; expiresAt: string; emailSent: boolean;
   mediaCount: number; mediaEmailSent?: boolean;
   url?: string; // An active creative invitation, available to its authenticated owner.
-  reviewRequired?: boolean; approvedAt?: string | null;
+  reviewRequired?: boolean; approvedAt?: string | null; selfDrafted?: boolean;
   creativeStory?: CreativeStory | null; creativeBaseParts?: RemoteScriptPart[] | null; parts?: RemoteScriptPart[];
 };
 export type RemoteRecording = {
@@ -29,7 +29,7 @@ export type RemoteInviteDetails = {
   parts: (RemoteScriptPart & { completed: boolean })[];
   creativeStory?: CreativeStory | null;
   reviewRequired?: boolean; approvedAt?: string | null; recordingUnlocked?: boolean;
-  selfDrafted?: boolean; lengthGuide?: { minSeconds: number; maxSeconds: number };
+  independentContributions?: boolean; selfDrafted?: boolean; lengthGuide?: { minSeconds: number; maxSeconds: number };
   collaboration?: CollaborationProgress; readOnly?: boolean;
 };
 type RemoteFraming = MomentFraming & Pick<MomentTrim, "videoStartSec" | "videoEndSec">;
