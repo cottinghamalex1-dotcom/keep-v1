@@ -17,12 +17,16 @@ export type InterviewContext = {
   originalSummary?: string | undefined;
 };
 
-async function post<T>(body: BodyInit, json: boolean, url = URL_): Promise<T> {
+class KeepAiHttpError extends Error {
+  constructor(readonly status: number) { super(`status ${status}`); }
+}
+
+async function post<T>(body: BodyInit, json: boolean, url = URL_, signal?: AbortSignal): Promise<T> {
   if (!url || !KEY) throw new Error("unavailable");
   const headers: Record<string, string> = { apikey: KEY };
   if (json) headers["Content-Type"] = "application/json";
-  const res = await fetch(url, { method: "POST", headers, body });
-  if (!res.ok) throw new Error(`status ${res.status}`);
+  const res = await fetch(url, { method: "POST", headers, body, signal });
+  if (!res.ok) throw new KeepAiHttpError(res.status);
   return (await res.json()) as T;
 }
 
@@ -609,9 +613,28 @@ export async function fetchCreativeQuestion(ctx: InterviewContext, speakerName: 
   return result.question.trim();
 }
 export async function fetchCollaborativeDraft(ctx: InterviewContext, people: CreativeContributor[]) {
-  const result = await post<{parts:{contributorId:string;text:string}[]}>(JSON.stringify({action:"collaborative_draft", ...ctx, people}), true);
+  type Result = {parts:{contributorId:string;text:string}[];sourceFallback?:boolean};
+  const body = JSON.stringify({action:"collaborative_draft", ...ctx, people});
+  const request = () => post<Result>(body, true, URL_, AbortSignal.timeout(65_000));
+  let result: Result;
+  try {
+    result = await request();
+  } catch (error) {
+    // Retry transient gateway/network errors once. Never repeat a bad request,
+    // and never make customers resubmit any of their stories.
+    const transient = error instanceof KeepAiHttpError
+      ? [500, 502, 503, 504].includes(error.status)
+      : error instanceof TypeError || (error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name));
+    if (!transient) throw new Error("We couldn’t prepare the shared message. Please check that everyone has submitted their words and try again.");
+    try {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      result = await request();
+    } catch {
+      throw new Error("We couldn’t bring your stories together right now. Everyone’s submitted words are still safe. Please try again.");
+    }
+  }
   const ids = new Set(people.map(person=>person.id));
-  const parts = result.parts;
-  if (!Array.isArray(parts) || parts.length>16 || parts.some(part=>!ids.has(part.contributorId)||!part.text?.trim()) || people.some(person=>!parts.some(part=>part.contributorId===person.id))) throw new Error("Every contributor needs their own speaking part.");
-  return parts.map(part=>({contributorId:part.contributorId,text:part.text.trim()}));
+  const parts = result?.parts;
+  if (!Array.isArray(parts) || parts.length>16 || parts.some(part=>!part||!ids.has(part.contributorId)||typeof part.text!=="string"||!part.text.trim()) || people.some(person=>!parts.some(part=>part.contributorId===person.id))) throw new Error("We couldn’t preserve every voice in the shared message. Everyone’s submitted words are still safe. Please try again.");
+  return {parts:parts.map(part=>({contributorId:part.contributorId,text:part.text.trim()})),sourceFallback:result.sourceFallback===true};
 }
