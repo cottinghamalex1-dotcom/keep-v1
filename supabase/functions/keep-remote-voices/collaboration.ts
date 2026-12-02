@@ -27,7 +27,7 @@ type Part = {index:number;text:string};
 type Person = {id:string;name:string;story?:Story|null};
 type Story = {completed?:boolean;answers?:unknown[];written?:string;question?:string;unfinishedAnswer?:string};
 export type CollaborationDraft = {
-  collaborativeCreative?:boolean; voiceRecordingLocation?:string; stage?:string;
+  independentContributions?:boolean; collaborativeCreative?:boolean; voiceRecordingLocation?:string; stage?:string;
   groupVoiceSignature?:string; finalVoiceRecording?:{audioId?:string;demo?:boolean}|null;
   contributors?:Person[]; messageParagraphs?:string[]; paragraphSpeakers?:string[];
   voiceParts?:{paragraphIndex:number;contributorId:string;textFingerprint:string;audioId?:string}[];
@@ -92,7 +92,7 @@ export function collaborationProgress(
     const parts=selfDrafted?row!.script_parts:currentParts(draft,person.id);
     const current=!!row&&parts.length>0&&(selfDrafted||matches(row.creative_base_parts,parts)||matches(row.script_parts,parts));
     const approved=current&&!!row?.script_review_required&&!!row.script_approved_at;
-    const story=index===0?person.story:row?.creative_story;
+    const story=draft.independentContributions?row?.creative_story:index===0?person.story:row?.creative_story;
     const memories=memoryStatus(story,index>0&&!!row);
     // Reviewed edits can differ from the original draft; saved remote audio must
     // match each current assigned part exactly, not just its paragraph index.
@@ -125,6 +125,6 @@ export function collaborationProgress(
     completedCount:done.filter(Boolean).length,totalCount:data.length,allContributionsComplete:done.every(Boolean),
     // No global gate: a person may record as soon as their own words are approved.
     people:data.map(p=>({
-    ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":p.approval==="approved"?"pending":"locked",
+    ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":(draft.independentContributions?p.approval==="approved":allApproved)?"pending":"locked",
   }))};
 }
