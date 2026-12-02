@@ -84,7 +84,7 @@ describe("shared collaboration space",()=>{
   it("shows the same group progress to the creator",async()=>{
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:false,people:people.map(p=>({...p,isYou:p.isCreator}))}});
     render(<KeepOwnerCollaboration keepId="keep-id" recipientName="Grandma" variant="library"/>);
-    fireEvent.click(screen.getByRole("button",{name:"Collaboration space"}));
+    fireEvent.click(screen.getByRole("button",{name:"Contributors"}));
     expect(await screen.findByRole("article",{name:"Alex (you)"})).toBeInTheDocument();
     expect(fetchOwnerCollaboration).toHaveBeenCalledWith("keep-id");
   });
@@ -119,26 +119,55 @@ describe("collaboration final handoff",()=>{
   });
 });
 
-describe("seven-stage progress tracker",()=>{
+describe("contributor-first progress tracker",()=>{
   const completed=people.slice(0,2).map(p=>({...p,memories:"submitted" as const,approval:"approved" as const,recording:"complete" as const}));
-  it("shows the four remaining creator steps after both contributors record",()=>{
+  it("separates complete contributions from the four remaining creator steps",()=>{
     const {rerender}=render(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"combine"}} onRefresh={vi.fn()}/>);
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","43");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
     expect(screen.getByText("Creator’s finishing steps")).toBeInTheDocument();
+    expect(screen.getByText("Creator’s finishing steps").closest("details")).not.toHaveAttribute("open");
+    expect(screen.getByRole("article",{name:"Alex"}).compareDocumentPosition(screen.getByRole("region",{name:"Film progress"})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByText("Creator’s finishing steps"));
     expect(screen.getByText("Voices combined").closest("li")).toHaveAttribute("aria-current","step");
     expect(screen.getByText("Edit & preview")).toBeInTheDocument();
     expect(screen.getByText("Final touches")).toBeInTheDocument();
     expect(screen.getByText("Finished Keep")).toBeInTheDocument();
     rerender(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"edit"}} onRefresh={vi.fn()}/>);
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","57");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
     rerender(<KeepCollaborationProgress progress={{people:completed,published:false,creatorStage:"final-touches"}} onRefresh={vi.fn()}/>);
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","71");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
     rerender(<KeepCollaborationProgress progress={{people:completed,published:true,creatorStage:"finish",filmStatus:"failed"}} onRefresh={vi.fn()}/>);
-    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","86");
-    expect(screen.getByText("Needs attention")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
+    expect(screen.getByRole("heading",{name:"Needs attention"})).toBeInTheDocument();
     rerender(<KeepCollaborationProgress progress={{people:completed,published:true,creatorStage:"ready",filmStatus:"ready"}} onRefresh={vi.fn()}/>);
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow","100");
+    expect(screen.getByRole("heading",{name:"Your Keep is complete."})).toBeInTheDocument();
     expect(screen.getByText("Ready to watch")).toBeInTheDocument();
+  });
+  it("shows each contributor in a previously published Keep without new workflow fields",async()=>{
+    const publishedPeople=completed.map(p=>({...p,isYou:p.isCreator,recordingsSaved:0,recordingsTotal:0}));
+    vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:true,people:publishedPeople}});
+    render(<KeepOwnerCollaboration keepId="old-keep" recipientName="Hannah" compact/>);
+    fireEvent.click(screen.getByRole("button",{name:"Contributors"}));
+    expect(await screen.findByRole("dialog",{name:"Contributors"})).toBeInTheDocument();
+    expect(await screen.findByText("2 of 2 contributions complete")).toBeInTheDocument();
+    for(const person of publishedPeople){
+      const card=screen.getByRole("article",{name:person.name+(person.isYou?" (you)":"")});
+      expect(within(card).getByText("Complete")).toBeInTheDocument();
+      expect(within(card).getByText("Recorded")).toBeInTheDocument();
+    }
+    expect(screen.getByRole("heading",{name:"Your Keep is complete."})).toBeInTheDocument();
+    expect(screen.queryByText("OUR PROGRESS")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Back to my Keep"}));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(fetchOwnerCollaboration).toHaveBeenCalledWith("old-keep");
+  });
+  it("counts an independent contribution even when another person has not reached recording",()=>{
+    render(<KeepCollaborationProgress progress={{published:false,people:[completed[0]!,people[1]!,people[2]!]}} onRefresh={vi.fn()}/>);
+    expect(screen.getByText("1 of 3 contributions complete")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar",{name:"Contributions complete"})).toHaveAttribute("aria-valuenow","33");
+    expect(within(screen.getByRole("article",{name:"Alex"})).getByText("Complete")).toBeInTheDocument();
+    expect(screen.getByRole("heading",{name:"Waiting for contributions"})).toBeInTheDocument();
   });
   it("does not call a saved but unfinished publication a finished film",()=>{
     expect(nextContribution(details({collaboration:{people:completed,published:true,creatorStage:"finish",filmStatus:"rendering"}})).label).toBe("Watch our saved Keep");
