@@ -175,7 +175,7 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
   form.set("shipping_options[0][shipping_rate_data][fixed_amount][amount]", "0");
   form.set("shipping_options[0][shipping_rate_data][fixed_amount][currency]", "usd");
   form.set("shipping_options[0][shipping_rate_data][display_name]", "Standard U.S. shipping — included");
-  form.set("allow_promotion_codes", "false");
+  form.set("allow_promotion_codes", "true"); // Stripe validates customer-entered codes against eligible products.
   form.set("success_url", SITE_URL + (body.source === "editor" ? "/?resume=1&payment=success" : "/app?payment=success") + "&session_id={CHECKOUT_SESSION_ID}");
   form.set("cancel_url", body.source === "editor" ? SITE_URL + "/?resume=1&payment=cancelled" : MARKETING_URL);
   if (user?.email && user.email_confirmed_at) form.set("customer_email", user.email);
