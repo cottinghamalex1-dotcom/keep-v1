@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Clipboard, Images, Link2, Mail, MessageCircle, Mic, RefreshCw, Users, X } from "lucide-react";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, releaseRemoteScript, listRemoteInvites, listRemoteMedia, revokeRemoteInvite, type RemoteInviteStatus, type RemoteMediaItem } from "@/lib/keep-remote";
@@ -11,9 +11,12 @@ export { getSpeakerParts } from "./keep-remote-script-approval";
 type Props = {
   project: KeepProject; onContinue: () => void; onCombine: () => Promise<void>;
   onImportMedia: (media:RemoteMediaItem[]) => Promise<number>;
+  localMediaBusy?: boolean;
+  renderLocalMoments?: ((busy: boolean) => ReactNode) | undefined;
+  onReviewRequired?: () => boolean;
   onBack: () => void; onArrange?: (order:number[])=>void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
 };
-export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,onArrange,combining,initialStep=0,onStepChange }:Props) {
+export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,onArrange,localMediaBusy=false,renderLocalMoments,onReviewRequired,combining,initialStep=0,onStepChange }:Props) {
   const independent=!!project.independentContributions;
   const [step,setStep]=useState<number>(independent?Math.max(1,initialStep):initialStep);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
@@ -124,7 +127,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       if(fresh.length!==choices.length)throw new Error("A shared moment is no longer available. Refresh and try again.");
       const count=await onImportMedia(fresh);
       setSelectedMedia([]);
-      setMessage(`${count} shared ${count===1?"moment":"moments"} added to your Keep. You can arrange them in Photos.`);
+      setMessage(`${count} shared ${count===1?"moment":"moments"} added to your Keep. You can assign them to a voice below.`);
       await refresh();
     }catch(issue){setMessage(issue instanceof Error?issue.message:"Couldn't add the moments. Your original Keep is unchanged.");}
     finally{setMediaImporting(false);}
@@ -143,9 +146,10 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     return status?.url&&status.total>0&&status.completed<status.total&&new Date(status.expiresAt).getTime()>Date.now()
       ?[{id:person.id,name:person.name,url:status.url}]:[];
   }):[];
-  const navigationBusy=combining||mediaImporting||!!busyId;
+  const navigationBusy=combining||mediaImporting||localMediaBusy||!!busyId;
   const goToStep=(next:number)=>{
     if(next===step||navigationBusy||(independent&&next===0))return;
+    if(next===2&&onReviewRequired?.())return;
     setStep(next);
     onStepChange?.(next as 0|1|2);
     window.requestAnimationFrame(()=>window.scrollTo({top:0,left:0,behavior:"auto"}));
@@ -264,7 +268,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
         </div>
       </div>
       {!totalMoments&&<p className="mt-4 text-xs leading-5 text-muted-foreground">Nothing has arrived yet. You can keep going and add moments later.</p>}
-      {!!totalMoments&&<button type="button" disabled={mediaLoading} onClick={()=>void (mediaOpen?setMediaOpen(false):openMediaReview())}
+      {!!totalMoments&&<button type="button" disabled={mediaLoading||localMediaBusy} onClick={()=>void (mediaOpen?setMediaOpen(false):openMediaReview())}
         className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#211D19] px-4 text-[12px] font-semibold text-[#FCF5EC] disabled:opacity-45">
         <Images className="size-4"/>{mediaLoading?"Opening shared moments…":mediaOpen?"Close media review":"Review shared moments"}
       </button>}
@@ -285,12 +289,13 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
           </label>;
         })}
         {!sharedMedia.length&&<p className="text-xs text-[#786657]">No moments have arrived yet. Tap Refresh above to check again.</p>}
-        <button type="button" disabled={!selectedMedia.length||mediaImporting} onClick={()=>void importSelected()}
+        <button type="button" disabled={!selectedMedia.length||mediaImporting||localMediaBusy} onClick={()=>void importSelected()}
           className="flex min-h-12 w-full items-center justify-center rounded-xl bg-[#211D19] px-4 text-[12px] font-semibold text-white disabled:opacity-45">
           {mediaImporting?"Adding moments to your Keep…":`Add ${selectedMedia.length} selected ${selectedMedia.length===1?"moment":"moments"}`}
         </button>
       </div>}
       </div>
+      {renderLocalMoments?.(navigationBusy)}
       <div className="border-t border-border pt-5">{nextButton("Continue to finish",2)}</div>
       <button type="button" onClick={independent?onBack:()=>goToStep(0)} disabled={navigationBusy} className="mx-auto flex min-h-11 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> {independent?"Back to contributions":"Back to voices"}</button>
     </section>}
@@ -322,7 +327,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       </div>
       {!allReady&&<p className="text-[13px] leading-6 text-muted-foreground">You can work on your photos while everyone finishes recording.</p>}
       <div className="border-t border-border pt-5">
-        <button type="button" disabled={combining||(independent&&!allReady)} aria-busy={combining} onClick={allReady?()=>void onCombine():onContinue} className="keep-message-actions__primary w-full">
+        <button type="button" disabled={navigationBusy||(independent&&!allReady)} aria-busy={combining} onClick={()=>{if(!onReviewRequired?.()){if(allReady)void onCombine();else onContinue();}}} className="keep-message-actions__primary w-full">
           <span>{combining?"Preparing all voices…":allReady?"Bring every voice together":"Continue with photos"}</span>
           <span className="keep-message-actions__arrow" aria-hidden="true">{allReady?<Check size={19} strokeWidth={1.6}/>:<ArrowRight size={19} strokeWidth={1.6}/>}</span>
         </button>

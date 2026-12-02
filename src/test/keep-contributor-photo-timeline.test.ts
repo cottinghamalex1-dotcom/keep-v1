@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeepProject, MediaItem } from "../lib/keep-project";
-import { assignStoryMoments, alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments } from "../lib/keep-story-layout";
+import { uploadMomentContributor, assignStoryMoments, alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments } from "../lib/keep-story-layout";
 import { composeSelfieStory } from "../lib/keep-selfie-story";
 import { sceneBoundary } from "../lib/keep-film-timing";
 
@@ -12,6 +12,17 @@ const project = (patch: Partial<KeepProject> = {}): KeepProject => ({
 } as KeepProject);
 
 describe("contributor photo alignment", () => {
+  it("honors a contributor chosen before upload and preserves defaults for earlier batches", () => {
+    const p=project();
+    expect(uploadMomentContributor(p,"b")).toBe("b");
+    expect(uploadMomentContributor(p,"")).toBe("");
+    expect(uploadMomentContributor(p)).toBe("a");
+    expect(uploadMomentContributor(p,"missing")).toBe("a");
+    expect(uploadMomentContributor({...p,voiceMode:"solo"},"b")).toBeUndefined();
+    expect(uploadMomentContributor({...p,voiceRecordingLocation:"in_person"})).toBeUndefined();
+    const media=[moment("alex",uploadMomentContributor(p)),moment("mark",uploadMomentContributor(p,"b")),moment("diane","c")];
+    expect(prepareKeepStory(p,media,"memories").memories?.map(item=>[item.id,item.contributorId])).toEqual([["alex","a"],["mark","b"],["diane","c"]]);
+  });
   it("groups out-of-order uploads by the actual unequal voice sections, not photo count", () => {
     const media=[moment("c1","c"),moment("a1"),moment("b1","b"),moment("a2","a"),moment("c2","c"),moment("c3","c")];
     const result=alignContributorMoments(project(),media)!;

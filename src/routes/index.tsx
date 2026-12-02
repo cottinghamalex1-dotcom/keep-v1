@@ -50,7 +50,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
+import { uploadMomentContributor, assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -311,6 +311,7 @@ function KeepApp() {
     return()=>window.removeEventListener("beforeunload",warn);
   },[recorder.status,voiceFinalizing,pendingVoice,mediaImport]);
   const addInput = useRef<HTMLInputElement>(null);
+  const addTargetContributor = useRef<{ keepId: string | undefined; contributorId: string | undefined } | null>(null);
   const draftInput = useRef<HTMLInputElement>(null);
   const replaceInput = useRef<HTMLInputElement>(null);
   const remoteReviewFinished=!!project.remoteReviewFinished;
@@ -531,7 +532,7 @@ function KeepApp() {
       resetPageScroll();
       return;
     }
-    const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? project.framingReviewOrigin ?? "memories" : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
+    const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? (project.framingReviewOrigin === "sharedMoments" ? "remoteInvite" : project.framingReviewOrigin ?? "memories") : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
   const home = () => { window.location.assign("/app"); };
   const discard = (p: KeepProject) => { releaseUrls(projectObjectUrls(p)); void deleteBlobs(projectBlobIds(p)); };
   const startProject = (p: KeepProject, at: Screen) => {
@@ -1436,7 +1437,8 @@ function KeepApp() {
         const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
         if (batch.replacementId === undefined) {
           const existing = personalStoryMoments(old);
-          const nextBase = [...existing, {...item, ...(old.voiceMode === "together" && old.voiceRecordingLocation === "remote" ? {contributorId:old.contributors?.[0]?.id} : {})}];
+          const contributorId = uploadMomentContributor(old, batch.contributorId);
+          const nextBase = [...existing, {...item, contributorId}];
           const layout = old.automaticContributorAlignment ? contributorStoryLayout(old, nextBase) : undefined;
           return {...old, creationStyle:"memories", ...(layout ?? {memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase})};
         }
@@ -1545,7 +1547,11 @@ function KeepApp() {
     };
   }, [hydrated, viewingDemo, project.active, project.restoreIncomplete, project.publicationId, project.draftOwnerId]);
 
-  const addFiles = async (e: ChangeEvent<HTMLInputElement>, replacementId?: string) => {
+  const openMomentPicker = (contributorId?: string) => {
+    addTargetContributor.current = { keepId: mediaProject.current.publicationId, contributorId };
+    addInput.current?.click();
+  };
+  const addFiles = async (e: ChangeEvent<HTMLInputElement>, replacementId?: string, contributorId?: string) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (!files.length) return;
@@ -1556,7 +1562,7 @@ function KeepApp() {
     const p = mediaProject.current;
     if (!p.publicationId || !p.draftOwnerId) { toast.error("Sign in to save your moments."); return; }
     const selected = replacementId === undefined ? supported : supported.slice(0, 1);
-    await runMomentImport({batch:{owner:p.draftOwnerId,keepId:p.publicationId,replacementId,
+    await runMomentImport({batch:{owner:p.draftOwnerId,keepId:p.publicationId,replacementId,contributorId:replacementId === undefined ? contributorId : undefined,
       files:selected.map(f=>({id:newId("media"),name:f.name,type:f.type}))},files:selected});
   };
   const importContributorMoments = async (items:RemoteMediaItem[]):Promise<number> => {
@@ -1619,11 +1625,19 @@ function KeepApp() {
     patch({ recordingVisualMode: personalMedia.length ? "photos" : mode });
     go("recordPrep");
   };
-  const beginFramingReview = (origin: NonNullable<KeepProject["framingReviewOrigin"]>) => {
+  const beginFramingReview = (origin: NonNullable<KeepProject["framingReviewOrigin"]>, index = 0) => {
     setEditorPlaying(false);
     editorAudioRef.current?.pause();
-    patch({ framingReviewIndex: 0, framingReviewOrigin: origin });
+    patch({ framingReviewIndex: index, framingReviewOrigin: origin, ...(origin === "sharedMoments" ? {remoteInviteStep: 1 as const} : {}) });
     go("framing");
+  };
+  // Shared-moment uploads live in the existing remote Photos step. Only
+  // require a separate review when an untrimmed video actually needs one.
+  const reviewRemoteVideosIfNeeded = () => {
+    const pending = personalMedia.findIndex(needsKeepVideoTrim);
+    if (pending < 0) return false;
+    beginFramingReview("sharedMoments", pending);
+    return true;
   };
   const completeMediaReview = () => {
     const next = nextAfterMedia(project, personalMedia.length);
@@ -1641,6 +1655,13 @@ function KeepApp() {
     }
   };
   const completeFramingReview = () => {
+    if (project.framingReviewOrigin === "sharedMoments") {
+      patch({ reviewedMomentIds: personalMedia.map(item => item.id), remoteInviteStep: 1 });
+      setHistory(h => h.at(-1) === "remoteInvite" ? h.slice(0,-1) : h);
+      setScreen("remoteInvite");
+      resetPageScroll();
+      return;
+    }
     if (project.framingReviewOrigin === "editor" || project.framingReviewOrigin === "remoteInvite") {
       if (project.framingReviewOrigin === "editor") {
         setHistory(h => h.at(-1) === "editor" ? h.slice(0, -1) : h);
@@ -2300,11 +2321,11 @@ function KeepApp() {
     onBeautiful={screen === "storyStyle" || screen === "editor" ? applyBeautiful : undefined}
     onRetry={screen === "interview" || screen === "messageGenerating" ? aiError?.retry : screen === "editor" && captionSyncError ? () => void retryCaptionSync() : undefined}
     onVoiceOnly={["record","groupRecord"].includes(screen) && selfieSelected ? useVoiceOnly : undefined}
-    onPhotos={screen === "memories" ? () => addInput.current?.click() : undefined}
+    onPhotos={screen === "memories" ? () => openMomentPicker() : undefined}
     onOpen={screen === "editor" || screen === "storyStyle" ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); stopVoiceSample(); setMusicSampling(""); } : undefined}
   />;
   const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{creationScreens.includes(screen) ? creativeHelp() : <KeepAppMenu />}</div>;
-  const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => void addFiles(e)} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
+  const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => { const target = addTargetContributor.current; addTargetContributor.current = null; void addFiles(e, undefined, target?.keepId === mediaProject.current.publicationId ? target?.contributorId : undefined); }} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
 
   if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></header><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div></div></main>;
   if (!hydrated) return restoringPersonalKeep
@@ -2690,6 +2711,21 @@ function KeepApp() {
       onBack={()=>{setRemoteFinishHandoff(false);if(project.independentContributions){setScreen("collaboration");return;}setRemoteReviewFinished(false);patch({remoteInviteStep:0});setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
       onArrange={order=>{if(!project.independentContributions||project.finalVoiceRecording||project.voiceParts?.length||project.selfieVideos?.length||order.length<2||new Set(order).size!==order.length||order.some(i=>!Number.isInteger(i)||i<0||i>=project.messageParagraphs.length))return;const indexes=project.contributionSourceIndexes??[];if(indexes.length!==project.messageParagraphs.length)return;patch({messageParagraphs:order.map(i=>project.messageParagraphs[i]!),paragraphSpeakers:order.map(i=>speakerFor(i)),contributionSourceIndexes:order.map(i=>indexes[i]!)});}}
       onContinue={()=>{if (personalMedia.length) beginFramingReview("remoteInvite"); else if(returnToEditorAfterRecording || project.memories.length) go("editor"); else go("memories");}}
+      localMediaBusy={busy}
+      onReviewRequired={reviewRemoteVideosIfNeeded}
+      renderLocalMoments={isTogether ? (uploadBusy) => <KeepMomentsUploader
+        key={project.publicationId}
+        moments={personalMedia}
+        busy={uploadBusy}
+        contributors={project.contributors}
+        defaultContributorId={project.contributors?.[0]?.id}
+        onAdd={openMomentPicker}
+        onAssignContributor={(ids,id) => assignContributorPhotos(ids,id,false)}
+        onRemove={index => { const item = personalMedia[index]; if(item) removeMomentById(item.id); }}
+        onContinue={personalMedia.length ? () => beginFramingReview("sharedMoments") : undefined}
+        reviewOnly
+        continueLabel="Review photo & video framing"
+      /> : undefined}
       onCombine={combineRemoteVoices} onImportMedia={importContributorMoments} combining={groupBusy}/>}</>}
     {screen === "recordPrep" && <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#111113]/65 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[5px]">
       <section role="dialog" aria-modal="true" aria-labelledby="record-tips-title" aria-describedby="record-tips-intro" className="flex max-h-[calc(100dvh-32px)] w-full max-w-[440px] flex-col overflow-hidden rounded-[22px] border border-[#E6DED3] bg-[#F7F5F2] text-[#0B0B0B] shadow-[0_24px_80px_rgba(0,0,0,.35)]">
@@ -2883,7 +2919,10 @@ function KeepApp() {
       <KeepMomentsUploader
         moments={personalMedia}
         busy={busy}
-        onAdd={() => addInput.current?.click()}
+        onAdd={openMomentPicker}
+        contributors={isTogether ? project.contributors : undefined}
+        defaultContributorId={project.voiceRecordingLocation === "remote" ? project.contributors?.[0]?.id : ""}
+        onAssignContributor={isTogether ? (ids,id) => assignContributorPhotos(ids,id,false) : undefined}
         onRemove={(index) => { const target = personalMedia[index]; if (target) removeMomentById(target.id); }}
         onContinue={continueFromMedia}
         continueLabel={personalMedia.length ? "Review photo & video framing" : !project.finalVoiceRecording && !usesRemoteRecording(project) ? "Continue to recording" : "Continue"}
@@ -2896,6 +2935,7 @@ function KeepApp() {
       onFocus={(id, focus) => setProject(previous => updateMomentFraming(previous, id, focus))}
       onTrim={(id, trim) => setProject(previous => updateMomentTrim(previous, id, trim))}
       contributors={isTogether ? project.contributors : undefined}
+      assignmentBeforeEditor={project.framingReviewOrigin !== "editor"}
       onAssignContributor={isTogether ? (id, contributorId) => assignContributorPhotos([id], contributorId, false) : undefined}
       onRemove={removeMomentById}
       onComplete={completeFramingReview}
@@ -3100,7 +3140,7 @@ function KeepApp() {
         selectedIndex={frame % shown.length}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
         onSelect={(index) => {setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(sceneSeekTime(shown,index,editorDuration), true);setFrame(index);}}
-        onAdd={() => addInput.current?.click()}
+        onAdd={() => openMomentPicker()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
         unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm).length}

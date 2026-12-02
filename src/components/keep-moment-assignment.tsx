@@ -7,7 +7,7 @@ type Contributor = { id: string; name: string };
 const AUTOMATIC = "__automatic";
 const CHOOSE = "__choose";
 
-function contributorLabel(moment: MediaItem, contributors: Contributor[]) {
+export function contributorLabel(moment: MediaItem, contributors: Contributor[]) {
   return moment.contributorId === "" ? "Shared"
     : contributors.find(person => person.id === moment.contributorId)?.name ?? "Automatic (from upload)";
 }
@@ -30,9 +30,11 @@ export function MomentContributorSelect({ moment, contributors, onAssign, dark =
 }
 
 /** All editable personal uploads, not just the scenes selected for playback. */
-export function KeepMomentAssignment({ moments, contributors, onAssign }: {
+export function KeepMomentAssignment({ moments, contributors, onAssign, creation = false, disabled = false }: {
   moments: MediaItem[]; contributors: Contributor[];
   onAssign: (momentIds: string[], contributorId: string) => void;
+  creation?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -46,8 +48,8 @@ export function KeepMomentAssignment({ moments, contributors, onAssign }: {
     setTarget(CHOOSE);
   };
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild><button type="button" className="keep-studio-secondary-action mt-2 w-full justify-center">
-      <UserRound className="size-4" /> Assign photos &amp; videos
+    <Dialog.Trigger asChild><button type="button" disabled={disabled} className={creation ? "flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#D8CCBF] bg-[#FFFCF8] px-3 text-xs font-semibold text-[#6A5849] disabled:opacity-45" : "keep-studio-secondary-action mt-2 w-full justify-center"}>
+      <UserRound className="size-4" /> {creation ? "Assign existing photos & videos" : "Assign photos & videos"}
     </button></Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/65 backdrop-blur-sm" />
@@ -91,11 +93,11 @@ export function KeepMomentAssignment({ moments, contributors, onAssign }: {
               <option value="">Shared</option>
             </select>
           </label>
-          <button type="button" disabled={!chosen.length || target === CHOOSE} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#211D19] px-4 text-sm font-medium text-white disabled:opacity-40"
+          <button type="button" disabled={disabled || !chosen.length || target === CHOOSE} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#211D19] px-4 text-sm font-medium text-white disabled:opacity-40"
             onClick={() => { onAssign(chosen.map(item => item.id), target); changeOpen(false); }}>
-            <Check size={16} /> Assign &amp; align to voices
+            <Check size={16} /> {creation ? "Save assignments" : "Assign & align to voices"}
           </button>
-          <p className="text-center text-[11px] leading-4 text-[#746E67]">Aligns the film to the voices, keeping photos on screen for at least four seconds when they fit. Original uploads stay unchanged.</p>
+          <p className="text-center text-[11px] leading-4 text-[#746E67]">{creation ? "Keep will match these moments to the chosen voice when it builds your film. Original uploads stay unchanged." : "Aligns the film to the voices, keeping photos on screen for at least four seconds when they fit. Original uploads stay unchanged."}</p>
         </footer>
       </Dialog.Content>
     </Dialog.Portal>

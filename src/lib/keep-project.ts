@@ -148,7 +148,7 @@ export type KeepProject = {
   framingReviewIndex?: number;
   /** Approved source IDs until the initial film has been assembled. */
   reviewedMomentIds?: string[];
-  framingReviewOrigin?: "memories" | "remoteInvite" | "editor";
+  framingReviewOrigin?: "memories" | "remoteInvite" | "sharedMoments" | "editor";
   /** Optional front-camera recording sources, saved once and reused for visual clips. */
   selfieVideos?: MediaItem[];
   /** Non-selfie moments remain available even when Full selfie hides them in Watch. */

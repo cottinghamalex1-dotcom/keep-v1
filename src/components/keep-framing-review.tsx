@@ -19,6 +19,7 @@ type Props = {
   onFocus: (id: string, focus: MomentFraming) => void;
   onTrim?: (id: string, trim: MomentTrim) => void;
   contributors?: { id: string; name: string }[] | undefined;
+  assignmentBeforeEditor?: boolean;
   onAssignContributor?: ((momentId: string, contributorId: string) => void) | undefined;
   onRemove?: (id: string, nextIndex: number) => void;
   onComplete: () => void;
@@ -198,7 +199,7 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
 
 /** One quick, deliberate confirmation per uploaded moment. No duplicate uploads
  * or separate save actions; focus edits are written directly to the draft. */
-export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, contributors, onAssignContributor, onRemove, onComplete, completeLabel = "Finish review" }: Props) {
+export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, contributors, assignmentBeforeEditor = false, onAssignContributor, onRemove, onComplete, completeLabel = "Finish review" }: Props) {
   const active = Math.min(Math.max(0, index), Math.max(0, moments.length - 1));
   const moment = moments[active];
   const last = active >= moments.length - 1;
@@ -234,7 +235,7 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, co
       </div>
       {!!contributors?.length && onAssignContributor && !moment.isSelfie && moment.source !== "text" && <div className="mx-auto mb-3 max-w-[320px] rounded-xl border border-[#D8CCBF] bg-[#FFFCF8] p-3">
         <MomentContributorSelect moment={moment} contributors={contributors} onAssign={id => onAssignContributor(moment.id, id)} />
-        <p className="mt-1 text-[10px] leading-4 text-[#746E67]">Saved automatically. Use Align photos to voices in the editor to update the film.</p>
+        <p className="mt-1 text-[10px] leading-4 text-[#746E67]">{assignmentBeforeEditor ? "Saved automatically. Keep will match this moment to their voice when it builds your film." : "Saved automatically. Use Align photos to voices in the editor to update the film."}</p>
       </div>}
       {onTrim && needsKeepVideoTrim(moment) && <p role="status" className="mb-2 text-center text-xs font-medium text-[#79654F]">{moment.videoDurationSec ? "Select your favorite short clip and tap Use this clip before continuing." : "Loading the video length so you can choose your favorite clip."}</p>}
       <div className="flex items-stretch gap-2">
