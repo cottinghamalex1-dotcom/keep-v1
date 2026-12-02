@@ -143,7 +143,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     voiceOnset.gain.linearRampToValueAtTime(target, end);
     voiceRamp = { from: held, to: target, start: at, end };
   };
-  const openVoice = () => setVoiceGate(1);
+  let narrationHeld = false;
+  const openVoice = () => { if (!narrationHeld) setVoiceGate(1); };
   const closeVoice = () => setVoiceGate(0);
   audio.addEventListener("playing", openVoice);
   audio.addEventListener("pause", closeVoice);
@@ -213,6 +214,35 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   let desiredPlaying = false;
   let playbackEpoch = 0;
   let pendingStart: Promise<void> | null = null;
+  let narrationPrimed = false;
+  let pendingPrime: Promise<boolean> | null = null;
+  /**
+   * Safari grants audible media permission per HTMLMediaElement. Invoke
+   * play() in the original Experience tap, not after the opening timer.
+   * The Web Audio narration gate stays at zero for all priming events.
+   * Reuse this exact element and rewind it before the soundtrack starts.
+   */
+  const primeNarration = () => {
+    if (disposed) return Promise.resolve(false);
+    if (narrationPrimed) return Promise.resolve(true);
+    if (pendingPrime) return pendingPrime;
+    narrationHeld = true;
+    closeVoice();
+    let nativePlay: Promise<void>;
+    try { nativePlay = audio.play(); } catch { return Promise.resolve(false); }
+    const prime = Promise.resolve(nativePlay).then(() => {
+      if (disposed) return false;
+      audio.pause();
+      if (audio.currentTime !== 0) audio.currentTime = 0;
+      narrationPrimed = true;
+      return true;
+    }).catch(() => false).finally(() => {
+      if (pendingPrime === prime) pendingPrime = null;
+    });
+    pendingPrime = prime;
+    return prime;
+  };
+  const releaseNarration = () => { narrationHeld = false; };
   const sessionOwner = {};
   const unlock = () => {
     if (disposed) return Promise.resolve();
@@ -272,6 +302,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   return {
     context: ctx,
     unlock,
+    primeNarration,
+    releaseNarration,
     // Warm the verified PCM without claiming audio focus or starting playback.
     prepare: () => music.prepare(),
     musicPosition: () => music.position(),
@@ -331,6 +363,8 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     stop: async () => {
       if (disposed) return;
       disposed = true;
+      if (pendingPrime) audio.pause();
+      pendingPrime = null;
       desiredPlaying = false;
       playbackEpoch++;
       pendingStart = null;

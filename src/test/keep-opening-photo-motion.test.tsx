@@ -9,6 +9,9 @@ const mixer = vi.hoisted(() => {
   let position = 0;
   return {
   prepare: vi.fn(async () => {}),
+  unlock: vi.fn(async () => {}),
+  releaseNarration: vi.fn(),
+  primeNarration: vi.fn(async (element: HTMLMediaElement) => { await element.play(); element.pause(); element.currentTime = 0; return true; }),
   musicPosition: vi.fn(() => startedAt === undefined ? position : position + (Date.now() - startedAt) / 1000),
   play: vi.fn(async () => { startedAt ??= Date.now(); }),
   pause: vi.fn(async () => { if (startedAt !== undefined) position += (Date.now() - startedAt) / 1000; startedAt = undefined; }),
@@ -19,7 +22,7 @@ const mixer = vi.hoisted(() => {
 });
 vi.mock("@/lib/keep-audio", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/keep-audio")>(),
-  createKeepVoiceMix: () => mixer,
+  createKeepVoiceMix: (element: HTMLMediaElement) => ({ ...mixer, primeNarration: () => mixer.primeNarration(element) }),
 }));
 
 beforeEach(() => {
@@ -98,5 +101,64 @@ describe("opening photo camera continuity", () => {
 
     await act(async () => { await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds("You are loved.", true)*1000); });
     expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).toContain(voice);
+  });
+
+  it("authorizes the same narration element in the original tap and crosses the dedication without another gesture", async () => {
+    const unlockAudioRef = { current: null as (() => void) | null };
+    const progress = vi.fn();
+    const report = vi.fn();
+    const props = {name:"Hannah", from:"Alex", year:"2026", onExit:()=>{}, recipient:true,
+      externalCinematicOpening:true, audioUrl:"blob:gesture-required", audioDuration:105,
+      openingMessage:"You are loved.", media:[{url:"/first-photo.jpg",kind:"image" as const}],
+      unlockAudioRef, onOpeningProgress:progress, onPlaybackStarted:report};
+    const {container, rerender, queryByRole} = render(<KeepPlayer {...props} startRequested={false} />);
+    const voice = container.querySelector("audio")!;
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    let gesture = false, authorized = false;
+    let finishPriming!: () => void;
+    const ready = new Promise<void>(resolve => { finishPriming = resolve; });
+    const nativePlay = vi.mocked(HTMLMediaElement.prototype.play);
+    nativePlay.mockImplementation(function(this: HTMLMediaElement) {
+      if (this !== voice) return Promise.resolve();
+      if (!authorized && !gesture) return Promise.reject(new DOMException("Please tap again", "NotAllowedError"));
+      if (!authorized) {
+        authorized = true;
+        this.currentTime = 0.08;
+        fireEvent.play(this);
+        fireEvent.playing(this); // Silent preflight must not report a real viewing.
+        return ready;
+      }
+      fireEvent.play(this);
+      fireEvent.playing(this);
+      return Promise.resolve();
+    });
+    await act(async () => { fireEvent.load(photo); await vi.advanceTimersByTimeAsync(1000); });
+    expect(nativePlay.mock.instances).not.toContain(voice);
+    mixer.play.mockClear();
+    mixer.releaseNarration.mockClear();
+    await act(async () => {
+      gesture = true;
+      unlockAudioRef.current!();
+      gesture = false;
+      rerender(<KeepPlayer {...props} startRequested />);
+    });
+    expect(authorized).toBe(true);
+    expect(nativePlay.mock.instances.filter(element => element === voice)).toHaveLength(1);
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1200); });
+    expect(mixer.play).not.toHaveBeenCalled();
+    expect(progress.mock.calls.every(([seconds]) => seconds === 0)).toBe(true);
+    await act(async () => { finishPriming(); await vi.advanceTimersByTimeAsync(1700); });
+    expect(voice.currentTime).toBe(0);
+    expect(mixer.play).toHaveBeenCalled();
+    expect(progress.mock.calls.at(-1)![0]).toBeGreaterThan(1.3);
+    expect(report).not.toHaveBeenCalled();
+    const pauses = mixer.pause.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds(props.openingMessage,true)*1000); });
+    expect(nativePlay.mock.instances.filter(element => element === voice)).toHaveLength(2);
+    expect(mixer.releaseNarration).toHaveBeenCalledTimes(1);
+    expect(report).toHaveBeenCalledTimes(1);
+    expect(mixer.pause.mock.calls.length).toBe(pauses);
+    expect(queryByRole("button", { name: "Tap to start your Keep" })).not.toBeInTheDocument();
   });
 });
