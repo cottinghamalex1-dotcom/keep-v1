@@ -1,3 +1,4 @@
+import { activeTier } from "./keep-tier-limits";
 import { activeKeepSession, type KeepSession } from './keep-cloud';
 import { getBlob } from './keep-media-store';
 import { optimizeKeepPhoto } from './keep-photo-optimization';
@@ -74,7 +75,8 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
   throw new Error(connectionError);
 }
 export function publicationSettings(p: KeepProject) {
-  return { ...(p.keepOrder?.pricingVersion ? {keepOrder:p.keepOrder} : {}), voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
+  const basic = activeTier(p.keepOrder) === "basic";
+  return { ...(p.keepOrder?.pricingVersion ? {keepOrder:p.keepOrder} : {}), voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: basic ? '' : (p.openingMessage ?? '').trim().slice(0, 160), closingLine: basic ? '' : (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !basic && !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,
     // Omit the unchanged default to preserve fingerprints of previously rendered Keeps.
     ...(normalizeCaptionSize(p.captionSize) !== CAPTION_SIZE_DEFAULT ? {captionSize: normalizeCaptionSize(p.captionSize)} : {}),
