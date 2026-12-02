@@ -412,3 +412,63 @@ it("prepares the original soundtrack silently before the recipient gesture and s
   expect(mix.musicPosition()).toBeCloseTo(1.5);
   await mix.stop();
 });
+
+it("activates iOS media playback on the opening tap before resuming Web Audio or starting the original soundtrack", async () => {
+  const { contexts, sources } = harness();
+  // iOS may advance the Web Audio clock while its ambient audio is silenced.
+  // Model the category selection separately from AudioContext.state.
+  const session = { type: "auto" };
+  vi.stubGlobal("navigator", { audioSession: session });
+  const voice = new Audio();
+  const mix = createKeepVoiceMix(voice, "Piano", "Balanced", 105, 9, {}, false, undefined, true)!;
+  await mix.prepare();
+  expect(session.type).toBe("auto");
+  expect(sources).toHaveLength(0);
+  expect(contexts[0]!.resume).not.toHaveBeenCalled();
+
+  const resume = contexts[0]!.resume.getMockImplementation()!;
+  contexts[0]!.resume.mockImplementationOnce(async () => {
+    expect(session.type).toBe("playback");
+    await resume();
+  });
+  await mix.unlock(); // Experience your Keep tap.
+  expect(session.type).toBe("playback");
+  await mix.play();
+  expect(sources).toHaveLength(1);
+  expect(sources[0]!.start).toHaveBeenCalledWith(0, 0);
+  expect(voice.play).not.toHaveBeenCalled(); // narration is still waiting for the dedication
+  contexts[0]!.currentTime = 1.3;
+  expect(mix.musicPosition()).toBeCloseTo(1.3);
+  expect(session.type).toBe("playback");
+  await mix.stop();
+  expect(session.type).toBe("auto");
+});
+
+it("selects the media category even for an already-running context and preserves a newer player's session", async () => {
+  const { contexts } = harness();
+  const session = { type: "ambient" };
+  vi.stubGlobal("navigator", { audioSession: session });
+  const a = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 9, {}, false, undefined, true)!;
+  const b = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100, 9, {}, false, undefined, true)!;
+  contexts[0]!.state = "running";
+  await a.unlock();
+  expect(session.type).toBe("playback");
+  expect(contexts[0]!.resume).not.toHaveBeenCalled();
+  await b.unlock();
+  await a.stop();
+  expect(session.type).toBe("playback");
+  await b.stop();
+  expect(session.type).toBe("ambient");
+});
+
+it("never changes the native session category while an editor mix is being used", async () => {
+  harness();
+  const session = { type: "play-and-record" };
+  vi.stubGlobal("navigator", { audioSession: session });
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 100)!;
+  await mix.unlock();
+  await mix.play();
+  expect(session.type).toBe("play-and-record");
+  await mix.stop();
+  expect(session.type).toBe("play-and-record");
+});
