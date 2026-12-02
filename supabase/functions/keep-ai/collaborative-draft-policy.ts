@@ -65,15 +65,15 @@ export function draftProblems(parts: unknown, people: (StorySource & { maxWords:
   for (const person of people) {
     const words = countWords(parts.filter(part => part.contributorId === person.id).map(part => part.text).join(" "));
     if (!words) problems.push(`Contributor ${person.id} is missing a speaking turn.`);
-    // Per-person word allocations guide the writer; only the shared total is a hard limit.
+    // Per-person and combined word allocations are suggestions, not limits.
     const turns = parts.filter(part => part.contributorId === person.id).map(part => part.text);
     if (turns.some(text => unshapedInterviewText(text, person)) ||
         unshapedInterviewText(turns.join("\n\n"), person)) {
       problems.push(`Contributor ${person.id}: rewrite raw interview answers as complete first-person spoken sentences addressed to the recipient.`);
     }
   }
-  const total = countWords(parts.map(part => part.text).join(" "));
-  if (total > maxWords) problems.push(`Total: ${total} words; maximum ${maxWords}.`);
+  // Length is deliberately not a validation failure. Retain authentic words.
+  void maxWords;
   return problems;
 }
 

@@ -1,6 +1,6 @@
 import { clearGuestDraft,draftFingerprint,readGuestDraft,saveGuestDraft } from "@/lib/keep-guest-draft";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
-import { KEEP_TARGET_LENGTH, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
+import { keepLengthPolicy, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
 import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 import { KeepSharedIntention } from "./keep-shared-intention";
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -47,7 +47,7 @@ export function KeepRemoteScriptReview({token,invite,onContinue}:{token:string;i
   return <main className="mx-auto min-h-dvh max-w-xl space-y-5 bg-[#F7F5F2] px-6 pb-12 pt-8 text-[#30271F]">
     <div className="flex items-center justify-between"><span className="font-display text-4xl">Keep</span><KeepCreativeHelp stage="message" mode="Remote contributor" disabled={busy}/></div><p className="eyebrow">YOUR OWN WORDS</p><h1 className="font-display text-4xl">Make these words yours.</h1><p className="text-sm leading-6 text-muted-foreground">Keep brought everyone’s stories together. These are your own speaking parts. Review them and change anything that doesn’t sound like you before recording.</p>
     {invite.reviewRequired&&<p className="rounded-xl border border-[#D7C9B9] bg-[#F1EAE1] p-4 text-sm leading-6">Only your own words are shown here. Your approval is sent privately to {invite.creatorName}. Recording opens once everyone has approved.</p>}
-    <p className="rounded-xl border border-[#D7C9B9] bg-[#F1EAE1] p-4 text-sm leading-6">Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(parts.map(p=>p.text).join(" "))))} when read aloud. The whole group is aiming for {KEEP_TARGET_LENGTH}, but every voice is different.</p>
+    <p className="rounded-xl border border-[#D7C9B9] bg-[#F1EAE1] p-4 text-sm leading-6">Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(parts.map(p=>p.text).join(" "))))} when read aloud. Aim for {keepLengthPolicy(remoteContributionCount(invite)).speakingGuide} of heartfelt words. There’s no need to rush or cut meaningful details.</p>
     {parts.map((part,i)=><label key={part.index} className="block text-xs font-semibold text-[#7D6A57]">YOUR PART {i+1}<textarea aria-label={`Your part ${i+1}`} className="mt-2 w-full rounded-xl border border-[#D7C9B9] bg-[#FFFDF9] p-4 text-base font-normal leading-7 text-[#30271F]" rows={5} maxLength={6500} value={part.text} disabled={busy} onChange={e=>setParts(old=>old.map((p,j)=>j===i?{...p,text:e.target.value}:p))}/></label>)}
     <p role="status" className="text-xs text-muted-foreground">{deviceSaved?"Your edits are automatically saved on this device. Approval is still your choice.":"Device backup unavailable. Keep this page open."}</p>
     {error&&<p role="alert" className="text-sm text-red-800">{error}</p>}
