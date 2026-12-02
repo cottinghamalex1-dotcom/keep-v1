@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
-import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LoaderCircle, Play, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LayoutGrid, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { flushSync } from "react-dom";
 import { KeepPlayer, type PlayerMedia } from "@/components/keep-player";
@@ -150,7 +150,7 @@ export function KeepRecipientExperience({
     try { completedWatch.current = !!thankYouKey && localStorage.getItem(thankYouKey) === "1"; }
     catch { completedWatch.current = false; }
   }
-  const [showThankYou, setShowThankYou] = useState(false);
+  const [firstWatchCompletion, setFirstWatchCompletion] = useState(false);
   const [stage, setStage] = useState<"reveal" | "choose" | "experience" | "ending">(
     creatorPreview && initialExperience ? "experience" : visited ? "choose" : "reveal"
   );
@@ -380,7 +380,7 @@ export function KeepRecipientExperience({
   },[stage,experience,musicMood,voiceMusicBalance,audioMix?.fadeIn,audioMix?.fadeOut,audioMix?.ducking]);
 
   const enter = () => {
-    setShowThankYou(false);
+    setFirstWatchCompletion(false);
     setPlaybackIssue("");
     // Keep the finished video mounted behind the personal cover. Starting it
     // directly in this tap (not an effect or after a network request) preserves
@@ -431,6 +431,13 @@ export function KeepRecipientExperience({
       if (!unlock) unlockWatchAudio.current?.();
       enterKeepFullscreen();
     }
+  };
+
+  const replayCompletedFilm = () => {
+    // The ending unmounts the player. Warm a fresh instance synchronously,
+    // then reuse the same gesture-aware start path without showing the menu.
+    flushSync(() => setStage("choose"));
+    enter();
   };
 
   const watchSavedFilm = () => {
@@ -522,7 +529,7 @@ export function KeepRecipientExperience({
     if (stage !== "experience" || experience !== "watch") return;
     if (publicCover && !completedWatch.current) {
       completedWatch.current = true;
-      setShowThankYou(true);
+      setFirstWatchCompletion(true);
       if (thankYouKey) {
         try { localStorage.setItem(thankYouKey, "1"); } catch { /* private browsing */ }
       }
@@ -756,12 +763,23 @@ export function KeepRecipientExperience({
           <p className="mt-10 font-display text-[17px] italic text-[#8D7763]">{from ? `With love, ${from}` : "With love"}{year ? ` · ${year}` : ""}</p>
         </div>
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
-          <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage(filmOnlyPreview ? "experience" : "choose");}}>
+          {publicCover ? <>
+            <KeepThankYou firstWatch={firstWatchCompletion} variant="completion" />
+            <button type="button" className="keep-completion-replay keep-completion-replay--secondary" onClick={backToChoose}>
+              <span className="keep-completion-replay__mark" aria-hidden="true"><LayoutGrid size={18} strokeWidth={1.5} /></span>
+              <span className="keep-completion-replay__label">Experience it in a new way</span>
+              <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+            <button type="button" className="keep-completion-replay keep-completion-replay--tertiary" onClick={replayCompletedFilm}>
+              <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
+              <span className="keep-completion-replay__label">Watch it again</span>
+              <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </> : <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage(filmOnlyPreview ? "experience" : "choose");}}>
             <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
             <span className="keep-completion-replay__label">Experience it again</span>
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
-          </button>
-          {publicCover && showThankYou && <KeepThankYou firstWatch />}
+          </button>}
           {creatorPreview && <Button variant="quiet" size="touch" className="w-full justify-between border border-[#DED4CA]" onClick={onCreatorExit ?? onCreatorContinue}>Back to editor <ArrowRight className="size-4" /></Button>}
         </footer>
       </section>

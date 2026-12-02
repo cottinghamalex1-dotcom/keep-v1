@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Heart, MessageCircle } from "lucide-react";
+import { ArrowRight, Heart, MessageCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./ui/dialog";
 import "./keep-thank-you.css";
 
@@ -12,7 +12,7 @@ export function thankYouSmsLink(message: string, userAgent: string): string {
   return `sms:${appleMessages ? "&" : "?"}body=${encodeURIComponent(message.trim())}`;
 }
 
-export function KeepThankYou({ firstWatch = false }: { firstWatch?: boolean }) {
+export function KeepThankYou({ firstWatch = false, variant = "link" }: { firstWatch?: boolean; variant?: "link" | "completion" }) {
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState(suggestedMessage);
   const [copyStatus, setCopyStatus] = useState("");
@@ -28,10 +28,18 @@ export function KeepThankYou({ firstWatch = false }: { firstWatch?: boolean }) {
   };
   return <Dialog open={open} onOpenChange={value => { setOpen(value); setCopyStatus(""); }}>
     <DialogTrigger asChild>
-      <button type="button" className={`keep-thank-you-link${firstWatch ? " keep-thank-you-link--first-watch" : ""}`}>
-        <Heart size={15} strokeWidth={1.5} aria-hidden="true" />
-        <span>Send a thank you</span>
-      </button>
+      {variant === "completion" ? (
+        <button type="button" className={`keep-completion-replay keep-completion-replay--primary${firstWatch ? " keep-thank-you-link--first-watch" : ""}`}>
+          <span className="keep-completion-replay__mark" aria-hidden="true"><Heart size={19} strokeWidth={1.5} /></span>
+          <span className="keep-completion-replay__label">Send a thank you</span>
+          <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      ) : (
+        <button type="button" className={`keep-thank-you-link${firstWatch ? " keep-thank-you-link--first-watch" : ""}`}>
+          <Heart size={15} strokeWidth={1.5} aria-hidden="true" />
+          <span>Send a thank you</span>
+        </button>
+      )}
     </DialogTrigger>
     <DialogContent className="max-h-[85dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-[24px] border-[#DDD5CB] bg-[#FFFDF9] p-6 text-[#30271F]"
       onOpenAutoFocus={event => {

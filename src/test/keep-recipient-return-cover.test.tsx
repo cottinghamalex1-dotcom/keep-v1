@@ -130,7 +130,7 @@ describe("personal Keep cover on repeat visits", () => {
     fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
     fireEvent.ended(container.querySelector("video")!);
     expect(screen.getByText(/Some things are/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Experience it again" }));
+    fireEvent.click(screen.getByRole("button", { name: "Experience it in a new way" }));
     expect(screen.getByRole("button", { name: "Read their letter" })).toBeEnabled();
   });
 

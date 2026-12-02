@@ -73,6 +73,49 @@
   }
 }
 
+/* Three deliberately graduated actions: gratitude, exploration, and replay. */
+.keep-completion-replay--primary {
+  min-height: 62px;
+}
+
+.keep-completion-replay--secondary,
+.keep-completion-replay--tertiary {
+  min-height: 54px;
+  border-color: #D8D0C7;
+  background: #EEE8E0;
+  color: #30271F;
+  box-shadow: none;
+}
+
+.keep-completion-replay--tertiary {
+  min-height: 50px;
+  background: transparent;
+  color: #6A5849;
+}
+
+.keep-completion-replay--secondary .keep-completion-replay__mark,
+.keep-completion-replay--tertiary .keep-completion-replay__mark {
+  width: 32px;
+  height: 32px;
+  border-color: #C8B9A9;
+  background: transparent;
+  color: #6A5849;
+}
+
+.keep-completion-replay--secondary .keep-completion-replay__arrow,
+.keep-completion-replay--tertiary .keep-completion-replay__arrow {
+  color: #6A5849;
+}
+
+@media (hover: hover) {
+  .keep-completion-replay--secondary:hover,
+  .keep-completion-replay--tertiary:hover {
+    border-color: #A28B72;
+    background: #E6DED3;
+    box-shadow: 0 3px 10px rgba(43, 32, 24, .07);
+  }
+}
+
 .keep-completion-replay:active {
   transform: scale(.985);
 }
