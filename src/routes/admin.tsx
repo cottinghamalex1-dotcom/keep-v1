@@ -96,7 +96,7 @@ function OrderCard({ row, purchase, keepToken, onPatch, saving, verifiedSession 
     <KeepAdminEngraving purchaseId={row.purchase_id} enabled={canEdit && !saving} verifiedSession={verifiedSession}/>
     <div className="keep-admin-form-grid">
       <label className={label}>Legacy engraving note (not used in SVG)
-        <textarea rows={2} maxLength={80} className={control + " mt-2 normal-case tracking-normal"} value={fields.engraving_1} disabled={locked || row.engraved || !(row.engraving_required || row.package_tier==="signature" || purchase?.basic_engraving_upgrade)} onChange={e=>set("engraving_1",e.target.value)} placeholder={row.package_tier==="basic"?"Keep logo only":"Engraved message"}/>
+        <textarea rows={2} maxLength={80} className={control + " mt-2 normal-case tracking-normal"} value={fields.engraving_1} disabled={locked || row.engraved || !(row.engraving_required || row.package_tier!=="basic" || purchase?.basic_engraving_upgrade)} onChange={e=>set("engraving_1",e.target.value)} placeholder={row.package_tier==="basic"?"Keep logo only":"Engraved message"}/>
       </label>
       <div className="keep-admin-card-detail">
         <strong className="block text-[#2C2722]">Card quantities</strong>
@@ -124,7 +124,7 @@ function OrderCard({ row, purchase, keepToken, onPatch, saving, verifiedSession 
       <textarea rows={2} className={control+" mt-2 normal-case tracking-normal"} value={fields.admin_notes} disabled={locked} onChange={e=>set("admin_notes",e.target.value)} placeholder="Quality checks, shipping problems, special instructions"/>
     </label>
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <button disabled={locked} className="keep-admin-button keep-admin-button--primary" onClick={()=>{const changes: Partial<Fulfillment> = {}; for (const [key,value] of Object.entries(fields)) {if (key==="card_url"&&keepToken) continue; if(key==="engraving_1"&&(row.engraved||!(row.engraving_required||row.package_tier==="signature"||purchase?.basic_engraving_upgrade))) continue; const typedKey=key as keyof typeof fields; if(value!==(row[typedKey]??"")) changes[typedKey]=value;} if(Object.keys(changes).length) void onPatch(row.purchase_id,changes);}}>{saving ? "Saving…" : "Save order details"}</button>
+      <button disabled={locked} className="keep-admin-button keep-admin-button--primary" onClick={()=>{const changes: Partial<Fulfillment> = {}; for (const [key,value] of Object.entries(fields)) {if (key==="card_url"&&keepToken) continue; if(key==="engraving_1"&&(row.engraved||!(row.engraving_required||row.package_tier!=="basic"||purchase?.basic_engraving_upgrade))) continue; const typedKey=key as keyof typeof fields; if(value!==(row[typedKey]??"")) changes[typedKey]=value;} if(Object.keys(changes).length) void onPatch(row.purchase_id,changes);}}>{saving ? "Saving…" : "Save order details"}</button>
       <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={row.issue_flag} disabled={locked} onChange={e=>void onPatch(row.purchase_id,{issue_flag:e.target.checked})}/> Flag problem</label>
     </div>
   </article>;

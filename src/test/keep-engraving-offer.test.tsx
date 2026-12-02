@@ -8,10 +8,10 @@ describe("completion engraving offer", () => {
     render(<KeepEngravingOffer open onOpenChange={vi.fn()} onSelect={select} onUpgradeToSignature={upgrade} />);
     expect(screen.getByRole("dialog", {name:"Make it unmistakably theirs."})).toBeVisible();
     expect(screen.queryByText("$19.00")).toBeNull();
-    expect(screen.getByText("$20.00")).toBeVisible();
+    expect(screen.getByText("$30.00")).toBeVisible();
     expect(select).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", {name:/Add engraving to Basic/})).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name:"Upgrade to Signature · $99"}));
+    fireEvent.click(screen.getByRole("button", {name:"Upgrade to Signature · $79"}));
     expect(upgrade).toHaveBeenCalledOnce();
     expect(select).not.toHaveBeenCalled();
   });

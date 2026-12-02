@@ -21,14 +21,14 @@ export function cardQuantities(purchase: Purchase, row: Fulfillment) {
   )
     throw new Error("Only verified paid orders can generate production artwork.");
   const tier = purchase.package_tier ?? row.package_tier;
-  if (tier !== row.package_tier || !["basic", "signature"].includes(tier))
+  if (tier !== row.package_tier || !["basic", "signature", "deluxe"].includes(tier))
     throw new Error(
       "Order package details do not agree. Refresh and reconcile payment before engraving.",
     );
   const total = row.card_count;
   if (!Number.isInteger(total) || total < 1)
     throw new Error("Invalid card quantity. Review the order.");
-  const engravedMain = tier === "signature" || purchase.basic_engraving_upgrade === true;
+  const engravedMain = tier !== "basic" || purchase.basic_engraving_upgrade === true;
   // Existing orders may contain a mix of logo-only and engraved extra cards.
   // Use verified fulfillment quantities, not the creator's editable preferences.
   if (row.included_card_engraved != null && row.included_card_engraved !== engravedMain)

@@ -48,6 +48,6 @@ export function keepSignInReturn(search:string):string|null {
   }
   const id=requested.get("local");
   if(requested.get("resume")==="1")return id?keepResumePath(id):"/?resume=1";
-  if(requested.get("create")==="1")return "/?create=1";
+  if(requested.get("create")==="1") {const receipt=requested.get("session_id");return "/?create=1"+(receipt&&/^cs_(test_|live_)[A-Za-z0-9]+$/.test(receipt)?"&session_id="+encodeURIComponent(receipt):"");}
   return null;
 }

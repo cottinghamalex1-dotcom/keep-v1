@@ -111,7 +111,7 @@ const normalizeContext = (body: any) => {
       approvedSummary: body.approvedSummary.trim().slice(0, 5000),
       originalSummary: typeof body.originalSummary === "string" ? body.originalSummary.trim().slice(0, 5000) : body.approvedSummary.trim().slice(0, 5000),
     } : {}),
-    contributors: Array.isArray(body.contributors) ? body.contributors.slice(0, 8).map((n: unknown) => String(n).trim().slice(0, 60)).filter(Boolean) : [],
+    contributors: Array.isArray(body.contributors) ? body.contributors.map((n: unknown) => String(n).trim().slice(0, 60)).filter(Boolean) : [],
   };
 };
 
@@ -245,14 +245,14 @@ Never assume facts or ask them to speak on behalf of other contributors. Use the
     }
     if (action === "collaborative_draft" || action === "personal_contribution_draft") {
       const personal=action==="personal_contribution_draft";
-      const people = (Array.isArray(body.people)?body.people:[]).slice(0,20).map((p:any)=>({
+      const people = (Array.isArray(body.people)?body.people:[]).map((p:any)=>({
         id:String(p.id??"").slice(0,120),name:String(p.name??"").slice(0,60),
         relationship:String(p.story?.relationship??"").slice(0,100),
         written:String(p.story?.written??"").slice(0,12000),
         answers:(Array.isArray(p.story?.answers)?p.story.answers:[]).slice(0,10).map((a:any)=>({question:String(a.question??"").slice(0,1000),transcript:String(a.transcript??"").slice(0,6000)})).filter((a:any)=>a.transcript.trim()),
       }));
       if((personal?people.length!==1:people.length<2)||new Set(people.map(p=>p.id)).size!==people.length||people.some(p=>!p.id||!p.name||!p.relationship||(!p.written.trim()&&!p.answers.length)))return json({error:"Every contributor must share their own words."},400);
-      const fullLength = keepLengthPolicy(personal?Math.min(20,Math.max(2,Number(body.contributorCount)||2)):people.length);
+      const fullLength = keepLengthPolicy(personal?Math.max(2,Number(body.contributorCount)||2):people.length);
       const length = personal?{...fullLength,minWords:fullLength.perPerson.min,maxWords:fullLength.perPerson.max,targetLength:fullLength.speakingGuide}:fullLength;
       const source=allocateStoryBudgets(people, length.maxWords);
       const maxWords=source.reduce((sum,p)=>sum+p.maxWords,0);
@@ -367,6 +367,11 @@ Rules:
 
     if (action === "draft") {
       if (!context.answers.length) return json({ error: "Interview answers are required" }, 400);
+      const basic=body.packageTier==="basic";
+      const targetLength=basic?"up to 1:00":KEEP_TARGET_LENGTH;
+      const targetWords=basic?"60–80":KEEP_TARGET_WORD_RANGE;
+      const maxWords=basic?80:KEEP_TARGET_MAX_WORDS;
+      const minWords=basic?0:KEEP_TARGET_MIN_WORDS;
       const result = await openAIJson({
         model: "gpt-5.1",
         name: "keep_message_draft",
@@ -395,7 +400,7 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
 - Use the supplied occasionDetail to ground the message in the specific event; the selected recipientFeelings describe the emotional experience the creator hopes to give, not facts about the recipient. Let those goals shape the tone, examples, and emotional arc without listing the labels, inventing feelings, or forcing a reaction.
 - Match the emotional tone to the actual recipient, relationship, and occasion: celebratory for birthdays when appropriate, grateful for thank-yous, reflective for anniversaries, and gentle for memorials. Never force happiness, romance, beliefs, or an invented ending.
 - Use contractions when natural.
-- Create 6–8 natural, recordable paragraphs, ideally ${KEEP_TARGET_WORD_RANGE} words when the interview contains enough real material. This should give a brisk speaker enough substance for a meaningful ${KEEP_TARGET_LENGTH} finished Keep, leaving room for the opening dedication and closing music. Keep the complete message at or below ${KEEP_TARGET_MAX_WORDS} words by default.
+- Create ${basic?"2–3":"6–8"} natural, recordable paragraphs, ideally ${targetWords} words when the interview contains enough real material. This should give a brisk speaker enough substance for a meaningful ${targetLength} finished Keep, leaving room for the opening dedication and closing music. Keep the complete message at or below ${maxWords} words by default.
 - Do not pad the message to hit a word count. If the interview genuinely does not support that length, stay shorter rather than inventing or repeating.
 - Build toward a strong, simple ending that says what the creator most wants the recipient to know.
 - Do not mention KEEP, AI, the interview, or drafting.
@@ -410,7 +415,7 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
       const countWords = (parts: string[]) => (parts.join(" ").trim().match(/\S+/gu) ?? []).length;
       // Gently bring an unexpectedly long AI-generated draft back into the
       // recommended-length sweet spot. Never arbitrarily truncate a personal message.
-      if (countWords(paragraphs) > KEEP_TARGET_MAX_WORDS) {
+      if (countWords(paragraphs) > maxWords) {
         try {
           const shorter = await openAIJson({
             model: "gpt-5.1",
@@ -423,7 +428,7 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
               },
               required: ["paragraphs"],
             },
-            instructions: `You are KEEP's attentive editor. Shorten this personal spoken message into a complete, satisfying ${KEEP_TARGET_LENGTH} finished Keep including opening and ending, ideally ${KEEP_TARGET_WORD_RANGE} words and no more than ${KEEP_TARGET_MAX_WORDS} words. Preserve the creator's exact real facts, specific memories, recognizable voice, recipient, emotional intention, and strongest ending, including the occasion specifics and desired recipient feelings where supported. ${REVIEWED_SUMMARY_GUIDANCE} Remove redundancy and filler rather than deleting the heart of the message. ${OCCASION_CENTERED_DRAFT_GUIDANCE} Do not invent or add anything. Use 6–8 short, natural spoken paragraphs. Return only paragraphs.`,
+            instructions: `You are KEEP's attentive editor. Shorten this personal spoken message into a complete, satisfying ${targetLength} finished Keep including opening and ending, ideally ${targetWords} words and no more than ${maxWords} words. Preserve the creator's exact real facts, specific memories, recognizable voice, recipient, emotional intention, and strongest ending, including the occasion specifics and desired recipient feelings where supported. ${REVIEWED_SUMMARY_GUIDANCE} Remove redundancy and filler rather than deleting the heart of the message. ${OCCASION_CENTERED_DRAFT_GUIDANCE} Do not invent or add anything. Use ${basic?"2–3":"6–8"} short, natural spoken paragraphs. Return only paragraphs.`,
             input: JSON.stringify({ paragraphs, recipientName: context.recipientName, relationship: context.relationship, occasion: context.occasion, intent: context.intent, occasionDetail: context.occasionDetail, recipientFeelings: context.recipientFeelings, ...("approvedSummary" in context ? { approvedSummary: context.approvedSummary, originalSummary: context.originalSummary } : {}) }),
           });
           const compact = Array.isArray(shorter.paragraphs)
@@ -436,17 +441,17 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
       }
       // A short first draft often plays substantially faster than the old estimate.
       // Expand only when the interview contains genuine unused material.
-      if (countWords(paragraphs) < KEEP_TARGET_MIN_WORDS) {
+      if (countWords(paragraphs) < minWords) {
         try {
           const expanded = await openAIJson({
             model: "gpt-5.1",
             name: "keep_message_expanded",
             schema: { type: "object", additionalProperties: false, properties: { paragraphs: { type: "array", items: { type: "string" } } }, required: ["paragraphs"] },
-            instructions: `Expand this spoken message toward ${KEEP_TARGET_WORD_RANGE} words using ONLY unused real details, memories, meaning and phrasing in the supplied interview and occasion detail. ${REVIEWED_SUMMARY_GUIDANCE} Keep the desired recipient feelings as tonal goals, not as claims. Keep it natural and specific, in 6–8 recordable paragraphs. ${OCCASION_CENTERED_DRAFT_GUIDANCE} Prefer unused broad themes over further details from a memory already included. Make a notably fuller script for a brisk speaker. Never invent, repeat, or pad. If the evidence cannot support expansion, return the original message unchanged. Return only paragraphs.`,
+            instructions: `Expand this spoken message toward ${targetWords} words using ONLY unused real details, memories, meaning and phrasing in the supplied interview and occasion detail. ${REVIEWED_SUMMARY_GUIDANCE} Keep the desired recipient feelings as tonal goals, not as claims. Keep it natural and specific, in 6–8 recordable paragraphs. ${OCCASION_CENTERED_DRAFT_GUIDANCE} Prefer unused broad themes over further details from a memory already included. Make a notably fuller script for a brisk speaker. Never invent, repeat, or pad. If the evidence cannot support expansion, return the original message unchanged. Return only paragraphs.`,
             input: JSON.stringify({ context, paragraphs }),
           });
           const fuller = Array.isArray(expanded.paragraphs) ? expanded.paragraphs.map((p: unknown) => String(p).trim()).filter(Boolean).slice(0, 8) : [];
-          if (fuller.length && countWords(fuller) > countWords(paragraphs) && countWords(fuller) <= KEEP_TARGET_MAX_WORDS) paragraphs = fuller;
+          if (fuller.length && countWords(fuller) > countWords(paragraphs) && countWords(fuller) <= maxWords) paragraphs = fuller;
         } catch { /* Keep the original draft if expansion is unavailable. */ }
       }
       return json({ paragraphs });

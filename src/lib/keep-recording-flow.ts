@@ -35,7 +35,7 @@ export function resumeKeepRecordingFlow(project: KeepProject, finalTouchesReques
   // Preserve ordinary draft resumes and unfinished recording checkpoints.
   if (editorRequested && project.publicationToken && project.finalVoiceRecording && project.memories.length) return "editor";
   const stage = resumeKeepCreationStage(project.stage || "recipient");
-  if(stage==="collaboration")return stage;
+  if(stage==="collaboration"||stage==="tier")return stage;
   if(stage==="card"||stage==="finalizing")return "card";
   if(project.voiceMode==="together"&&!project.messageParagraphs.length&&["path","interview","summary","write"].includes(stage))return "collaboration";
   // Recover remote drafts stranded in the old post-combination upload/review

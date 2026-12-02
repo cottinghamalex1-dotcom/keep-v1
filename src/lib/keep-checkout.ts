@@ -70,10 +70,10 @@ export function saveCheckoutSelection(keepId: string, selection: KeepOrderSelect
 }
 
 export function loadCheckoutSelection(keepId: string, voices: number): KeepOrderSelection {
-  const fallback: KeepOrderSelection = { ...defaultKeepOrder(), tier: voices > 1 ? "signature" : "basic" };
+  const fallback: KeepOrderSelection = { ...defaultKeepOrder(), tier: voices > 2 ? "deluxe" : voices > 1 ? "signature" : "basic" };
   try {
     const saved = JSON.parse(sessionStorage.getItem("keep-checkout:" + keepId) || "null");
-    if (!saved || (saved.tier !== "basic" && saved.tier !== "signature")) return fallback;
+    if (!saved || (!["basic","signature","deluxe"].includes(saved.tier))) return fallback;
     const selection: KeepOrderSelection = {
       ...fallback, tier: saved.tier,
       engravingUpgrade: saved.engravingUpgrade === true,
