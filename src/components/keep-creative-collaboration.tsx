@@ -116,7 +116,8 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
       if(remote)setStatuses(latest);
       const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??p.story:p.story}));
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
-      const {parts}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
+      const {parts,sourceFallback}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
+      if(sourceFallback)throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
       onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:"ai",remoteReviewFinished:false,remoteInviteStep:0,voiceParts:(project.voiceParts??[]).filter(part=>parts[part.paragraphIndex]?.contributorId===part.contributorId&&parts[part.paragraphIndex]?.text.trim()===part.textFingerprint&&!!part.audioId),groupVoiceSignature:"",finalVoiceRecording:null});
     }catch(e){
       const message=e instanceof Error?e.message:"";
