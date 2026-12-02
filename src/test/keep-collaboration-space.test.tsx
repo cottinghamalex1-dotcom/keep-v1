@@ -40,6 +40,7 @@ describe("shared collaboration space",()=>{
     });
     render(<KeepRemoteContributor/>);
     fireEvent.click(await screen.findByRole("button",{name:"Share my memories"}));
+    fireEvent.click(await screen.findByRole("button",{name:"I approve"}));
     fireEvent.click(await screen.findByRole("button",{name:"I know what I want to say"}));
     fireEvent.change(screen.getByRole("textbox",{name:"Your own words"}),{target:{value:"I love our family memories."}});
     fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));
