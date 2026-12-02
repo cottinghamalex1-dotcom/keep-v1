@@ -33,12 +33,14 @@ describe("online-first saving and purchase handoff",()=>{
     expect(screen.getByRole("link", {name:/Edit opening, closing & card/})).toHaveAttribute("href", "/?edit="+keepId+"&final=1");
     expect(fetchMock).not.toHaveBeenCalled();
   });
-  it("preserves archived MP4 downloads, but only checks when the creator opens the link section",async()=>{
+  it("preserves archived MP4 downloads, but only checks when the creator opens the archive section",async()=>{
     const fetchMock=vi.fn().mockResolvedValue(response({project:{renderedVideoUrl:"https://example.test/private.mp4"}}));
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
     expect(fetchMock).not.toHaveBeenCalled();
-    const summary=screen.getByText("Experience your Keep & share its link");
+    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?keep=private&preview=true");
+    expect(screen.getByRole("button",{name:"Copy viewing link"})).toBeInTheDocument();
+    const summary=screen.getByText("Previously saved film");
     const details=summary.closest("details")!;
     details.open=true;
     fireEvent(details,new Event("toggle"));
@@ -51,7 +53,7 @@ describe("online-first saving and purchase handoff",()=>{
     const fetchMock=vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
-    const details=screen.getByText("Experience your Keep & share its link").closest("details")!;
+    const details=screen.getByText("Previously saved film").closest("details")!;
     details.open=true;
     fireEvent(details,new Event("toggle"));
     await waitFor(()=>expect(fetchMock).toHaveBeenCalled());
@@ -70,6 +72,12 @@ describe("online-first saving and purchase handoff",()=>{
     expect(await loadCheckoutKeep(keepId)).toEqual(keep);
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"resolve",token:"private",includeArchive:false});
     expect(fetchMock.mock.calls.every(([url])=>!String(url).includes("/keep-render"))).toBe(true);
+  });
+  it("uses the selected verified cover rather than the first photo",async()=>{
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+      .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",coverPhotoId:"chosen",memories:[{id:"first",kind:"image",url:"/first.jpg"},{id:"chosen",kind:"image",url:"/chosen.jpg"}]}}));
+    vi.stubGlobal("fetch",fetchMock);
+    expect((await loadCheckoutKeep(keepId)).completionCoverUrl).toBe("/chosen.jpg");
   });
   it("does not open checkout if the saved voice or source media is missing",async()=>{
     const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
