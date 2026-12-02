@@ -120,6 +120,7 @@ describe("remote creative journey",()=>{
     vi.mocked(resolveRemoteInvitation).mockResolvedValue(before);
     vi.mocked(saveRemoteStory).mockImplementation(async(_token,story)=>({story}));
     render(<KeepRemoteContributor/>);
+    fireEvent.click(await screen.findByRole("button",{name:"I approve"}));
     await screen.findByRole("button",{name:"I know what I want to say"});
     expectContextualMenu();
     fireEvent.click(screen.getByRole("button",{name:"I know what I want to say"}));
@@ -151,8 +152,9 @@ describe("remote creative journey",()=>{
 describe("contributor handoff confirmations",()=>{
   it("does not confirm a memory submission when saving fails",async()=>{
     vi.mocked(resolveRemoteInvitation).mockResolvedValue({...invite(0),contributorName:"Kristen",recipientName:"Nanny",parts:[],creativeStory:{relationship:"daughter",answers:[],completed:false}});
-    vi.mocked(saveRemoteStory).mockRejectedValueOnce(new Error("Please try again."));
+    vi.mocked(saveRemoteStory).mockImplementationOnce(async(_token,story)=>({story})).mockRejectedValueOnce(new Error("Please try again."));
     render(<KeepRemoteContributor/>);
+    fireEvent.click(await screen.findByRole("button",{name:"I approve"}));
     fireEvent.click(await screen.findByRole("button",{name:"I know what I want to say"}));
     fireEvent.change(screen.getByRole("textbox",{name:"Your own words"}),{target:{value:"My favorite memory."}});
     fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));
