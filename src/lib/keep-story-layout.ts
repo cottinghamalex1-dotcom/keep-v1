@@ -90,6 +90,8 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
  * another contributor's photos. */
 export function alignContributorMoments(project: KeepProject, media: MediaItem[]): MediaItem[] | undefined {
   const voice = project.finalVoiceRecording;
+  // Respect intentionally selected selfie presentations, which use their own timing.
+  if (project.selfieVideos?.length && (project.selfiePresentation === "full" || project.selfiePresentation === "bookends")) return;
   if (project.voiceMode !== 'together' || !voice || voice.demo || !Number.isFinite(voice.durationSec) || voice.durationSec <= 0 || !media.length) return;
   const people = new Map((project.contributors ?? []).map(person => [person.id, person.name]));
   const speakers = project.messageParagraphs.flatMap((paragraph, i) => paragraph.trim() ? [project.paragraphSpeakers?.[i]] : []);
@@ -141,12 +143,13 @@ export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[
   if (personalMedia.length) chosenStyle = 'memories';
   const duration = project.finalVoiceRecording?.durationSec ?? 150;
   const selfieTakes = project.selfieVideos ?? [];
+  const aligned = chosenStyle === 'memories' ? alignContributorMoments(project, personalMedia) : undefined;
   const base = selfieTakes.length && !personalMedia.length ? []
     : chosenStyle === 'memories' && personalMedia.length
-      ? (alignContributorMoments(project, personalMedia) ?? spreadMemories(personalMedia, duration))
+      ? (aligned ?? spreadMemories(personalMedia, duration))
       : arrangeWords(personalMedia, project.messageParagraphs, duration);
   return {
-    memories: chosenStyle === 'memories' && alignContributorMoments(project, personalMedia) ? base : composeSelfieStory(base, selfieTakes, duration, project),
+    memories: aligned ?? composeSelfieStory(base, selfieTakes, duration, project),
     selfieBaseMedia: base,
     creationStyle: chosenStyle,
     creativePrepared: true,
