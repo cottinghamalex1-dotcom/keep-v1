@@ -231,6 +231,12 @@ function KeepApp() {
   const [editorPlaying, setEditorPlaying] = useState(false);
   const [editorTime, setEditorTime] = useState(0);
   const editorAudioRef = useRef<HTMLAudioElement>(null);
+  const [editorAudioMetadata, setEditorAudioMetadata] = useState<{ url: string; duration: number } | null>(null);
+  // Inspecting an individual caption/photo is not the start of a film preview.
+  const editorInspectionRef = useRef(false);
+  const editorPrimeRef = useRef<Promise<boolean> | null>(null);
+  const editorPrimingRef = useRef(false);
+  const editorRequestedTimeRef = useRef(0);
   const editorMixRef = useRef<ReturnType<typeof createKeepVoiceMix>>(null);
   const editorIntroRemainingRef = useRef(KEEP_MUSIC_LEAD_SECONDS*1000);
   const editorIntroStartedAtRef = useRef(0);
@@ -1297,7 +1303,7 @@ function KeepApp() {
       const aligned = alignContributorMoments(latest, moments);
       if (!aligned) { toast.info("Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
       patch({memories:aligned,selfieBaseMedia:moments,creativePrepared:true});
-      seekEditor(0); setFrame(0);
+      seekEditor(0, true); setFrame(0);
       toast.success("Photos aligned to each contributor's voice.");
     } catch { toast.error("Couldn't retrieve contributor details. Your photo order is unchanged."); }
   };
@@ -1828,18 +1834,22 @@ function KeepApp() {
   const captionLines = project.messageParagraphs.map((p) => (p.split(/(?<=[.!?])\s/)[0] ?? p).trim()).filter(Boolean).slice(0, 8);
   // The recorded voice is the editor's master clock. Photo timing and captions follow it.
   const editorMediaTotal = Math.max(1, filmTotal(shown));
-  const editorDuration = rec?.audioUrl && !rec.demo && rec.durationSec > 0
-    ? rec.durationSec
+  const measuredEditorDuration = rec?.audioUrl && !rec.demo && editorAudioMetadata && editorAudioMetadata.url === rec.audioUrl
+    ? editorAudioMetadata.duration : 0;
+  const editorDuration = rec?.audioUrl && !rec.demo && (measuredEditorDuration || rec.durationSec) > 0
+    ? (measuredEditorDuration || rec.durationSec)
     : Math.max(rec?.durationSec ?? 0, editorMediaTotal);
   const editorSceneAt = (time: number) => sceneIndexAt(shown, time, editorDuration);
   const editorCue = captionAtTime(project.captionCues, editorTime);
   const editorCaption = editorCue?.text ?? (rec?.demo ? captionLines[Math.min(captionLines.length - 1, Math.floor(editorTime / Math.max(1, editorDuration / Math.max(1, captionLines.length))))] ?? "" : "");
-  const seekEditor = (time: number) => {
+  const seekEditor = (time: number, inspection = false) => {
     cancelEditorIntro();
     clearEditorOutro();
     editorAudioRef.current?.pause();
     void editorMixRef.current?.pause().catch(() => undefined);
     const next = Math.max(0, Math.min(editorDuration, time));
+    editorInspectionRef.current = inspection;
+    editorRequestedTimeRef.current = next;
     // Both original tracks share the same film clock. Rewinding captions or
     // replaying begins at the music intro; scrubbing aligns to the same song time.
     if (editorAudioRef.current && Math.abs(editorAudioRef.current.currentTime - next) > 0.001) editorAudioRef.current.currentTime = next;
@@ -1853,6 +1863,45 @@ function KeepApp() {
     }
     setEditorTime(next);
     setFrame(editorSceneAt(next));
+  };
+  const startEditorPreview = () => {
+    if (captionSyncing) return;
+    // Start the complete film after local edits. A deliberate scrub or an
+    // ordinary pause/resume still uses the playhead.
+    if (editorInspectionRef.current || editorTime >= editorDuration - .1) seekEditor(0);
+    editorInspectionRef.current = false;
+    const audio = editorAudioRef.current;
+    const controller = editorMixRef.current;
+    if (audio && controller) {
+      // Authorize the same native audio element during the tap, before the
+      // asynchronous music intro. Otherwise iOS may block narration later.
+      void controller.unlock().catch(() => undefined);
+      if (!editorPrimeRef.current) {
+        editorRequestedTimeRef.current = audio.currentTime;
+        editorPrimingRef.current = true;
+        const prime = controller.primeNarration().then(ok => {
+          if (editorPrimeRef.current !== prime) return false;
+          if (ok && Math.abs(audio.currentTime - editorRequestedTimeRef.current) > .001) {
+            audio.currentTime = editorRequestedTimeRef.current;
+          }
+          return ok;
+        }).finally(() => {
+          if (editorPrimeRef.current === prime) editorPrimingRef.current = false;
+        });
+        editorPrimeRef.current = prime;
+      }
+    } else if (audio) {
+      // Browsers without Web Audio can still authorize native narration.
+      void audio.play().catch(() => undefined);
+    }
+    setEditorPlaying(true);
+  };
+  const toggleEditorPreview = () => {
+    if (editorPlaying) setEditorPlaying(false);
+    else startEditorPreview();
+  };
+  const markEditorInspection = () => {
+    if (!editorPlaying) editorInspectionRef.current = true;
   };
   const previewCurrentTransition = () => {
     const index = frame % Math.max(1, shown.length);
@@ -1879,6 +1928,8 @@ function KeepApp() {
       // A new audio element is a new transport, not the previous session clock.
       editorNarrationStartedRef.current = false;
       editorIntroRemainingRef.current = KEEP_MUSIC_LEAD_SECONDS * 1000;
+      editorInspectionRef.current = false;
+      editorRequestedTimeRef.current = 0;
       setEditorTime(0);
       setFrame(0);
       setEditorPlaying(false);
@@ -1891,6 +1942,8 @@ function KeepApp() {
       clearEditorOutro();
       audio.pause();
       if (editorMixRef.current === controller) editorMixRef.current = null;
+      editorPrimeRef.current = null;
+      editorPrimingRef.current = false;
       void controller?.stop();
     };
   }, [screen, rec?.audioUrl, rec?.demo]);
@@ -1898,8 +1951,8 @@ function KeepApp() {
   // Caption alignment can refine the measured narration duration. Never
   // rebuild MediaElementSource/AudioContext on the existing voice element.
   useEffect(() => {
-    if (screen === "editor" && rec?.durationSec) editorMixRef.current?.setNarrationDuration(rec.durationSec);
-  }, [screen, rec?.durationSec]);
+    if (screen === "editor" && rec?.audioUrl && !rec.demo) editorMixRef.current?.setNarrationDuration(editorDuration);
+  }, [screen, rec?.audioUrl, rec?.demo, editorDuration]);
   useEffect(() => {
     if (screen !== "editor" || !editorMixRef.current) return;
     editorMixRef.current.restartMusic(project.musicMood, project.voiceMusicBalance as MusicBalance, mix);
@@ -1963,6 +2016,13 @@ function KeepApp() {
     void (async()=>{
       try{
         const controller=editorMixRef.current;
+        // Complete the silent native authorization before starting the soundtrack.
+        const prime = editorPrimeRef.current;
+        if (prime && !(await prime)) {
+          if (editorPrimeRef.current === prime) editorPrimeRef.current = null;
+          throw new Error("Narration was not authorized");
+        }
+        if(attempt!==editorPlayAttemptRef.current)return;
         // If an older browser cannot mix tracks, narration still works.
         if(controller)await controller.play();
         if(attempt!==editorPlayAttemptRef.current)return;
@@ -1971,6 +2031,7 @@ function KeepApp() {
           editorIntroTimerRef.current=null;
           editorIntroRemainingRef.current=0;
           editorNarrationStartedRef.current=true;
+          controller?.releaseNarration();
           void audio.play().catch(()=>{
             if(attempt!==editorPlayAttemptRef.current)return;
             setEditorPlaying(false);
@@ -2010,6 +2071,7 @@ function KeepApp() {
     const initialTime = editorTime;
      const tick = (now: number) => {
       const elapsed = (now - started) / 1000;
+      if (voiceClock && editorPrimingRef.current) { raf = window.requestAnimationFrame(tick); return; }
       const audioTime = audio?.currentTime ?? 0;
       // Never advance visuals while a recorded narration is buffering or paused.
       const next = Math.min(editorDuration, voiceClock ? audioTime : initialTime + elapsed);
@@ -2862,9 +2924,13 @@ function KeepApp() {
       </div>
 
       {(publishing || publishError) && <div className={`mx-4 mt-2 rounded-xl border px-4 py-3 text-xs leading-5 ${publishError ? "border-[#BE7363] bg-[#3B2826] text-[#FFE5DF]" : "border-[#927B61] bg-[#302922] text-[#F7EBDD]"}`} role={publishError ? "alert" : "status"}>{publishError || publishStatus || "Saving changes to your Keep…"}</div>}
-      {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onWaiting={() => {if(editorPlaying)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
-        if (editorDuration > (rec?.durationSec ?? 0) + 0.1) return;
+      {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onLoadedMetadata={(event) => {
+        const duration = event.currentTarget.duration;
+        if (Number.isFinite(duration) && duration > 0) setEditorAudioMetadata({ url: rec.audioUrl!, duration });
+      }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { if (editorPrimingRef.current) return; const time = e.currentTarget.currentTime; setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
+        if (editorPrimingRef.current) return;
         setEditorTime(editorDuration);
+        setFrame(editorSceneAt(editorDuration));
         clearEditorOutro();
         if (editorPlaying) {
           editorOutroTimerRef.current = window.setTimeout(() => {
@@ -2883,7 +2949,7 @@ function KeepApp() {
             <KeepFilmCaption text={editorCaption} style={project.captionStyle} position={project.captionPosition} lines={project.captionLines} captionSize={project.captionSize} />
 
             {editorPanel !== "Memories" && <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
-              onClick={() => { if (editorTime >= editorDuration - .1) seekEditor(0); setEditorPlaying(!editorPlaying); }}
+              onClick={toggleEditorPreview}
               className={`keep-video-play absolute left-1/2 ${editorPanel === "Captions" && project.captionPosition === "middle" ? "top-[26%]" : "top-1/2"} z-30 flex size-17 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-xl backdrop-blur-sm transition-opacity duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${editorPlaying ? "opacity-0 hover:opacity-100 focus-visible:opacity-100" : "opacity-100"}`}>
               {editorPlaying ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-8" fill="currentColor" />}
             </button>}
@@ -2901,10 +2967,7 @@ function KeepApp() {
 
       {!editorExpanded && <section className="keep-studio-preview-controls" aria-label="Preview playback">
         <button type="button" aria-label={editorPlaying ? "Pause preview" : "Play preview"}
-          onClick={() => {
-            if (editorTime >= editorDuration - 0.1) seekEditor(0);
-            setEditorPlaying((current) => !current);
-          }}
+          onClick={toggleEditorPreview}
           className="keep-studio-preview-play">
           {editorPlaying ? <Pause className="size-[18px]" fill="currentColor" /> : <Play className="ml-0.5 size-[18px]" fill="currentColor" />}
         </button>
@@ -2945,8 +3008,7 @@ function KeepApp() {
           onSetMix={patchMix}
           onHearWithVoice={() => {
             stopMusicSample(); setMusicSampling("");
-            if(editorTime >= editorDuration - .1) seekEditor(0);
-            setEditorPlaying(true);
+            if (!editorPlaying) startEditorPreview();
           }}
         />}
         {editorPanel === "Captions" && <KeepCaptionEditor
@@ -2966,22 +3028,23 @@ function KeepApp() {
           hasVoice={!!rec && !rec.demo && (!!rec.audioId || !!rec.audioUrl)}
           canRestore={!!project.captionWords?.length}
           onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
-          onSeek={(seconds) => { setEditorPlaying(false); seekEditor(seconds); }}
-          onChangeCaption={(i,text) => patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,text}:c)})}
-          onChangeCaptionTime={(i,startTime,endTime) => patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,...clampCaptionRange(startTime,endTime,editorDuration)}:c)})}
-          onChangeStyle={(style) => patch({captionStyle:style})}
-          onChangePosition={(position) => patch({captionPosition:position})}
-          onChangeLines={(lines) => patch({captionLines:lines})}
+          onSeek={(seconds) => { setEditorPlaying(false); seekEditor(seconds, true); }}
+          onChangeCaption={(i,text) => { markEditorInspection(); patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,text}:c)}); }}
+          onChangeCaptionTime={(i,startTime,endTime) => { markEditorInspection(); patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,...clampCaptionRange(startTime,endTime,editorDuration)}:c)}); }}
+          onChangeStyle={(style) => { markEditorInspection(); patch({captionStyle:style}); }}
+          onChangePosition={(position) => { markEditorInspection(); patch({captionPosition:position}); }}
+          onChangeLines={(lines) => { markEditorInspection(); patch({captionLines:lines}); }}
           onChangeSize={(captionSize) => {
+            markEditorInspection();
             patch({captionSize});
             // If paused between phrases, show a real caption immediately as the size changes.
             if (!editorPlaying && !editorCaption && project.captionCues.length) {
               const cue = project.captionCues.find(c => c.end >= editorTime) ?? project.captionCues.at(-1);
-              if (cue) seekEditor(cue.start + .02);
+              if (cue) seekEditor(cue.start + .02, true);
             }
           }}
-          onRegroup={(wordsPerCue) => patch({captionWordsPerCue:wordsPerCue,...(project.captionWords?.length ? {captionCues:groupTimedWords(project.captionWords,wordsPerCue)}:{})})}
-          onRestore={() => patch({captionCues:groupTimedWords(project.captionWords ?? [],project.captionWordsPerCue ?? 5)})}
+          onRegroup={(wordsPerCue) => { markEditorInspection(); patch({captionWordsPerCue:wordsPerCue,...(project.captionWords?.length ? {captionCues:groupTimedWords(project.captionWords,wordsPerCue)}:{})}); }}
+          onRestore={() => { markEditorInspection(); patch({captionCues:groupTimedWords(project.captionWords ?? [],project.captionWordsPerCue ?? 5)}); }}
           onRetrySync={() => void retryCaptionSync()}
           onResync={() => void resyncCaptionsFromVoice()}
           onTroubleshoot={() => void resyncCaptionsFromVoice(true)}
@@ -3010,14 +3073,14 @@ function KeepApp() {
           setEditorPlaying(false);
           const durations=new Map(moments.map(m=>[m.id,m.displayDurationSec]));
           setProject(previous=>({...previous,memories:moments,selfieBaseMedia:(previous.selfieBaseMedia??[]).map(m=>durations.has(m.id)?{...m,displayDurationSec:durations.get(m.id)}:m)}));
-          seekEditor(sceneSeekTime(moments,index,editorDuration));
+          seekEditor(sceneSeekTime(moments,index,editorDuration), true);
           setFrame(index);
         }}
         onPosition={(focusX) => updateSelectedMoment({focusX})}
         moments={shown}
         selectedIndex={frame % shown.length}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
-        onSelect={(index) => {setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(sceneSeekTime(shown,index,editorDuration));setFrame(index);}}
+        onSelect={(index) => {setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(sceneSeekTime(shown,index,editorDuration), true);setFrame(index);}}
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
@@ -3044,8 +3107,8 @@ function KeepApp() {
         mix={mix}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
         onRerecord={rerecordFromEditor}
-        onPlayPreview={() => { if(editorTime >= editorDuration - .1) seekEditor(0); setEditorPlaying(v=>!v); }}
-        onTone={(tone) => { patchMix({ voiceTone: tone }); if (!editorPlaying && !!rec?.audioUrl && !rec.demo) { if (editorTime >= editorDuration - 0.1) seekEditor(0); setEditorPlaying(true); } }}
+        onPlayPreview={toggleEditorPreview}
+        onTone={(tone) => { patchMix({ voiceTone: tone }); if (!editorPlaying && !!rec?.audioUrl && !rec.demo) startEditorPreview(); }}
         onVolume={(kind,value) => patch(kind === "voice" ? {voiceVolume:value} : {musicVolume:value})}
         onMix={patchMix}
         onRemoteManage={isTogether && project.voiceRecordingLocation==="remote" ? ()=>{
