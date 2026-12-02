@@ -27,7 +27,7 @@ describe("Keep customer authentication presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }));
     expect(handlers.onToggleRegister).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("link", { name: "Explore Keep packages" })).toHaveAttribute(
-      "href", "https://keep-official-review-nov9.candypesto.chatgpt.site/shop",
+      "href", "https://mykeepcard.com/shop",
     );
   });
 
