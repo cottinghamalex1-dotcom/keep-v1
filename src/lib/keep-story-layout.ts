@@ -84,8 +84,10 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
   return result;
 }
 
+export const MIN_CONTRIBUTOR_PHOTO_SECONDS = 3;
+
 /** Use the actual joined recording's speaker handoffs, never caption guesses.
- * Keep each original moment once. Unassigned moments are shared; if a speaker
+ * Fit only as many photos as can receive at least three seconds. Unassigned moments are shared; if a speaker
  * has none, a neutral title scene covers their time instead of misattributing
  * another contributor's photos. */
 export function alignContributorMoments(project: KeepProject, media: MediaItem[]): MediaItem[] | undefined {
@@ -100,34 +102,58 @@ export function alignContributorMoments(project: KeepProject, media: MediaItem[]
   const starts = [0, ...(voice.speakerHandoffs ?? [])];
   const ends = [...starts.slice(1), voice.durationSec];
   if (new Set(runs).size < 2 || starts.length !== runs.length || starts.some((start, i) => !Number.isFinite(start) || ends[i]! - start < .6)) return;
-  const buckets = runs.map((id, i) => ({ id, seconds: ends[i]! - starts[i]!, items: [] as MediaItem[] }));
-  const shared: MediaItem[] = [];
-  for (const item of media) {
-    const id = item.contributorId ?? (project.voiceRecordingLocation === 'remote' && !item.remoteMediaId ? project.contributors?.[0]?.id : undefined);
-    const options = buckets.filter(bucket => bucket.id === id);
-    if (!options.length) { shared.push(item); continue; }
-    const bucket = options.filter(bucket => (bucket.items.length + 1) * .6 <= bucket.seconds + 1e-8)
-      .sort((a, b) => b.seconds / (b.items.length + 1) - a.seconds / (a.items.length + 1))[0];
-    if (!bucket) return; // too many moments for the real speaker time; don't discard them
-    bucket.items.push(item);
-  }
-  for (const item of shared) {
-    const options = buckets.filter(bucket => (bucket.items.length + 1) * .6 <= bucket.seconds + 1e-8);
-    const bucket = options.sort((a, b) => Number(!!a.items.length) - Number(!!b.items.length) || b.seconds / (b.items.length + 1) - a.seconds / (a.items.length + 1))[0];
-    if (!bucket) return;
-    bucket.items.push(item);
-  }
+  type Entry = { item: MediaItem; index: number; minimum: number; owner?: string | undefined };
+  const buckets = runs.map((id, i) => ({
+    id, seconds: ends[i]! - starts[i]!, remaining: ends[i]! - starts[i]!, items: [] as Entry[],
+  }));
+  const entries: Entry[] = media.map((item, index) => ({
+    item, index,
+    minimum: item.kind === 'image' ? MIN_CONTRIBUTOR_PHOTO_SECONDS
+      : Math.max(.6, selectedVideoLength(item) ?? Math.min(5, item.videoDurationSec || item.displayDurationSec || 5)),
+    owner: item.contributorId ?? (project.voiceRecordingLocation === 'remote' && !item.remoteMediaId ? project.contributors?.[0]?.id : undefined),
+  }));
+  const place = (entry: Entry, options: typeof buckets) => {
+    // Prefer uncovered runs, then the most available narration time.
+    const bucket = options.filter(b => b.remaining + 1e-8 >= entry.minimum)
+      .sort((a, b) => Number(!!a.items.length) - Number(!!b.items.length) || b.remaining - a.remaining)[0];
+    if (!bucket) return; // No squeezing or borrowing another speaker's time.
+    bucket.items.push(entry);
+    bucket.remaining -= entry.minimum;
+  };
+  const owned = entries.filter(entry => buckets.some(bucket => bucket.id === entry.owner));
+  const shared = entries.filter(entry => !buckets.some(bucket => bucket.id === entry.owner));
+  // Reserve video windows before selecting photos. Photos are admitted in
+  // upload order, so excess photos at the end remain available in the draft.
+  const videoFirst = (list: Entry[]) => [...list.filter(e => e.item.kind === 'video'), ...list.filter(e => e.item.kind === 'image')];
+  for (const entry of videoFirst(owned)) place(entry, buckets.filter(bucket => bucket.id === entry.owner));
+  for (const entry of videoFirst(shared)) place(entry, buckets);
   return buckets.flatMap((bucket, index) => {
     if (!bucket.items.length) return [{ ...wordScene(people.get(bucket.id) || 'Keep', 10000 + index), displayDurationSec: bucket.seconds }];
-    // Honor selected video lengths when feasible; photos absorb remaining time.
-    // The normal spread function has an eight-second floor, so normalize here.
-    const weights = spreadMemories(bucket.items, bucket.seconds).map(item => Math.max(.6, item.displayDurationSec ?? 1));
-    const spare = Math.max(0, bucket.seconds - .6 * weights.length);
-    const weightTotal = weights.reduce((a, b) => a + b, 0);
-    const proposed = weights.map(weight => bucket.seconds * weight / weightTotal);
-    const lengths = proposed.every(seconds => seconds >= .6) ? proposed : weights.map(weight => .6 + spare * weight / weightTotal);
-    return bucket.items.map((item, i) => ({ ...item, displayDurationSec: lengths[i], motion: item.motion ?? defaultMotionAt(i), transition: item.transition ?? 'dissolve' as const }));
+    const photos = bucket.items.filter(entry => entry.item.kind === 'image').length;
+    const videoSeconds = bucket.items.reduce((sum, entry) => sum + (entry.item.kind === 'video' ? entry.minimum : 0), 0);
+    const photoSeconds = photos ? (bucket.seconds - videoSeconds) / photos : 0;
+    return bucket.items.sort((a, b) => a.index - b.index).map(({ item, minimum }, i) => ({
+      ...item,
+      excludedFromAutoFilm: undefined,
+      displayDurationSec: item.kind === 'image' ? photoSeconds : photos ? minimum : bucket.seconds * minimum / videoSeconds,
+      motion: item.motion ?? defaultMotionAt(i),
+      transition: item.transition ?? 'dissolve' as const,
+    }));
   });
+}
+
+/** Preserve unused original uploads alongside the timed film, never as film scenes. */
+export function contributorStoryLayout(project: KeepProject, media: MediaItem[]) {
+  const memories = alignContributorMoments(project, media);
+  if (!memories) return;
+  const included = new Set(memories.map(item => item.id));
+  const unused = media.filter(item => !included.has(item.id)).map(item => ({ ...item, excludedFromAutoFilm: true }));
+  return { memories, selfieBaseMedia: [...memories, ...unused], automaticContributorAlignment: true as const };
+}
+
+export function preserveUnusedContributorMoments(project: KeepProject, base: MediaItem[]): MediaItem[] {
+  const included = new Set(base.map(item => item.id));
+  return [...base, ...(project.selfieBaseMedia ?? []).filter(item => item.excludedFromAutoFilm && !included.has(item.id))];
 }
 
 // Assemble the timeline, not the creator's selected finishes. Returning to
@@ -137,20 +163,23 @@ export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[
     throw new Error("Some reviewed photos or videos are unavailable. Restore them before building your Keep.");
   }
   const filmIds = new Set(project.memories.filter(item => item.source !== "text" && !item.isSelfie).map(item => item.id));
-  if (project.creativePrepared && project.memories.length && personalMedia.every(item => filmIds.has(item.id))) return {};
+  if (project.creativePrepared && project.memories.length && personalMedia.every(item => filmIds.has(item.id) || item.excludedFromAutoFilm)) return {};
   // Photos are the primary film whenever the creator supplied them.
   // A legacy words-only preference must not silently discard reviewed media.
   if (personalMedia.length) chosenStyle = 'memories';
   const duration = project.finalVoiceRecording?.durationSec ?? 150;
   const selfieTakes = project.selfieVideos ?? [];
-  const aligned = chosenStyle === 'memories' ? alignContributorMoments(project, personalMedia) : undefined;
-  const base = selfieTakes.length && !personalMedia.length ? []
-    : chosenStyle === 'memories' && personalMedia.length
-      ? (aligned ?? spreadMemories(personalMedia, duration))
-      : arrangeWords(personalMedia, project.messageParagraphs, duration);
+  const aligned = chosenStyle === 'memories' ? contributorStoryLayout(project, personalMedia) : undefined;
+  if (aligned) return { ...aligned, creationStyle: chosenStyle, creativePrepared: true, reviewedMomentIds: [] };
+  const eligible = personalMedia.filter(item => !item.excludedFromAutoFilm);
+  const base = selfieTakes.length && !eligible.length ? []
+    : chosenStyle === 'memories' && eligible.length
+      ? spreadMemories(eligible, duration)
+      : arrangeWords(eligible, project.messageParagraphs, duration);
   return {
-    memories: aligned ?? composeSelfieStory(base, selfieTakes, duration, project),
-    selfieBaseMedia: base,
+    memories: composeSelfieStory(base, selfieTakes, duration, project),
+    selfieBaseMedia: preserveUnusedContributorMoments(project, base),
+    automaticContributorAlignment: false,
     creationStyle: chosenStyle,
     creativePrepared: true,
     reviewedMomentIds: [],
