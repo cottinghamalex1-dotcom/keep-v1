@@ -84,10 +84,10 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
   return result;
 }
 
-export const MIN_CONTRIBUTOR_PHOTO_SECONDS = 3;
+export const MIN_CONTRIBUTOR_PHOTO_SECONDS = 4;
 
 /** Use the actual joined recording's speaker handoffs, never caption guesses.
- * Fit only as many photos as can receive at least three seconds. Unassigned moments are shared; if a speaker
+ * Fit only as many photos as can receive at least four seconds. Unassigned moments are shared; if a speaker
  * has none, a neutral title scene covers their time instead of misattributing
  * another contributor's photos. */
 export function alignContributorMoments(project: KeepProject, media: MediaItem[]): MediaItem[] | undefined {
