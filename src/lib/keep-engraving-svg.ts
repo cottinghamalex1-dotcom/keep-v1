@@ -190,10 +190,10 @@ export function buildEngravingSvg(design: EngravingDesign, assets: EngravingAsse
   const innerW = W - 2 * marginX,
     innerH = H - 2 * marginY;
   // Match KeepCardFront's inset, logo proportions, grid and footer; Basic uses
-  // the larger logo positioning of KeepMiniCard and never includes personal text.
+  // the larger centered logo positioning of KeepMiniCard and never includes personal text.
   const logoW = isBasic ? W * 0.35 : innerW * 0.21;
   const logoH = (logoW * 98.5) / 231.25;
-  const logoX = isBasic ? W * 0.09 : marginX;
+  const logoX = isBasic ? (W - logoW) / 2 : marginX;
   const logoY = isBasic ? H * 0.12 + (H * 0.25 - logoH) / 2 : marginY + innerW * 0.015;
   paths.push(
     `<path fill-rule="evenodd" transform="translate(${format(logoX)} ${format(logoY)}) scale(${format(logoW / 231.25)})" d="${logoPath}"/>`,
@@ -202,8 +202,8 @@ export function buildEngravingSvg(design: EngravingDesign, assets: EngravingAsse
   // Permanent tap cue: same geometry as KeepTapPhoneIcon. Use filled outlines
   // rather than strokes, so a fill-engrave operation includes the entire mark.
   const tapW = W * 0.048,
-    tapX = W - marginX - tapW,
-    tapY = isBasic ? H * 0.12 : marginY + innerH * 0.015;
+    tapX = isBasic ? (W - tapW) / 2 : W - marginX - tapW,
+    tapY = isBasic ? H * 0.88 - tapW : marginY + innerH * 0.015;
   const tapScale = tapW / 32;
   const circle = (cx: number, cy: number, r: number) =>
     `M${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}Z`;
@@ -355,7 +355,7 @@ export function engravingFileName(
   variant: EngravingDesign["variant"],
   revision = "sample",
 ) {
-  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${variant === "basic" ? "2" : ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
+  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${variant === "basic" ? "3" : ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
 }
 export function downloadEngravingSvg(artwork: Artwork, name: string) {
   const url = URL.createObjectURL(new Blob([artwork.svg], { type: "image/svg+xml;charset=utf-8" }));

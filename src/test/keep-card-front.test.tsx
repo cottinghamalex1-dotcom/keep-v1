@@ -124,6 +124,6 @@ it("uses only the fixed centered inscription on Basic cards, never personalized 
   const card = screen.getByLabelText("Preview of the front of your Keep card");
   expect(within(card).getByText("Some things are worth keeping.")).toHaveClass("text-center");
   expect(card.textContent).toBe("Some things are worth keeping.");
-  expect(within(card).getByRole("img", { name: "Keep" })).toHaveClass("w-[35%]");
-  expect(within(card).getByRole("img", { name: "Tap your phone here" })).toBeTruthy();
+  expect(within(card).getByRole("img", { name: "Keep" })).toHaveClass("w-[35%]", "left-1/2", "top-[12%]", "-translate-x-1/2");
+  expect(within(card).getByRole("img", { name: "Tap your phone here" })).toHaveClass("bottom-[12%]", "left-1/2", "-translate-x-1/2");
 });

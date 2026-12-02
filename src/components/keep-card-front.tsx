@@ -108,8 +108,8 @@ export function KeepCardFront({ engraving, layout, openingMessage = "", showOpen
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_65%_65%,rgba(255,255,255,.035),transparent_58%)]" />
       {variant === "basic" ? (
         <>
-          <img src="/brand/keep-wordmark-ivory.svg" alt="Keep" className="absolute left-[9%] top-[12%] h-[25%] w-[35%] object-contain object-left" />
-          <KeepTapPhoneIcon className="pointer-events-none absolute top-[12%] right-[8%] w-[4.8cqw] text-[#D9CFC2]" />
+          <img src="/brand/keep-wordmark-ivory.svg" alt="Keep" className="absolute left-1/2 top-[12%] h-[25%] w-[35%] -translate-x-1/2 object-contain object-center" />
+          <KeepTapPhoneIcon className="pointer-events-none absolute bottom-[12%] left-1/2 w-[4.8cqw] -translate-x-1/2 text-[#D9CFC2]" />
           <span className="absolute left-[8%] right-[8%] top-1/2 -translate-y-1/2 text-center font-normal italic leading-none tracking-[.01em] text-[#F1EBE3]" style={{ fontFamily: '"Keep Film Playfair", Georgia, serif', fontSize: `${BASIC_CARD_TAGLINE_SIZE}cqw` }}>{BASIC_CARD_TAGLINE}</span>
         </>
       ) : (

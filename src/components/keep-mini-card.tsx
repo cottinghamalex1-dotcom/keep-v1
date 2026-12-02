@@ -26,7 +26,7 @@ export function KeepMiniCard({ variant, className = "" }: KeepMiniCardProps) {
         src="/brand/keep-wordmark-ivory.svg"
         alt=""
         aria-hidden="true"
-        className="absolute left-[9%] top-[12%] h-[25%] w-[35%] object-contain object-left"
+        className={`absolute top-[12%] h-[25%] w-[35%] object-contain ${engraved ? "left-[9%] object-left" : "left-1/2 -translate-x-1/2 object-center"}`}
       />
       {engraved ? (
         <span aria-hidden="true" className="absolute top-[45%] left-[9%] font-display text-[8px] italic leading-none text-[#D9CFC2] sm:text-[10px]">
@@ -35,7 +35,7 @@ export function KeepMiniCard({ variant, className = "" }: KeepMiniCardProps) {
       ) : (
         <span aria-hidden="true" className="absolute left-[8%] right-[8%] top-1/2 -translate-y-1/2 text-center font-normal italic leading-none tracking-[.01em] text-[#F1EBE3]" style={{ fontFamily: '"Keep Film Playfair", Georgia, serif', fontSize: `${BASIC_CARD_TAGLINE_SIZE}cqw` }}>{BASIC_CARD_TAGLINE}</span>
       )}
-      <KeepTapPhoneIcon decorative className="pointer-events-none absolute top-[12%] right-[8%] w-[4.8%] text-[#D9CFC2]" />
+      <KeepTapPhoneIcon decorative className={`pointer-events-none absolute w-[4.8%] text-[#D9CFC2] ${engraved ? "top-[12%] right-[8%]" : "bottom-[12%] left-1/2 -translate-x-1/2"}`} />
     </div>
   );
 }
