@@ -59,7 +59,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
   const context:InterviewContext={recipientName:project.recipientName,relationship:project.relationship,occasion:project.occasion,occasionDetail:project.occasionDetail??"",intent:project.intent,recipientFeelings:project.recipientFeelings??[],answers:[]};
   const refresh=async()=>{if(!remote||!project.publicationId)return;try{setStatuses((await listRemoteInvites(project.publicationId)).invites);setRefreshError("");}catch{setRefreshError("Unable to refresh invitations right now. Please try again.");}};
   useEffect(()=>{if(!remote)return;void refresh();const timer=window.setInterval(()=>void refresh(),15000);const focus=()=>void refresh();window.addEventListener("focus",focus);return()=>{window.clearInterval(timer);window.removeEventListener("focus",focus);};},[remote,project.publicationId]);
-  const storyOf=(id:string,index:number):CreativeStory|undefined=>remote&&index>0?statuses.find(s=>s.contributorId===id)?.creativeStory??undefined:people[index]?.story;
+  const storyOf=(id:string,index:number):CreativeStory|undefined=>remote&&index>0?(statuses.find(s=>s.contributorId===id)?.creativeStory??people[index]?.story):people[index]?.story;
   const ready=people.filter((p,i)=>storyOf(p.id,i)?.completed).length;
   const allReady=people.length>=2&&ready===people.length;
   const selected=people.find(p=>p.id===active);
@@ -114,7 +114,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     try{
       const latest=remote&&project.publicationId?(await listRemoteInvites(project.publicationId)).invites:statuses;
       if(remote)setStatuses(latest);
-      const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??undefined:p.story}));
+      const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??p.story:p.story}));
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
       const {parts}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
       onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:"ai",remoteReviewFinished:false,remoteInviteStep:0,voiceParts:(project.voiceParts??[]).filter(part=>parts[part.paragraphIndex]?.contributorId===part.contributorId&&parts[part.paragraphIndex]?.text.trim()===part.textFingerprint&&!!part.audioId),groupVoiceSignature:"",finalVoiceRecording:null});
