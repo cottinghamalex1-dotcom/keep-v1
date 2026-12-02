@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { ChevronLeft, ChevronRight, Images, Move, Play, Plus, Trash2, X } from "lucide-react";
 import type { MediaItem } from "@/lib/keep-project";
+import { MIN_CONTRIBUTOR_PHOTO_SECONDS } from "@/lib/keep-story-layout";
 
 type Transition = NonNullable<MediaItem["transition"]>;
 type Props = {
@@ -53,7 +54,7 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
         </button>)}
     </div>
     {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action mt-2 w-full justify-center" >Align photos to voices</button>}
-    {onAlignContributors && <p className="mt-1 text-[11px] text-[#BDB3AA]">Automatic timing: at least 3 seconds per photo.</p>}
+    {onAlignContributors && <p className="mt-1 text-[11px] text-[#BDB3AA]">Automatic timing: at least {MIN_CONTRIBUTOR_PHOTO_SECONDS} seconds per photo.</p>}
     {!!unusedCount && <p className="mt-1 text-[11px] text-[#BDB3AA]">{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Use Review framing to see them.</p>}
     {contributors?.length && onAssignContributor && selected && !selected.isSelfie && selected.source !== "text" ? <label className="mt-2 flex items-center justify-between gap-2 text-[11px]">Photo belongs to
       <select aria-label="Photo contributor" value={selected.contributorId ?? "__unassigned"} onChange={e=>onAssignContributor(e.target.value)} className="max-w-[60%] rounded border border-[#625447] bg-[#312A25] px-2 py-2">
