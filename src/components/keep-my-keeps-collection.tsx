@@ -1,6 +1,7 @@
 import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { ArrowRight, BookOpen, CalendarDays, ChevronDown, Heart, Plus, Sparkles } from "lucide-react";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
+import { keepLibraryContributorLabel } from "@/lib/keep-library-contributors";
 import { FirstExperienceBadge } from "@/components/keep-gift-activity";
 import { KeepLibraryActions } from "@/components/keep-library-actions";
 import type { GiftActivities, GiftActivity } from "@/lib/keep-gift-activity";
@@ -44,12 +45,13 @@ function CreationCard({
 }) {
   const published = keep.status === "ready" && !!keep.published_at && !!keep.recipient_token;
   const recipient = keep.recipient_name?.trim() || "someone special";
+  const contributorLabel = keepLibraryContributorLabel(keep);
   const excerpt = keep.published_project?.openingMessage?.trim() ||
     keep.published_project?.messageParagraphs?.find(p => p.trim())?.trim().slice(0, 240);
 
   return <article className="overflow-hidden rounded-[20px] border border-[#DFD4C8] bg-[#FFFCF8] shadow-[0_7px_24px_rgba(51,35,20,.045)]">
     <button type="button" onClick={onToggle} aria-expanded={expanded}
-      aria-label={`Options for ${recipient}`}
+      aria-label={`Options for ${recipient}`} aria-description={contributorLabel}
       className="group flex w-full items-start gap-4 p-4 text-left transition-colors hover:bg-[#F8F2EA]/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[#977D62] sm:gap-5 sm:p-5">
       <span className="relative flex h-[125px] w-[93px] shrink-0 items-center justify-center overflow-hidden rounded-[13px] border border-[#DCD2C6] bg-[#EEE6DB] sm:h-[142px] sm:w-[108px]">
         {thumbnail
@@ -68,6 +70,7 @@ function CreationCard({
           {recipient}
         </span>
         <span className="mt-2.5 block break-words text-[12px] leading-5 text-[#706152]">{keep.occasion || "A personal Keep"}</span>
+        {contributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{contributorLabel}</span>}
         <span className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 pt-2.5 text-[10px] leading-4 text-[#8D7A68]">
           <CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />
           {formatCreated(keep.created_at || keep.published_at)}
