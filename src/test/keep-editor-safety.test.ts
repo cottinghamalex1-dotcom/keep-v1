@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampCaptionRange, removeEditableMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
+import { clampCaptionRange, removeEditableMoment, removeFramedMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
 import { composeSelfieStory } from "@/lib/keep-selfie-story";
 import { clearDraft, loadDraft, newProject, saveDraft, preferLocalKeepDraft, type MediaItem } from "@/lib/keep-project";
 
@@ -31,6 +31,36 @@ describe("editor photo identity and selfie protection", () => {
     expect(next.memories.map(m=>m.id)).toEqual(["words-0","photo-a"]);
     expect(next.selfieBaseMedia?.map(m=>m.id)).toEqual(["words-0","photo-a"]);
     expect(next.readMemoryOrder).toEqual(["words-0","photo-a"]);
+  });
+
+  it("removes a reviewed moment from the saved selection without flagging it as missing", () => {
+    const a = photo("a");
+    const b = { ...photo("b"), focusX:73, zoom:1.2 };
+    const draft = {...newProject(), memories:[a,b], selfieBaseMedia:[a],
+      reviewedMomentIds:["a","b"], readMemoryOrder:["a","b"]};
+    const next = removeEditableMoment(draft,"b");
+    expect(next.memories).toEqual([a]);
+    expect(next.selfieBaseMedia).toEqual([a]);
+    expect(next.reviewedMomentIds).toEqual(["a"]);
+    expect(next.readMemoryOrder).toEqual(["a"]);
+    expect(removeEditableMoment(draft,"a").memories).toEqual([b]);
+  });
+
+  it("saves the clamped framing position and keeps the current narration when the last photo is deleted", () => {
+    const a = photo("a"), b = photo("b");
+    const draft = {...newProject(), memories:[a,b], selfieBaseMedia:[a,b],
+      reviewedMomentIds:["a","b"], framingReviewOrigin:"editor" as const,
+      framingReviewIndex:1, messageParagraphs:["Thank you for everything."],
+      finalVoiceRecording:{audioUrl:"blob:voice",durationSec:30,demo:false}};
+    const first = removeFramedMoment(draft,"b",0);
+    expect(first.framingReviewIndex).toBe(0);
+    expect(first.reviewedMomentIds).toEqual(["a"]);
+    const last = removeFramedMoment(first,"a",0);
+    expect(last.framingReviewIndex).toBe(0);
+    expect(last.memories.length).toBeGreaterThan(0);
+    expect(last.memories.every(m => m.source === "text")).toBe(true);
+    expect(last.finalVoiceRecording).toBe(draft.finalVoiceRecording);
+    expect(last.reviewedMomentIds).toEqual([]);
   });
 
   it("refuses to remove selfie footage from the ordinary photo uploader", () => {

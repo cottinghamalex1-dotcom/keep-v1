@@ -107,6 +107,25 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     ids.forEach(id=>backedUp.current.delete(id));
     releasePreviews();setReview([]);onBusyChange?.(false);
   };
+  const removeReviewMoment=(id:string,nextIndex:number)=>{
+    const item=currentReview.current.find(entry=>entry.moment.id===id);
+    if(!item)return;
+    const next=currentReview.current.filter(entry=>entry.moment.id!==id);
+    currentReview.current=next;currentIndex.current=nextIndex;
+    setReview(next);setReviewIndex(nextIndex);
+    // Write the revised manifest immediately, before a background backup finishes.
+    if(next.length){
+      if(persistReview(next,nextIndex))setDeviceBackup("saved");
+    }else{
+      clearGuestDraft(draftKey);
+      onBusyChange?.(false);
+    }
+    backedUp.current.delete(id);
+    previewUrls.current=previewUrls.current.filter(url=>url!==item.moment.url);
+    URL.revokeObjectURL(item.moment.url);
+    // Wait for an in-flight original write, so a removed file cannot be recovered.
+    void backupPromise.current.then(()=>deleteBlobs([id])).catch(()=>undefined);
+  };
   const upload=async(batch:PendingMoment[])=>{
     if(!batch.length||busy)return;
     setBusy(true);setError("");
@@ -189,6 +208,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
         <KeepFramingReview moments={review.map(item=>item.moment)} index={reviewIndex} onIndex={setReviewIndex}
           onFocus={(id,focus)=>setReview(old=>old.map(item=>item.moment.id===id?{...item,moment:{...item.moment,...focus}}:item))}
           onTrim={(id,trim)=>setReview(old=>old.map(item=>item.moment.id===id?{...item,moment:{...item.moment,...trim}}:item))}
+          onRemove={removeReviewMoment}
           onComplete={()=>void upload(review)} completeLabel="Finish & send"/>
       </DialogContent>
     </Dialog>
