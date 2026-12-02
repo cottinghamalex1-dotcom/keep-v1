@@ -13,6 +13,8 @@ export type MediaItem = {
   mimeType?: string | undefined;
   remoteMediaId?: string | undefined; // prevents re-importing a contributor moment
   contributorId?: string | undefined; // empty string means intentionally shared
+  /** Original upload retained in the draft, intentionally omitted from automatic film. */
+  excludedFromAutoFilm?: boolean | undefined;
   blobId?: string | undefined; // one recorded selfie video may be used twice without duplicating bytes
   isSelfie?: boolean | undefined;
   selfiePartIndex?: number | undefined;
@@ -139,6 +141,7 @@ export type KeepProject = {
   /** Legacy draft metadata; finishing choices no longer depend on a creative level. */
   creativeLevel?: "beautiful" | "personal" | "detail" | undefined;
   creativePrepared?: boolean | undefined;
+  automaticContributorAlignment?: boolean | undefined;
   creativePreservePreferences?: boolean | undefined;
   memories: MediaItem[];
   /** Resume a photo/video framing review without losing the current position. */
