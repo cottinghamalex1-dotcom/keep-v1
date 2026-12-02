@@ -126,13 +126,15 @@ async function notifyCollaborationComplete(invite:Invite):Promise<boolean> {
   const {data:claimed}=await admin.from("keeps").update({collaboration_complete_notified_at:new Date().toISOString()}).eq("id",keep.id).is("collaboration_complete_notified_at",null).select("id").maybeSingle();
   if(!claimed)return false;
   const release=()=>admin.from("keeps").update({collaboration_complete_notified_at:null}).eq("id",keep.id);
+  try{
   const {data:{user}}=await admin.auth.admin.getUserById(invite.owner_id);
   if(!user?.email){await release();return false;}
-  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json","Idempotency-Key":`keep-complete-${keep.id}`},
     body:JSON.stringify({from,to:[user.email],subject:`Everyone has finished their part for ${invite.recipient_name} · Keep`,
       text:`Everyone has recorded their words for your Keep for ${invite.recipient_name}.\n\nOpen Keep and choose "Bring our stories together": https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.`})});
   if(!response.ok){console.error("Keep completion notification failed",response.status);await release();return false;}
   return true;
+  }catch(problem){await release();throw problem;}
 }
 async function ownerUser(req: Request) {
   const bearer=req.headers.get("Authorization");
