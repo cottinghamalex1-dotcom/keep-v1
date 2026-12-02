@@ -68,6 +68,9 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const introTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const mix = useRef<ReturnType<typeof createKeepVoiceMix>>(null);
+  const unlockGesture = useRef<(() => void) | null>(null);
+  const narrationPrime = useRef<Promise<boolean> | null>(null);
+  const narrationPriming = useRef(false);
   const endingTimer = useRef<number | null>(null);
   const tailRemainingRef = useRef(KEEP_MUSIC_TAIL_SECONDS*1000);
   const tailStartedAtRef = useRef(0);
@@ -212,7 +215,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     let lastPublished = -1;
     const tick = () => {
       const element = audio.current;
-      if (element && !element.paused) {
+      if (element && voiceStartedRef.current && !element.paused) {
         const time = element.currentTime;
         const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : (audioDuration || 1);
         // Sample the actual narration clock with sub-frame caption precision.
@@ -237,14 +240,28 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     mix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     if (controller) controller.setMuted(muted);
-    if (unlockAudioRef) unlockAudioRef.current = () => {
-      // Activate the native media playback session and resume synchronously
-      // inside the original tap, even if Web Audio was already running.
-      // Silent preloading never selects the playback category.
+    const authorize = () => {
+      // Activate the native media session AND the exact narration element
+      // synchronously inside the original tap. Authorizing the Web Audio
+      // context alone does not authorize the later HTMLMediaElement.play().
       void controller?.unlock().catch(() => undefined);
+      if (controller && recipient && !voiceStartedRef.current) {
+        narrationPriming.current = true;
+        const prime = controller.primeNarration();
+        narrationPrime.current = prime;
+        void prime.finally(() => {
+          if (narrationPrime.current === prime) narrationPriming.current = false;
+        });
+      }
     };
+    unlockGesture.current = authorize;
+    if (unlockAudioRef) unlockAudioRef.current = authorize;
     return () => {
       if (unlockAudioRef) unlockAudioRef.current = null;
+      unlockGesture.current = null;
+      narrationPrime.current = null;
+      narrationPriming.current = false;
+      a.pause();
       if (endingTimer.current) window.clearTimeout(endingTimer.current);
       endingTimer.current = null;
       void controller?.stop();
@@ -266,7 +283,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (!a || !audioUrl) return;
     let cancelled = false;
     if (!startRequested || !playing || !mediaReady || end) {
-      a.pause();
+      // A first-frame decode or the cover's flushSync must not abort a native
+      // play() already requested inside the original tap. A real pause/exit
+      // may still cancel that request.
+      if (!narrationPriming.current || !playing || end) a.pause();
       void mix.current?.pause();
       return;
     }
@@ -276,6 +296,13 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       // a slow-loading MP3 or a suspended iOS AudioContext.
       try {
         if (!controller) throw new Error("Music mixing is unavailable");
+        // In the cold-mount path the gesture callback is installed by the
+        // synchronous render immediately after this effect. Let that same
+        // click finish, then wait for the silent native play/rewind to settle.
+        await Promise.resolve();
+        if (cancelled) return;
+        if (narrationPrime.current && !(await narrationPrime.current)) throw new Error("Narration was not authorized");
+        if (cancelled) return;
         await controller.play();
       } catch {
         if (!cancelled) setBlocked(true);
@@ -298,6 +325,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (introTimerRef.current !== null) window.clearInterval(introTimerRef.current);
         introTimerRef.current = null;
         voiceStartedRef.current = true;
+        controller.releaseNarration?.();
         setVoiceStarted(true);
         setScene((current) => current < 0 ? 0 : current);
         void a.play().then(() => { if (!cancelled) setBlocked(false); }).catch(() => {
@@ -354,13 +382,15 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
       return;
     }
-    void controller.play().then(() => {
-      setBlocked(false);
-      // Retry the playback effect after unlocking, without a synthetic
-      // pause/play cycle that used to stop and recreate the soundtrack.
-      setPlaying(true);
-      setPlaybackRetry(value => value + 1);
-    }).catch(() => setBlocked(true));
+    unlockGesture.current?.();
+    // If the viewer deliberately resumes after the introduction, request the
+    // native element directly in this gesture too, not from a later effect.
+    if (voiceStartedRef.current && audio.current && !audio.current.ended) {
+      void audio.current.play().catch(() => setBlocked(true));
+    }
+    setBlocked(false);
+    setPlaying(true);
+    setPlaybackRetry(value => value + 1);
   };
   const totalSeconds = audioUrl
     ? introSeconds + Math.max(0, masterDuration || audioDuration || 0) + KEEP_MUSIC_TAIL_SECONDS
@@ -387,10 +417,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsVisible) setControlsVisible(false);
     else showControls();
   }}>
-    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
+    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (!voiceStartedRef.current) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
-      onPlaying={() => {setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => setVoiceEnded(true)} onTimeUpdate={(e) => { const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
+      onPlaying={() => {if (!voiceStartedRef.current) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (voiceStartedRef.current) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (!voiceStartedRef.current) return; const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
@@ -434,7 +464,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         </div>
       </div>
       <div inert={!controlsVisible} aria-hidden={!controlsVisible} className={`pointer-events-none absolute left-0 right-0 z-30 flex justify-center transition-opacity duration-500 ease-out ${controlsVisible ? "opacity-100" : "opacity-0"}`} style={{ bottom: "calc(max(22px, env(safe-area-inset-bottom)) + 51px)" }}>
-      <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={() => { setPlaying(!playing); showControls(); }} className="pointer-events-auto flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/40 text-[#F7F5F2] shadow-lg backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+      <button type="button" aria-label={playing ? "Pause" : "Play"} onClick={() => { if (!playing && recipient && audioUrl) resumeAudio(); else setPlaying(!playing); showControls(); }} className="pointer-events-auto flex size-12 items-center justify-center rounded-full border border-white/25 bg-black/40 text-[#F7F5F2] shadow-lg backdrop-blur-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
         {playing ? <Pause className="size-5" fill="currentColor" /> : <Play className="ml-0.5 size-5" fill="currentColor" />}
       </button>
     </div></>}
