@@ -169,6 +169,8 @@ export function KeepRecipientExperience({
     }
   };
   const autoplayAttempt = useRef(0);
+  const unlockWatchAudio = useRef<(() => void) | null>(null);
+  const [watchGeneration, setWatchGeneration] = useState(0);
   // Retain the letter-like introduction over the player until the opening
   // media is actually decoded; never expose the player's empty dark backdrop.
   const [introHandoff, setIntroHandoff] = useState(false);
@@ -385,7 +387,6 @@ export function KeepRecipientExperience({
     // the browser's permission to play with sound and enter fullscreen.
     const rendered = renderedFilm.current;
     const attempt = ++autoplayAttempt.current;
-    if (!rendered) enterKeepFullscreen();
     markVisit();
     const showExperience = () => {
       setOpeningFrameReady(false);
@@ -422,7 +423,13 @@ export function KeepRecipientExperience({
         void startKeepVideoFullscreen(rendered).catch(() => setRenderedStarting(false));
       }
     } else {
-      showExperience();
+      // The published cover already has a silent, prepared player. If it is
+      // not mounted yet, flush the mount while Safari still trusts this tap.
+      const unlock = unlockWatchAudio.current;
+      unlock?.();
+      flushSync(showExperience);
+      if (!unlock) unlockWatchAudio.current?.();
+      enterKeepFullscreen();
     }
   };
 
@@ -474,6 +481,8 @@ export function KeepRecipientExperience({
 
   const backToChoose = () => {
     ++autoplayAttempt.current;
+    // A returning cover warms a fresh player rather than retaining an old clock.
+    setWatchGeneration(value => value + 1);
     if (renderedFilm.current) {
       leaveKeepVideoFullscreen(renderedFilm.current);
       renderedFilm.current.pause();
@@ -613,6 +622,7 @@ export function KeepRecipientExperience({
 
   if (stage === "reveal" || (publicCover && stage === "choose") || (stage === "experience" && experience === "watch")) {
     const watching = stage === "experience";
+    const warmBrowserPlayer = publicCover && !!audioUrl && !renderedVideoUrl && !galleryOpen && !watching;
     // The rendered intro is a function of the playhead, not a one-time flag.
     // Keep its decoded photo mounted so a backward seek cannot reveal the
     // older, baked-in opening card while another photo decodes.
@@ -649,7 +659,8 @@ export function KeepRecipientExperience({
           <span className="text-xs">Opening your Keep…</span>
         </div>}
       </div>}
-      {watching && !renderedVideoUrl && <KeepPlayer key="recipient-film"
+      {(watching || warmBrowserPlayer) && !renderedVideoUrl && <div key={`recipient-film-${watchGeneration}`} inert={!watching} aria-hidden={!watching} className={watching ? undefined : "absolute inset-0 invisible pointer-events-none"}><KeepPlayer
+        startRequested={watching} unlockAudioRef={unlockWatchAudio}
         name={name.toUpperCase()} from={from} year={year} subtitle={subtitle} openingMessage={openingMessage} closingLine={closingLine}
         recipient onExit={backToChoose} onFinish={finishFilm}
         style={style} captions={captions} media={media} audioUrl={audioUrl}
@@ -661,9 +672,9 @@ export function KeepRecipientExperience({
         externalCinematicOpening={cinematicCover}
         onOpeningProgress={cinematicActive ? setOpeningSeconds : undefined}
         onOpeningBlocked={cinematicActive ? () => setIntroHandoff(false) : undefined}
-        onPlaybackError={preferOnline ? onlinePlaybackFailed : undefined}
+        onPlaybackError={watching && preferOnline ? onlinePlaybackFailed : undefined}
         onOpeningFrameReady={() => { setOpeningFrameReady(true); }}
-        onPlaybackStarted={reportExperience} />}
+        onPlaybackStarted={reportExperience} /></div>}
       {publicCover && stage === "choose" && <KeepReturnCover name={coverName} details={identity}
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}

@@ -210,6 +210,7 @@ export function createSoundtrackTransport(
   };
   return {
     reserve,
+    prepare: async () => { await load(); },
     play,
     pause,
     position,

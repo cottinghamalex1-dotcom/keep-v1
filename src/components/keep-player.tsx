@@ -1,7 +1,7 @@
 import { KeepFilmCard } from "@/components/keep-film-card";
 import { KeepFilmCaption } from "@/components/keep-film-caption";
 import { CinematicMedia } from "@/components/cinematic-media";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
 import { ArrowLeft, Volume2, VolumeX, Pause, Play } from "lucide-react";
 import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
@@ -30,6 +30,9 @@ type Props = {
   /** Notify the recipient experience once the first real photo/video frame can be displayed. */
   onOpeningFrameReady?: (() => void) | undefined;
   externalCinematicOpening?: boolean;
+  /** A published cover may prepare its player without starting any media. */
+  startRequested?: boolean;
+  unlockAudioRef?: RefObject<(() => void) | null> | undefined;
   onOpeningProgress?: ((seconds: number) => void) | undefined;
   onOpeningBlocked?: (() => void) | undefined;
   onPlaybackError?: (() => void) | undefined;
@@ -37,7 +40,7 @@ type Props = {
   onPlaybackStarted?: (() => void) | undefined;
 };
 
-export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, onOpeningProgress, onOpeningBlocked, onPlaybackError, onPlaybackStarted }: Props) {
+export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, startRequested = true, unlockAudioRef, onOpeningProgress, onOpeningBlocked, onPlaybackError, onPlaybackStarted }: Props) {
   const cinematicOpening = !!recipient && !!audioUrl;
   const introSeconds = audioUrl ? keepOpeningLeadSeconds(openingMessage, cinematicOpening) : 0;
   const [scene, setScene] = useState(0);
@@ -56,13 +59,11 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const [controlsVisible, setControlsVisible] = useState(true);
   const [mediaReady, setMediaReady] = useState(false);
   // A stalled download or missing browser event must not trap the recipient.
-  const slowPlayback = usePlaybackWatchdog(!!onPlaybackError && playing && !blocked && !voiceEnded && !silentClosing, elapsedSeconds);
+  const slowPlayback = usePlaybackWatchdog(startRequested && !!onPlaybackError && playing && !blocked && !voiceEnded && !silentClosing, elapsedSeconds);
   useEffect(()=>{if(slowPlayback)onOpeningBlocked?.();},[slowPlayback,onOpeningBlocked]);
   const controlsTimer = useRef<number | null>(null);
   const finishSent = useRef(false);
   const voiceStartedRef = useRef(false);
-  const introRemainingRef = useRef(introSeconds * 1000);
-  const introStartedAtRef = useRef(0);
   const silentElapsedRef = useRef(0);
   const introTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -84,8 +85,8 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // Preload the real first frame behind the dark dedication so it can dissolve
   // into photography without showing an empty screen or interrupting audio.
   useEffect(() => {
-    if (mediaReady) { onOpeningFrameReady?.(); if (!audioUrl) onPlaybackStarted?.(); }
-  }, [mediaReady, onOpeningFrameReady, audioUrl, onPlaybackStarted]);
+    if (startRequested && mediaReady && (!audioUrl || openingMusicStarted)) { onOpeningFrameReady?.(); if (!audioUrl) onPlaybackStarted?.(); }
+  }, [startRequested, mediaReady, openingMusicStarted, onOpeningFrameReady, audioUrl, onPlaybackStarted]);
 
   // The actual on-screen media owns readiness. Previously this component
   // decoded three large photos in addition to CinematicMedia's warmups, which
@@ -105,7 +106,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsTimer.current !== null) window.clearTimeout(controlsTimer.current);
     // Let recipients see the controls for the first moments of actual playback,
     // not only while the first photo is still downloading.
-    if (playing && mediaReady && !end) {
+    if (startRequested && playing && mediaReady && !end) {
       setControlsVisible(true);
       controlsTimer.current = window.setTimeout(() => {
         setControlsVisible(false);
@@ -116,15 +117,15 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       if (controlsTimer.current !== null) window.clearTimeout(controlsTimer.current);
       controlsTimer.current = null;
     };
-  }, [playing, mediaReady, end]);
+  }, [startRequested, playing, mediaReady, end]);
 
   // A phone call or backgrounded Safari must not let a hidden video/soundtrack
   // run ahead. Resume only when the recipient presses Play again.
   useEffect(()=>{
-    const onHide=()=>{if(document.hidden)setPlaying(false);};
+    const onHide=()=>{if(startRequested && document.hidden)setPlaying(false);};
     document.addEventListener("visibilitychange",onHide);
     return ()=>document.removeEventListener("visibilitychange",onHide);
-  },[]);
+  },[startRequested]);
 
   // The last image is held beneath a dark farewell. The final page must
   // never abruptly replace the last frame, even for photo-only Keeps.
@@ -178,16 +179,16 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // A passive progress display follows real narration time, including its
   // musical lead-in and outro. It never advances while the voice is buffering.
   useEffect(() => {
-    if (!audioUrl || !playing || !mediaReady || end) return;
+    if (!startRequested || !audioUrl || !playing || !mediaReady || end) return;
     const update = () => {
       if (voiceEnded) {
         const remaining = Math.max(0, tailRemainingRef.current - Math.max(0, performance.now() - tailStartedAtRef.current));
         setElapsedSeconds(introSeconds + (masterDuration || audioDuration || 0) + (KEEP_MUSIC_TAIL_SECONDS - remaining / 1000));
       } else if (voiceStartedRef.current) {
         setElapsedSeconds(introSeconds + (audio.current?.currentTime ?? 0));
-      } else if (introTimerRef.current !== null && introStartedAtRef.current) {
-        const remaining = Math.max(0, introRemainingRef.current - Math.max(0, performance.now() - introStartedAtRef.current));
-        setElapsedSeconds(introSeconds - remaining / 1000);
+      } else if (introTimerRef.current !== null) {
+        // No wall-clock animation over a downloading, interrupted or suspended soundtrack.
+        setElapsedSeconds(Math.min(introSeconds, mix.current?.musicPosition() ?? 0));
       }
     };
     update();
@@ -201,12 +202,12 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     }
     const timer = window.setInterval(update, 100);
     return () => window.clearInterval(timer);
-  }, [audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds, onOpeningProgress]);
+  }, [startRequested, audioUrl, playing, mediaReady, end, voiceEnded, masterDuration, audioDuration, introSeconds, onOpeningProgress]);
 
   // Poll the audio's playback position at animation-frame cadence. Never run
   // an independent slideshow timer over a buffered or stalled recording.
   useEffect(() => {
-    if (!audioUrl || !playing || !mediaReady || end || scene < 0) return;
+    if (!startRequested || !audioUrl || !playing || !mediaReady || end || scene < 0) return;
     let raf = 0;
     let lastPublished = -1;
     const tick = () => {
@@ -227,16 +228,22 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [audioUrl, playing, mediaReady, end, scene < 0, items, masterDuration]);
+  }, [startRequested, audioUrl, playing, mediaReady, end, scene < 0, items, masterDuration]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const a = audio.current;
     if (!a || !audioUrl) return;
     const controller = createKeepVoiceMix(a, musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioDuration || 1, introSeconds, audioMix, false, () => { setPlaying(false); setBlocked(true); }, recipient);
     mix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     if (controller) controller.setMuted(muted);
+    if (unlockAudioRef) unlockAudioRef.current = () => {
+      // Resume synchronously inside the original Experience your Keep tap.
+      // Download/decode is separate and never consumes that gesture.
+      if (controller && controller.context.state !== "running") void controller.context.resume().catch(() => undefined);
+    };
     return () => {
+      if (unlockAudioRef) unlockAudioRef.current = null;
       if (endingTimer.current) window.clearTimeout(endingTimer.current);
       endingTimer.current = null;
       void controller?.stop();
@@ -250,13 +257,14 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   useEffect(() => {
     if (!mix.current) return;
     mix.current.restartMusic(musicMood, (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance, audioMix);
-  }, [musicMood, voiceMusicBalance, audioMix?.fadeIn, audioMix?.fadeOut, audioMix?.ducking]);
+    if (recipient) void mix.current.prepare().catch(() => undefined);
+  }, [audioUrl, recipient, musicMood, voiceMusicBalance, audioMix?.fadeIn, audioMix?.fadeOut, audioMix?.ducking]);
 
   useEffect(() => {
     const a = audio.current;
     if (!a || !audioUrl) return;
     let cancelled = false;
-    if (!playing || !mediaReady || end) {
+    if (!startRequested || !playing || !mediaReady || end) {
       a.pause();
       void mix.current?.pause();
       return;
@@ -282,11 +290,12 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (!a.ended) void a.play().catch(() => { if (!cancelled) { void controller.pause(); setBlocked(true); } });
         return;
       }
-      introStartedAtRef.current = performance.now();
-      introTimerRef.current = window.setTimeout(() => {
+      // The decoded soundtrack is the clock for the whole opening, not a timer
+      // that can expire while the device has not emitted any audio.
+      introTimerRef.current = window.setInterval(() => {
+        if (cancelled || controller.musicPosition() < introSeconds) return;
+        if (introTimerRef.current !== null) window.clearInterval(introTimerRef.current);
         introTimerRef.current = null;
-        if (cancelled) return;
-        introRemainingRef.current = 0;
         voiceStartedRef.current = true;
         setVoiceStarted(true);
         setScene((current) => current < 0 ? 0 : current);
@@ -295,18 +304,17 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
           // envelope so it cannot run ahead of narration while we request a tap.
           if (!cancelled) { void controller.pause(); setBlocked(true); }
         });
-      }, introRemainingRef.current);
+      }, 25);
     };
     void start();
     return () => {
       cancelled = true;
-      if (introTimerRef.current) {
-        window.clearTimeout(introTimerRef.current);
+      if (introTimerRef.current !== null) {
+        window.clearInterval(introTimerRef.current);
         introTimerRef.current = null;
-        introRemainingRef.current = Math.max(0, introRemainingRef.current - (performance.now() - introStartedAtRef.current));
       }
     };
-  }, [playing, mediaReady, end, audioUrl, playbackRetry]);
+  }, [startRequested, playing, mediaReady, end, audioUrl, playbackRetry, introSeconds]);
 
   // After the final spoken word, keep the music outro playing. If the viewer
   // pauses, freeze this remaining tail instead of firing the completion screen
@@ -382,7 +390,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onPlaying={() => {setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => setVoiceEnded(true)} onTimeUpdate={(e) => { const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
-    {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
+    {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
     {cinematicOpening && !externalCinematicOpening && !end && <div

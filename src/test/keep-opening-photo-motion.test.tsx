@@ -4,11 +4,19 @@ import { KeepPlayer } from "@/components/keep-player";
 import { KEEP_OPENING_PHOTO_FADE_SECONDS, keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
 import { cameraMotion } from "../../supabase/functions/keep-render/composition";
 
-const mixer = vi.hoisted(() => ({
-  play: vi.fn(async () => {}), pause: vi.fn(async () => {}), stop: vi.fn(async () => {}),
+const mixer = vi.hoisted(() => {
+  let startedAt: number | undefined;
+  let position = 0;
+  return {
+  prepare: vi.fn(async () => {}),
+  musicPosition: vi.fn(() => startedAt === undefined ? position : position + (Date.now() - startedAt) / 1000),
+  play: vi.fn(async () => { startedAt ??= Date.now(); }),
+  pause: vi.fn(async () => { if (startedAt !== undefined) position += (Date.now() - startedAt) / 1000; startedAt = undefined; }),
+  stop: vi.fn(async () => { startedAt = undefined; position = 0; }),
   setLevels: vi.fn(), setMuted: vi.fn(), setNarrationDuration: vi.fn(), restartMusic: vi.fn(),
   setTrackMutes: vi.fn(), setVoiceTone: vi.fn(),
-}));
+  };
+});
 vi.mock("@/lib/keep-audio", async importOriginal => ({
   ...await importOriginal<typeof import("@/lib/keep-audio")>(),
   createKeepVoiceMix: () => mixer,

@@ -1,15 +1,24 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect, type RefObject } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 
+const { unlockWatch } = vi.hoisted(() => ({ unlockWatch: vi.fn() }));
 vi.mock("@/components/keep-player", () => ({
-  KeepPlayer: ({ onOpeningFrameReady, onExit, onFinish, audioUrl }: {
+  KeepPlayer: ({ onOpeningFrameReady, onExit, onFinish, audioUrl, startRequested, unlockAudioRef }: {
     onOpeningFrameReady?: () => void; onExit?: () => void; onFinish?: () => void; audioUrl?: string;
-  }) => <div data-testid="recipient-film" data-audio={audioUrl}>
+    startRequested?: boolean; unlockAudioRef?: RefObject<(() => void) | null>;
+  }) => {
+    useLayoutEffect(() => {
+      if (unlockAudioRef) unlockAudioRef.current = () => unlockWatch(startRequested);
+      return () => { if (unlockAudioRef) unlockAudioRef.current = null; };
+    }, [unlockAudioRef, startRequested]);
+    return <div data-testid="recipient-film" data-audio={audioUrl} data-start={String(startRequested)}>
     <button type="button" onClick={onOpeningFrameReady}>Opening photo decoded</button>
     <button type="button" onClick={onExit}>Exit preview</button>
     <button type="button" onClick={onFinish}>Finish film</button>
-  </div>,
+  </div>;
+  },
 }));
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
@@ -69,6 +78,23 @@ describe("seamless personalized introduction to film", () => {
     fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
     expect(screen.getByTestId("recipient-film")).toBeInTheDocument();
     expect(screen.getByText("Opening your Keep…")).toBeInTheDocument();
+  });
+
+  it("prepares a published film behind its cover and unlocks its audio in the original tap", () => {
+    unlockWatch.mockClear();
+    const { container } = render(<KeepRecipientExperience {...props} visitId="soundtrack-test" coverPhotoUrl="/cover.jpg" />);
+    const warmed = screen.getByTestId("recipient-film");
+    expect(warmed).toHaveAttribute("data-start", "false");
+    expect(warmed.parentElement).toHaveAttribute("aria-hidden", "true");
+    expect(unlockWatch).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    expect(unlockWatch).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.getByTestId("recipient-film")).toBe(warmed);
+    expect(warmed).toHaveAttribute("data-start", "true");
+    expect(container.querySelector("[data-reveal-started]")).toHaveAttribute("data-reveal-started", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(screen.getByTestId("recipient-film")).not.toBe(warmed);
+    expect(screen.getByTestId("recipient-film")).toHaveAttribute("data-start", "false");
   });
 
   it("shows direct creator watch previews without a redundant introduction", () => {
