@@ -68,7 +68,15 @@ describe("physical engraving SVG", () => {
     );
     expect(paths[6]?.getAttribute("d")).toBe(expected.toPathData(4));
     expect(a.svg).not.toContain("PRIVATE");
-    expect(engravingFileName("ORDER", "basic")).toContain("-basic-v2-");
+    expect(engravingFileName("ORDER", "basic")).toContain("-basic-v3-");
+    const logoTransform = paths[0]?.getAttribute("transform") ?? "";
+    const tapTransform = xml(a.svg).querySelector("g")?.getAttribute("transform") ?? "";
+    const logoCoords = logoTransform.match(/translate\(([\d.]+) ([\d.]+)\)/);
+    const tapCoords = tapTransform.match(/translate\(([\d.]+) ([\d.]+)\)/);
+    expect(Number(logoCoords?.[1])).toBeCloseTo(CARD_WIDTH_MM * 0.325, 4);
+    expect(Number(logoCoords?.[2])).toBeLessThan(CARD_HEIGHT_MM / 2);
+    expect(Number(tapCoords?.[1])).toBeCloseTo(CARD_WIDTH_MM * (1 - 0.048) / 2, 4);
+    expect(Number(tapCoords?.[2])).toBeCloseTo(CARD_HEIGHT_MM * 0.88 - CARD_WIDTH_MM * 0.048, 4);
   });
   it("preserves the footer geometry exactly when the opening message is toggled", () => {
     const off = xml(buildEngravingSvg({ ...TEST_CARD, showOpeningMessage: false }, assets).svg);
