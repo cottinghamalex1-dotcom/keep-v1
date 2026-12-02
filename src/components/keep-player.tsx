@@ -106,7 +106,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsTimer.current !== null) window.clearTimeout(controlsTimer.current);
     // Let recipients see the controls for the first moments of actual playback,
     // not only while the first photo is still downloading.
-    if (playing && mediaReady && !end) {
+    if (startRequested && playing && mediaReady && !end) {
       setControlsVisible(true);
       controlsTimer.current = window.setTimeout(() => {
         setControlsVisible(false);
@@ -117,7 +117,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       if (controlsTimer.current !== null) window.clearTimeout(controlsTimer.current);
       controlsTimer.current = null;
     };
-  }, [playing, mediaReady, end]);
+  }, [startRequested, playing, mediaReady, end]);
 
   // A phone call or backgrounded Safari must not let a hidden video/soundtrack
   // run ahead. Resume only when the recipient presses Play again.
