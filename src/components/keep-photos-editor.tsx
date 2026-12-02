@@ -16,13 +16,14 @@ type Props = {
   onAdd: () => void;
   onReplace: () => void;
   onMove: (from: number, to: number) => void;
+  onContributorMoments?: (() => void) | undefined;
   onReviewFraming?: (() => void) | undefined;
   onTransition: (transition: Transition) => void;
   onPreviewTransition: () => void;
   onRemove: () => void;
 };
 export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onPosition, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
-  onMove, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
+  onMove, onContributorMoments, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
   const canTransition = selectedIndex < moments.length - 1;
@@ -52,6 +53,7 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
       <button type="button" onClick={onAdd} className="keep-studio-secondary-action justify-center"><Plus className="size-4"/> Add moments</button>
       <button type="button" onClick={onReplace} disabled={!!selected?.isSelfie} className="keep-studio-secondary-action justify-center disabled:opacity-40"><Images className="size-4"/> Replace</button>
     </div>
+    {onContributorMoments && <button type="button" onClick={onContributorMoments} className="keep-studio-secondary-action mt-2 w-full justify-center"><Images className="size-4"/> Contributor photos &amp; videos</button>}
     <div className="mt-2 flex items-center gap-2">
       <span className="shrink-0 text-[10px] text-[#D1C0AC]">Transition</span>
       {([{key:"fade",label:"Fade"},{key:"dissolve",label:"Dissolve"},{key:"cut",label:"Cut"}] as const).map(option=>
