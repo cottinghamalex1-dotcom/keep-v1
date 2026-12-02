@@ -50,7 +50,7 @@ function MyKeeps() {
           return;
         }
         const [records,cards]=await Promise.all([
-          request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,recipient_token,published_at,created_at,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
+          request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,recipient_token,published_at,created_at,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode,draft_contributors:draft_project->contributors&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
           request("/rest/v1/keep_cards?select=keep_id&creator_id=eq."+encodeURIComponent(current.user.id),current.access_token)
         ]);
         if(cancelled)return;

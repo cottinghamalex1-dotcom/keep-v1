@@ -8,6 +8,7 @@ import { resolveKeepAccountName } from "@/lib/keep-account-name";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 import { viewingLink } from "@/lib/keep-publish";
 import { KeepLibraryCard, type KeepLibraryItem } from "@/components/keep-library-card";
+import { additionalContributorLabel } from "@/lib/keep-library-contributors";
 import { KeepDraftActions } from "@/components/keep-library-actions";
 import { KeepCreateCTA } from "@/components/keep-create-cta";
 import { KeepPhoneTip } from "@/components/keep-phone-tip";
@@ -17,7 +18,7 @@ import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
-import { clearDraft, loadDraft, projectBlobIds } from "@/lib/keep-project";
+import { clearDraft, loadDraft, projectBlobIds, type KeepProject } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
@@ -110,7 +111,8 @@ function KeepDashboard() {
   const [cards, setCards] = useState<Card[]>([]);
   const [keeps, setKeeps] = useState<Keep[]>([]);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
-  const [cloudDraft, setCloudDraft] = useState<{recipientName?:string;stage?:string;publicationId?:string;active?:boolean}|null>(null);
+  const [cloudDraft, setCloudDraft] = useState<Partial<Pick<KeepProject, "recipientName" | "stage" | "publicationId" | "active" | "voiceMode" | "contributors" | "collaborativeCreative">> | null>(null);
+  const draftContributorLabel = additionalContributorLabel(cloudDraft?.voiceMode, cloudDraft?.contributors, cloudDraft?.collaborativeCreative);
   const [displayName, setDisplayName] = useState("");
   const api = useCallback(async (path: string, options: RequestInit = {}, token?: string) => {
     const res = await fetch(endpoint + path, { ...options, headers: { apikey: publicKey, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}), ...options.headers } });
@@ -147,7 +149,7 @@ function KeepDashboard() {
         if (current.access_token !== session.access_token) { setSession(current); return; }
         const [cs, ks, ps, drafts] = await Promise.all([
           api("/rest/v1/keep_cards?select=id,card_code,recipient_label,status,creator_id,recipient_id,keep_id&order=created_at.desc", {}, current.access_token),
-          api("/rest/v1/keeps?select=id,recipient_name,status,recipient_token,published_at,created_at,occasion,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode&owner_id=eq." + encodeURIComponent(current.user.id) + "&order=updated_at.desc", {}, current.access_token),
+          api("/rest/v1/keeps?select=id,recipient_name,status,recipient_token,published_at,created_at,occasion,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode,draft_contributors:draft_project->contributors&owner_id=eq." + encodeURIComponent(current.user.id) + "&order=updated_at.desc", {}, current.access_token),
           api("/rest/v1/keep_profiles?select=display_name&user_id=eq." + encodeURIComponent(current.user.id), {}, current.access_token),
           api("/rest/v1/keep_drafts?select=project&owner_id=eq." + encodeURIComponent(current.user.id) + "&limit=1", {}, current.access_token)
         ]);
@@ -202,9 +204,9 @@ function KeepDashboard() {
           <div className="relative z-10 space-y-3">
             {cloudDraft?.active && !keeps.some(k=>k.id===cloudDraft.publicationId) &&
               <article className="keep-editorial-surface overflow-hidden border border-[#DED8D1]">
-                <button type="button" onClick={()=>setExpandedDraft(!expandedDraft)} aria-label="Options for unfinished draft" aria-expanded={expandedDraft} className="flex w-full items-center gap-4 p-4 text-left">
+                <button type="button" onClick={()=>setExpandedDraft(!expandedDraft)} aria-label="Options for unfinished draft" aria-description={draftContributorLabel} aria-expanded={expandedDraft} className="flex w-full items-center gap-4 p-4 text-left">
                   <span className="flex h-24 w-[76px] shrink-0 items-center justify-center rounded-lg border border-border/70 bg-[#E8E0D5]"><Gift className="size-6 text-[#7D6A56]"/></span>
-                  <span className="min-w-0 flex-1"><span className="block truncate font-display text-[29px]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span></span>
+                  <span className="min-w-0 flex-1"><span className="block truncate font-display text-[29px]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span>{draftContributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{draftContributorLabel}</span>}</span>
                   <ChevronDown className={`size-5 shrink-0 text-[#685747] transition-transform ${expandedDraft?"rotate-180":""}`}/>
                 </button>
                 {expandedDraft && <div className="border-t border-border/75 px-5 py-5">
