@@ -49,12 +49,12 @@ export function KeepEditorCardPreview({ project, variant = "editor" }: {
             <p className="text-[10px] font-semibold uppercase tracking-[.18em] text-[#8B725A]">A KEEPSAKE YOU CAN HOLD</p>
             <Dialog.Title className="mt-2 font-display text-[32px] leading-[1.08]">Your Keep card.</Dialog.Title>
             <Dialog.Description className="mt-3 text-sm leading-6 text-[#6C5B4B]">
-              A preview of your matte-black metal card with personalized engraving.
+              {activeTier(project.keepOrder) === "basic" ? "A preview of your classic matte-black metal card." : "A preview of your matte-black metal card with personalized engraving."}
             </Dialog.Description>
           </div>
           <figure className="mt-6 rounded-[20px] border border-[#D8CCBE] bg-[#F5EDE3]/65 px-3 pb-5 pt-6 sm:px-6">
             <div className="mx-auto w-full max-w-[360px]">
-              <KeepCardFront engraving={activeTier(project.keepOrder)==="basic"?[]:project.cardEngraving ?? []} layout={activeTier(project.keepOrder)==="basic"?undefined:project.cardEngravingLayout} openingMessage={project.openingMessage ?? ""} showOpeningMessage={activeTier(project.keepOrder)!=="basic"&&!!project.engraveOpeningMessage} />
+              <KeepCardFront variant={activeTier(project.keepOrder) === "basic" ? "basic" : "signature"} engraving={activeTier(project.keepOrder)==="basic"?[]:project.cardEngraving ?? []} layout={activeTier(project.keepOrder)==="basic"?undefined:project.cardEngravingLayout} openingMessage={project.openingMessage ?? ""} showOpeningMessage={activeTier(project.keepOrder)!=="basic"&&!!project.engraveOpeningMessage} />
             </div>
             <figcaption className="mt-7 text-center text-[10px] font-semibold uppercase tracking-[.15em] text-[#8B725A]">Front · Laser engraving preview</figcaption>
           </figure>

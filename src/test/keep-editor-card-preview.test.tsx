@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
+import { selectedKeepOrder } from "@/lib/keep-pricing";
 import { newProject } from "@/lib/keep-project";
 
 afterEach(cleanup);
@@ -54,4 +55,12 @@ it("shows the same saved title and reordered details from My Keeps", () => {
   fireEvent.click(screen.getByRole("button", { name: /Preview Keep Card/ }));
   const card = screen.getByLabelText("Preview of the front of your Keep card");
   expect(card.textContent).toBe("2026 • HAPPY BIRTHDAY MOM • FROM ALEX");
+});
+
+
+it("shows the fixed Basic tagline and keeps personal engraving out of the saved card preview", () => {
+  render(<KeepEditorCardPreview project={{ ...project, publicationToken: "saved-link", keepOrder: selectedKeepOrder("basic") }} />);
+  fireEvent.click(screen.getByRole("button", { name: /Preview Keep Card/ }));
+  const card = screen.getByLabelText("Preview of the front of your Keep card");
+  expect(card.textContent).toBe("Some things are worth keeping.");
 });
