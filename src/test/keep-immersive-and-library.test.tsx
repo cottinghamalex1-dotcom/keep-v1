@@ -102,15 +102,46 @@ describe("My Keeps illustrated cards",()=>{
       render(<KeepMyKeepsCollection keeps={[draft]} thumbnails={{}} expandedId={draft.id} copiedId={null} deletingId={null} {...callbacks}/>);
     }
     const edit=screen.getByRole("link",{name:"Continue editing"});
-    const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
     const notifications=screen.getByRole("button",{name:/Notifications/});
     const more=screen.getByRole("button",{name:"More"});
     const stack=edit.closest(".keep-draft-actions")!;
     expect(stack.firstElementChild).toBe(edit);
-    for(const [first,next] of [[edit,collaboration],[collaboration,notifications],[notifications,more]]){
+    for(const [first,next] of [[edit,notifications],[notifications,more]]){
       expect(first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     expect(edit).toHaveAttribute("href","/?edit=keep-1");
+    fireEvent.click(more);
+    const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    expect(collaboration.closest(".keep-draft-actions__drawer")?.id).toBe(more.getAttribute("aria-controls"));
+    fireEvent.click(more);
+    expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
+  });
+  it.each(["home", "my-keeps"])("prioritizes View Keep and discloses collaboration under More on %s", (page)=>{
+    const collaborative={...keep,collaborative:true,recording_location:"remote"};
+    const callbacks={onToggle:vi.fn(),onCopy:vi.fn(),onDelete:vi.fn()};
+    if(page==="home"){
+      render(<KeepLibraryCard keep={collaborative} expanded copied={false} deleting={false} {...callbacks}/>);
+    } else {
+      render(<KeepMyKeepsCollection keeps={[collaborative]} thumbnails={{}} expandedId={collaborative.id} copiedId={null} deletingId={null} {...callbacks}/>);
+    }
+    const view=screen.getByRole("link",{name:"View Keep"});
+    const more=screen.getByRole("button",{name:"More"});
+    expect(view).toHaveAttribute("href",expect.stringContaining("example"));
+    expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
+    for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Copy link"}),more]){
+      expect(view.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    fireEvent.click(more);
+    const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    expect(collaboration.closest(".keep-library-more-panel")?.id).toBe(more.getAttribute("aria-controls"));
+    fireEvent.click(more);
+    expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
+  });
+  it("does not show collaboration for a solo Keep even under More",()=>{
+    render(<KeepLibraryCard keep={keep} expanded copied={false} deleting={false} onToggle={()=>{}} onCopy={()=>{}} onDelete={()=>{}}/>);
+    fireEvent.click(screen.getByRole("button",{name:"More"}));
+    expect(screen.queryByRole("button",{name:"Collaboration space"})).toBeNull();
   });
   it("shows only editing and safe management options for drafts or records without a viewing token",()=>{
     const onDelete=vi.fn();
