@@ -12,6 +12,7 @@ type MixOptions = Partial<AudioMix>;
 
 type MusicBed = {
   reserve: () => void;
+  prepare: () => Promise<void>;
   stop: () => void;
   play: () => Promise<void>;
   pause: (immediate?: boolean) => void;
@@ -34,7 +35,7 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   if (voiceOnly) {
     const owner = {};
     const release = () => releaseSoundtrackFocus(owner);
-    return { reserve: () => claimSoundtrackFocus(owner, () => { release(); onFocusLost?.(); }), stop: release, pause: release, seek(){}, position:()=>0, configure(){}, play:async()=>{} };
+    return { reserve: () => claimSoundtrackFocus(owner, () => { release(); onFocusLost?.(); }), stop: release, pause: release, seek(){}, position:()=>0, configure(){}, prepare:async()=>{}, play:async()=>{} };
   }
   const gain = ctx.createGain();
   gain.gain.value = 0; gain.connect(destination);
@@ -62,7 +63,7 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   };
   configure(balance, voiceDuration, introSeconds, options);
   return {
-    reserve: transport.reserve, position: transport.position, configure,
+    reserve: transport.reserve, prepare: transport.prepare, position: transport.position, configure,
     async play() {
       if (playing) return;
       const id = ++epoch; await transport.play();
@@ -232,6 +233,9 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   return {
     context: ctx,
+    // Warm the verified PCM without claiming audio focus or starting playback.
+    prepare: () => music.prepare(),
+    musicPosition: () => music.position(),
     play,
     pause,
     seekNarration: (narrationSeconds: number) => {
