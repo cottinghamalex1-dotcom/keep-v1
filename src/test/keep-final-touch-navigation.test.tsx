@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { KeepFinalTouchNavigation } from "@/components/keep-final-touch-navigation";
@@ -47,4 +48,15 @@ it("selects and scrolls to a tapped section without changing the other buttons",
   expect(scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: "start" }));
   expect(screen.getByRole("button", { name: "Card" })).toHaveAttribute("aria-current", "location");
   expect(screen.getByRole("button", { name: "Opening" })).not.toHaveAttribute("aria-current");
+});
+
+// The card screen can be entered by restoring a saved checkpoint rather than
+// by clicking Done in the editor, so its return must not rely on history.
+it("provides an explicit film editor return and handles resumed final touches before history fallback", () => {
+  const route = readFileSync("src/routes/index.tsx", "utf8");
+  const back = route.slice(route.indexOf("const back = () =>"), route.indexOf("const home = () =>"));
+  expect(back).toMatch(/if \(screen === "card"\) \{\s*setScreen\("editor"\)/);
+  expect(back.indexOf('screen === "card"')).toBeLessThan(back.indexOf("const last ="));
+  const card = route.slice(route.indexOf('    {screen === "card" && <>{top()}'));
+  expect(card).toMatch(/disabled=\{publishing\} onClick=\{back\}[^\n]*Back to film editor/);
 });

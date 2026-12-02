@@ -515,7 +515,17 @@ function KeepApp() {
 
   const resetPageScroll = () => window.requestAnimationFrame(() => window.scrollTo({ top: 0, left: 0, behavior: "auto" }));
   const go = (next: Screen) => { setHistory((h) => [...h, screen]); setScreen(next); resetPageScroll(); };
-  const back = () => { if (publishingLock.current) return; const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? project.framingReviewOrigin ?? "memories" : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
+  const back = () => {
+    if (publishingLock.current) return;
+    // Final touches is always downstream of the film editor, even when
+    // a saved draft was resumed directly with an empty navigation history.
+    if (screen === "card") {
+      setScreen("editor");
+      setHistory(h => h.at(-1) === "editor" ? h.slice(0, -1) : h);
+      resetPageScroll();
+      return;
+    }
+    const last = (screen === "framing" && (!history.length || history.at(-1) === "home")) ? project.framingReviewOrigin ?? "memories" : history[history.length - 1] ?? (screen === "intent" ? "voices" : undefined); if (!last || last === "home") { window.location.assign("/app"); return; } setScreen(last); setHistory((h) => h.slice(0, -1)); resetPageScroll(); };
   const home = () => { window.location.assign("/app"); };
   const discard = (p: KeepProject) => { releaseUrls(projectObjectUrls(p)); void deleteBlobs(projectBlobIds(p)); };
   const startProject = (p: KeepProject, at: Screen) => {
@@ -3087,6 +3097,7 @@ function KeepApp() {
         <h1 className="font-display text-[clamp(34px,9vw,43px)] leading-[1.1] tracking-[-.035em] [text-wrap:balance]">Let’s add the final touches.</h1>
         <p className="mt-2 text-[13px] leading-5 text-muted-foreground">The details that matter.</p>
       </header>
+      <Button variant="quiet" size="touch" className="mb-4 w-full" disabled={publishing} onClick={back}><ArrowLeft className="size-4" /> Back to film editor</Button>
       <KeepFinalTouchNavigation />
       {!project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
       <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} beforeUpgrade={async () => {
