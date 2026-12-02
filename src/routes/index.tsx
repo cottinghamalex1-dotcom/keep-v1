@@ -50,7 +50,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, alignContributorMoments } from "@/lib/keep-story-layout";
+import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -132,7 +132,7 @@ const tracks = [
   { name: "Piano", note: "Just the keys and your words", group: "More feelings" },
 ];
 const styles = VISUAL_STYLE_CHOICES;
-const EDIT_KEYS = ["memories", "selfieBaseMedia", "selfieVideos", "selfiePresentation", "selfieBookendSeconds", "selfieIntroId", "selfieOutroId", "captionCues", "captionStyle", "visualStyle", "musicMood", "voiceMusicBalance", "voiceVolume", "musicVolume", "captionPosition", "captionLines", "captionSize", "captionWordsPerCue", "audioMix"] as const;
+const EDIT_KEYS = ["memories", "automaticContributorAlignment", "selfieBaseMedia", "selfieVideos", "selfiePresentation", "selfieBookendSeconds", "selfieIntroId", "selfieOutroId", "captionCues", "captionStyle", "visualStyle", "musicMood", "voiceMusicBalance", "voiceVolume", "musicVolume", "captionPosition", "captionLines", "captionSize", "captionWordsPerCue", "audioMix"] as const;
 type EditSnapshot = Pick<KeepProject, (typeof EDIT_KEYS)[number]>;
 const takeSnapshot = (p: KeepProject): EditSnapshot => Object.fromEntries(EDIT_KEYS.map((k) => [k, p[k]])) as EditSnapshot;
 const sameSnapshot = (a: EditSnapshot, b: EditSnapshot) => EDIT_KEYS.every((k) => a[k] === b[k]);
@@ -1086,6 +1086,7 @@ function KeepApp() {
         memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      if (old.automaticContributorAlignment) Object.assign(updated, contributorStoryLayout(updated, personalStoryMoments(old)) ?? {});
       setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
@@ -1163,6 +1164,7 @@ function KeepApp() {
           durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},
         captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      if (old.automaticContributorAlignment) Object.assign(updated, contributorStoryLayout(updated, personalStoryMoments(old)) ?? {});
       setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
       setProject(updated);
@@ -1300,11 +1302,12 @@ function KeepApp() {
     try {
       const moments = await recoverMomentContributors(latest, personalStoryMoments(latest));
       if (mediaProject.current !== latest) { toast.info("The Keep changed. Try aligning again."); return; }
-      const aligned = alignContributorMoments(latest, moments);
-      if (!aligned) { toast.info("Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
-      patch({memories:aligned,selfieBaseMedia:moments,creativePrepared:true});
+      const layout = contributorStoryLayout(latest, moments);
+      if (!layout) { toast.info("Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
+      patch({...layout,creativePrepared:true});
       seekEditor(0, true); setFrame(0);
-      toast.success("Photos aligned to each contributor's voice.");
+      const omitted = layout.selfieBaseMedia.filter(item => item.excludedFromAutoFilm).length;
+      toast.success(omitted ? `Photos aligned. ${omitted} extra ${omitted === 1 ? "moment is" : "moments are"} saved outside the film.` : "Photos aligned to each contributor's voice.");
     } catch { toast.error("Couldn't retrieve contributor details. Your photo order is unchanged."); }
   };
   const createStory = async () => {
@@ -1340,6 +1343,7 @@ function KeepApp() {
     if(!target || target.isSelfie)return prev;
     return {
       ...prev,
+      ...(changes.contributorId !== undefined ? {automaticContributorAlignment:false} : {}),
       memories:moments.map((m,i)=>i===frame % moments.length?{...m,...changes}:m),
       selfieBaseMedia:(prev.selfieBaseMedia??[]).map(m=>m.id===target.id?{...m,...changes}:m)
     };
@@ -1425,7 +1429,8 @@ function KeepApp() {
         if (batch.replacementId === undefined) {
           const existing = personalStoryMoments(old);
           const nextBase = [...existing, {...item, ...(old.voiceMode === "together" && old.voiceRecordingLocation === "remote" ? {contributorId:old.contributors?.[0]?.id} : {})}];
-          return {...old, creationStyle:"memories", memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
+          const layout = old.automaticContributorAlignment ? contributorStoryLayout(old, nextBase) : undefined;
+          return {...old, creationStyle:"memories", ...(layout ?? {memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase})};
         }
         const scenes = old.memories.length ? old.memories : sampleMemories();
         const target = scenes.find(moment => moment.id === batch.replacementId);
@@ -1433,7 +1438,7 @@ function KeepApp() {
         const replacement = {...item, contributorId:target.contributorId, displayDurationSec:item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
           focusX:target.focusX,focusY:target.focusY,zoom:target.zoom,motion:target.motion,transition:target.transition};
         const nextBase = base.map(moment => moment.id === batch.replacementId ? replacement : moment);
-        return {...old,selfieBaseMedia:nextBase,
+        return {...old,automaticContributorAlignment:false,selfieBaseMedia:nextBase,
           memories:(old.selfieVideos??[]).length ? composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old)
             : scenes.map(moment => moment.id === batch.replacementId ? replacement : moment),
           readMemoryOrder:old.readMemoryOrder.map(id => id === batch.replacementId ? replacement.id : id)};
@@ -1549,7 +1554,7 @@ function KeepApp() {
   const importContributorMoments = async (items:RemoteMediaItem[]):Promise<number> => {
     const current = mediaProject.current;
     if (mediaImportLock.current || current.restoreIncomplete) throw new Error("Finish restoring or adding your previous moments first.");
-    const existing=importedContributorMomentIds([...current.memories,...(current.selfieVideos??[])]);
+    const existing=importedContributorMomentIds([...personalStoryMoments(current),...(current.selfieVideos??[])]);
     const newItems=items.filter((item,index)=>!existing.has(item.id)&&items.findIndex(other=>other.id===item.id)===index&&(!current.independentContributions||item.purpose!=="selfie"||current.paragraphSpeakers?.some((speaker,i)=>speaker===item.contributorId&&current.contributionSourceIndexes?.[i]===item.paragraphIndex)));
     if(!newItems.length)return 0;
     if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalStoryMoments(current)))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
@@ -1584,12 +1589,13 @@ function KeepApp() {
       }
       if (mediaProject.current.publicationId !== current.publicationId) throw new Error("This Keep changed while downloading. Reopen the contributor photos.");
       flushSync(() => setProject(old=>{
-        const present=importedContributorMomentIds([...old.memories,...(old.selfieVideos??[])]);
+        const present=importedContributorMomentIds([...personalStoryMoments(old),...(old.selfieVideos??[])]);
         const added=staged.filter(item=>!present.has(item.remoteMediaId));
         const selfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie)];
         const restored = importedContributorMomentIds(added);
         const ordinary=[...personalStoryMoments(old).filter(item=>!item.remoteMediaId||!restored.has(item.remoteMediaId)),...added.filter(item=>!item.isSelfie)];
-        return {...old,creationStyle:"memories",selfieVideos:selfies,selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)};
+        const layout = old.automaticContributorAlignment ? contributorStoryLayout({...old,selfieVideos:selfies}, ordinary) : undefined;
+        return {...old,creationStyle:"memories",selfieVideos:selfies,...(layout ?? {selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)})};
       }));
       if (!saveDraft(mediaProject.current)) toast.warning("Shared moments are in this session. Keep this editor open while the draft backs up.");
       toast.success(`${staged.length} shared ${staged.length===1?"moment":"moments"} added. Arrange them in Photos.`);
@@ -1677,7 +1683,7 @@ function KeepApp() {
     // Reordering photos is a deliberate playhead move. Route it through the
     // same transport as caption/video scrubbing so music cannot stay behind.
     seekEditor(time);
-    patch({ memories: list, selfieBaseMedia:list.filter(item=>!item.isSelfie) });
+    patch({ memories: list, automaticContributorAlignment:false, selfieBaseMedia:preserveUnusedContributorMoments(project,list.filter(item=>!item.isSelfie)) });
     setFrame(to);
   };
   const duplicateMoment = async (index:number, firstDuration?:number, secondDuration?:number) => {
@@ -1699,7 +1705,7 @@ function KeepApp() {
     if(firstDuration!==undefined) list[index]={...item,displayDurationSec:firstDuration};
     list.splice(index+1,0,copy);
     const base=list.filter(moment=>!moment.isSelfie);
-    patch({memories:list,selfieBaseMedia:base});
+    patch({memories:list,automaticContributorAlignment:false,selfieBaseMedia:preserveUnusedContributorMoments(project,base)});
     setFrame(index+1);
     toast.success(firstDuration!==undefined?"Moment split into two clips.":"Moment duplicated.");
   };
@@ -3072,7 +3078,7 @@ function KeepApp() {
           if(moments===shown)return;
           setEditorPlaying(false);
           const durations=new Map(moments.map(m=>[m.id,m.displayDurationSec]));
-          setProject(previous=>({...previous,memories:moments,selfieBaseMedia:(previous.selfieBaseMedia??[]).map(m=>durations.has(m.id)?{...m,displayDurationSec:durations.get(m.id)}:m)}));
+          setProject(previous=>({...previous,automaticContributorAlignment:false,memories:moments,selfieBaseMedia:(previous.selfieBaseMedia??[]).map(m=>durations.has(m.id)?{...m,displayDurationSec:durations.get(m.id)}:m)}));
           seekEditor(sceneSeekTime(moments,index,editorDuration), true);
           setFrame(index);
         }}
@@ -3084,6 +3090,7 @@ function KeepApp() {
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
+        unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm).length}
         onAlignContributors={isTogether && personalMedia.length ? () => void realignContributorPhotos() : undefined}
         contributors={isTogether ? project.contributors : undefined}
         onAssignContributor={isTogether ? (id) => updateSelectedMoment({contributorId:id}) : undefined}
@@ -3094,7 +3101,7 @@ function KeepApp() {
         onRemove={() => removeMemory(frame % shown.length)}
       />}
 
-      {contributorMomentsOpen && project.publicationId && <KeepContributorMoments key={project.publicationId} keepId={project.publicationId} moments={project.memories} onImport={importContributorMoments} onClose={() => setContributorMomentsOpen(false)} onReview={() => { setContributorMomentsOpen(false); beginFramingReview("editor"); }} />}
+      {contributorMomentsOpen && project.publicationId && <KeepContributorMoments key={project.publicationId} keepId={project.publicationId} moments={[...personalMedia,...(project.selfieVideos??[])]} onImport={importContributorMoments} onClose={() => setContributorMomentsOpen(false)} onReview={() => { setContributorMomentsOpen(false); beginFramingReview("editor"); }} />}
 
       {editorPanel === "Voice" && <KeepVoiceEditor
         advanced
