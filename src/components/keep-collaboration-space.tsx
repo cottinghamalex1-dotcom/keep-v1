@@ -75,7 +75,7 @@ export function nextContribution(invite:RemoteInviteDetails) {
     return {label:"Watch our finished Keep",description:"The creator has finished your shared gift. Revisit it right here, anytime.",action:"watch" as const};
   }
   if(invite.creativeStory&&!invite.creativeStory.completed&&!invite.parts.length)return {label:"Share my memories",description:"Tell your own story — answer a few questions or write in your own words.",action:"continue" as const};
-  if(!invite.parts.length&&invite.lengthGuide&&invite.creativeStory?.completed)return {label:"Prepare my words",description:"Your story is saved. Review your own words and record today, without waiting for anyone else.",action:"continue" as const};
+  if(!invite.parts.length&&invite.independentContributions&&invite.creativeStory?.completed)return {label:"Prepare my words",description:"Your story is saved. Review your own words and record today, without waiting for anyone else.",action:"continue" as const};
   if(!invite.parts.length)return {label:"Add photos or videos",description:"Your memories are safely submitted. Once everyone is ready, your words will appear here.",action:"media" as const};
   if(invite.reviewRequired&&!invite.approvedAt)return {label:"Review my words",description:"Your speaking parts are ready. Review and approve your own words before recording.",action:"continue" as const};
   if(invite.reviewRequired&&!invite.recordingUnlocked)return {label:"Add photos or videos",description:"Your words are approved. Recording opens when everyone has approved.",action:"media" as const};
