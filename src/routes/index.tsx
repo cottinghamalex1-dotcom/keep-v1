@@ -25,7 +25,7 @@ import { KeepCaptionEditor } from "@/components/keep-caption-editor";
 import { KeepMusicEditor } from "@/components/keep-music-editor";
 import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager";
-import { remoteOwnerDownload, listRemoteInvites, type RemoteMediaItem } from "@/lib/keep-remote";
+import { remoteOwnerDownload, listRemoteInvites, listRemoteMedia, type RemoteMediaItem } from "@/lib/keep-remote";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepContributorMoments, importedContributorMomentIds } from "@/components/keep-contributor-moments";
 import { KeepFramingReview } from "@/components/keep-framing-review";
@@ -50,7 +50,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments } from "@/lib/keep-story-layout";
+import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, alignContributorMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -1281,13 +1281,38 @@ function KeepApp() {
 
   const suggestedStyle = recommendedStyle(personalMedia.length, rec?.durationSec ?? 150);
   const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : personalMedia.length ? "memories" : suggestedStyle;
-  const createStory = () => {
+  const recoverMomentContributors = async (latest: KeepProject, moments: MediaItem[]) => {
+    if (!latest.publicationId || !moments.some(m => m.remoteMediaId && m.contributorId === undefined)) return moments;
+    const response = await listRemoteMedia(latest.publicationId);
+    const ids = new Map(response.media.map(m => [m.id, m.contributorId]));
+    return moments.map(m => m.contributorId === undefined && m.remoteMediaId && ids.has(m.remoteMediaId)
+      ? {...m, contributorId:ids.get(m.remoteMediaId)} : m);
+  };
+  const realignContributorPhotos = async () => {
     const latest = mediaProject.current;
-    const moments = personalStoryMoments(latest);
+    setEditorPlaying(false); editorAudioRef.current?.pause();
+    try {
+      const moments = await recoverMomentContributors(latest, personalStoryMoments(latest));
+      if (mediaProject.current !== latest) { toast.info("The Keep changed. Try aligning again."); return; }
+      const aligned = alignContributorMoments(latest, moments);
+      if (!aligned) { toast.info("Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
+      patch({memories:aligned,selfieBaseMedia:moments,creativePrepared:true});
+      seekEditor(0); setFrame(0);
+      toast.success("Photos aligned to each contributor's voice.");
+    } catch { toast.error("Couldn't retrieve contributor details. Your photo order is unchanged."); }
+  };
+  const createStory = async () => {
+    const latest = mediaProject.current;
+    let moments = personalStoryMoments(latest);
     if (latest.restoreIncomplete || missingReviewedMoments(latest, moments).length || moments.some(item => !item.url)) {
       toast.error("Some of your reviewed photos or videos are missing. Restore or re-add them before building your Keep.");
       go("memories");
       return;
+    }
+    if (latest.voiceMode === "together") {
+      try { moments = await recoverMomentContributors(latest, moments); }
+      catch { toast.info("Contributor details are unavailable. You can align photos later in the editor."); }
+      if (mediaProject.current !== latest) return;
     }
     const story = prepareKeepStory(latest, moments, chosenStyle);
     if (Object.keys(story).length) patch(story);
@@ -1393,13 +1418,13 @@ function KeepApp() {
         const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
         if (batch.replacementId === undefined) {
           const existing = personalStoryMoments(old);
-          const nextBase = [...existing, item];
+          const nextBase = [...existing, {...item, ...(old.voiceMode === "together" && old.voiceRecordingLocation === "remote" ? {contributorId:old.contributors?.[0]?.id} : {})}];
           return {...old, creationStyle:"memories", memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
         }
         const scenes = old.memories.length ? old.memories : sampleMemories();
         const target = scenes.find(moment => moment.id === batch.replacementId);
         if (!target || target.isSelfie) return old;
-        const replacement = {...item, displayDurationSec:item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
+        const replacement = {...item, contributorId:target.contributorId, displayDurationSec:item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
           focusX:target.focusX,focusY:target.focusY,zoom:target.zoom,motion:target.motion,transition:target.transition};
         const nextBase = base.map(moment => moment.id === batch.replacementId ? replacement : moment);
         return {...old,selfieBaseMedia:nextBase,
@@ -1539,7 +1564,7 @@ function KeepApp() {
         savedIds.push(id);
         staged.push({
           id,kind:media.kind,source:"upload",name:media.name,mimeType:media.mimeType,
-          remoteMediaId:media.id,persisted:true,url:URL.createObjectURL(blob),
+          remoteMediaId:media.id,contributorId:media.contributorId,persisted:true,url:URL.createObjectURL(blob),
           ...(media.purpose!=="selfie"&&media.framing?media.framing:{}),
           ...(media.kind==="video" && media.durationSec ? {videoDurationSec:media.durationSec} : {}),
           ...(media.purpose==="selfie"?{
@@ -2996,6 +3021,9 @@ function KeepApp() {
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
+        onAlignContributors={isTogether && personalMedia.length ? () => void realignContributorPhotos() : undefined}
+        contributors={isTogether ? project.contributors : undefined}
+        onAssignContributor={isTogether ? (id) => updateSelectedMoment({contributorId:id}) : undefined}
         onContributorMoments={isTogether && project.publicationId ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); setContributorMomentsOpen(true); } : undefined}
         onReviewFraming={personalMedia.length ? () => beginFramingReview("editor") : undefined}
         onTransition={(transition) => updateSelectedMoment({transition})}

@@ -84,6 +84,52 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
   return result;
 }
 
+/** Use the actual joined recording's speaker handoffs, never caption guesses.
+ * Keep each original moment once. Unassigned moments are shared; if a speaker
+ * has none, a neutral title scene covers their time instead of misattributing
+ * another contributor's photos. */
+export function alignContributorMoments(project: KeepProject, media: MediaItem[]): MediaItem[] | undefined {
+  const voice = project.finalVoiceRecording;
+  // Respect intentionally selected selfie presentations, which use their own timing.
+  if (project.selfieVideos?.length && (project.selfiePresentation === "full" || project.selfiePresentation === "bookends")) return;
+  if (project.voiceMode !== 'together' || !voice || voice.demo || !Number.isFinite(voice.durationSec) || voice.durationSec <= 0 || !media.length) return;
+  const people = new Map((project.contributors ?? []).map(person => [person.id, person.name]));
+  const speakers = project.messageParagraphs.flatMap((paragraph, i) => paragraph.trim() ? [project.paragraphSpeakers?.[i]] : []);
+  if (!speakers.length || speakers.some(id => !id || !people.has(id))) return;
+  const runs = speakers.filter((id, i) => i === 0 || id !== speakers[i - 1]) as string[];
+  const starts = [0, ...(voice.speakerHandoffs ?? [])];
+  const ends = [...starts.slice(1), voice.durationSec];
+  if (new Set(runs).size < 2 || starts.length !== runs.length || starts.some((start, i) => !Number.isFinite(start) || ends[i]! - start < .6)) return;
+  const buckets = runs.map((id, i) => ({ id, seconds: ends[i]! - starts[i]!, items: [] as MediaItem[] }));
+  const shared: MediaItem[] = [];
+  for (const item of media) {
+    const id = item.contributorId ?? (project.voiceRecordingLocation === 'remote' && !item.remoteMediaId ? project.contributors?.[0]?.id : undefined);
+    const options = buckets.filter(bucket => bucket.id === id);
+    if (!options.length) { shared.push(item); continue; }
+    const bucket = options.filter(bucket => (bucket.items.length + 1) * .6 <= bucket.seconds + 1e-8)
+      .sort((a, b) => b.seconds / (b.items.length + 1) - a.seconds / (a.items.length + 1))[0];
+    if (!bucket) return; // too many moments for the real speaker time; don't discard them
+    bucket.items.push(item);
+  }
+  for (const item of shared) {
+    const options = buckets.filter(bucket => (bucket.items.length + 1) * .6 <= bucket.seconds + 1e-8);
+    const bucket = options.sort((a, b) => Number(!!a.items.length) - Number(!!b.items.length) || b.seconds / (b.items.length + 1) - a.seconds / (a.items.length + 1))[0];
+    if (!bucket) return;
+    bucket.items.push(item);
+  }
+  return buckets.flatMap((bucket, index) => {
+    if (!bucket.items.length) return [{ ...wordScene(people.get(bucket.id) || 'Keep', 10000 + index), displayDurationSec: bucket.seconds }];
+    // Honor selected video lengths when feasible; photos absorb remaining time.
+    // The normal spread function has an eight-second floor, so normalize here.
+    const weights = spreadMemories(bucket.items, bucket.seconds).map(item => Math.max(.6, item.displayDurationSec ?? 1));
+    const spare = Math.max(0, bucket.seconds - .6 * weights.length);
+    const weightTotal = weights.reduce((a, b) => a + b, 0);
+    const proposed = weights.map(weight => bucket.seconds * weight / weightTotal);
+    const lengths = proposed.every(seconds => seconds >= .6) ? proposed : weights.map(weight => .6 + spare * weight / weightTotal);
+    return bucket.items.map((item, i) => ({ ...item, displayDurationSec: lengths[i], motion: item.motion ?? defaultMotionAt(i), transition: item.transition ?? 'dissolve' as const }));
+  });
+}
+
 // Assemble the timeline, not the creator's selected finishes. Returning to
 // this step in an older draft must not reset manual timing or audio choices.
 export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[], chosenStyle: CreationStyle): Partial<KeepProject> {
@@ -97,12 +143,13 @@ export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[
   if (personalMedia.length) chosenStyle = 'memories';
   const duration = project.finalVoiceRecording?.durationSec ?? 150;
   const selfieTakes = project.selfieVideos ?? [];
+  const aligned = chosenStyle === 'memories' ? alignContributorMoments(project, personalMedia) : undefined;
   const base = selfieTakes.length && !personalMedia.length ? []
     : chosenStyle === 'memories' && personalMedia.length
-      ? spreadMemories(personalMedia, duration)
+      ? (aligned ?? spreadMemories(personalMedia, duration))
       : arrangeWords(personalMedia, project.messageParagraphs, duration);
   return {
-    memories: composeSelfieStory(base, selfieTakes, duration, project),
+    memories: aligned ?? composeSelfieStory(base, selfieTakes, duration, project),
     selfieBaseMedia: base,
     creationStyle: chosenStyle,
     creativePrepared: true,
