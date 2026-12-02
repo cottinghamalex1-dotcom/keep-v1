@@ -634,7 +634,8 @@ export async function fetchCollaborativeDraft(ctx: InterviewContext, people: Cre
 export async function fetchPersonalContribution(ctx: InterviewContext, person: CreativeContributor, contributorCount: number) {
   const result=await post<{parts:{contributorId:string;text:string}[];sourceFallback?:boolean}>(JSON.stringify({action:"personal_contribution_draft",...ctx,people:[person],contributorCount}),true,URL_,AbortSignal.timeout(42_000));
   if(result.sourceFallback||!Array.isArray(result.parts)||!result.parts.length||result.parts.some(p=>p.contributorId!==person.id||typeof p.text!=="string"||!p.text.trim()))throw new Error("We couldn’t prepare your words. Your answers are safe. Please try again.");
-  return result.parts.map(p=>p.text.trim()).join("\n\n");
+  const parts=result.parts.map(p=>p.text.trim());
+  return parts.length<=6?parts:Array.from({length:6},(_,i)=>parts.slice(Math.floor(i*parts.length/6),Math.floor((i+1)*parts.length/6)).join("\n\n"));
 }
 export async function suggestContributionOrder(sections:{id:string;name:string;text:string}[]) {
   const result=await post<{order:string[]}>(JSON.stringify({action:"order_recorded_contributions",sections}),true,URL_,AbortSignal.timeout(25000));
