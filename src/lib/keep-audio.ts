@@ -10,6 +10,36 @@ import { createVoiceTreatment } from "./keep-voice-profiles";
 export type MusicBalance = "Soft" | "Balanced" | "Full";
 type MixOptions = Partial<AudioMix>;
 
+/** iOS treats automatic Web Audio as ambient sound: the device can render
+ * PCM and advance its clock silently until a real media element starts.
+ * A Keep is intentional media playback, not a notification or ambient sound.
+ * Acquire the playback category on the original tap, not silent preloading.
+ * A lease prevents an old player closing from restoring the category under a
+ * new player. Browsers without AudioSession keep their existing behavior. */
+type PlaybackSession = { type: string };
+let playbackSession: { session: PlaybackSession; previousType: string; owners: Set<object> } | undefined;
+function acquirePlaybackSession(owner: object) {
+  try {
+    const session = (navigator as unknown as { audioSession?: PlaybackSession }).audioSession;
+    if (!session) return;
+    const lease = playbackSession?.session === session
+      ? playbackSession
+      : { session, previousType: session.type, owners: new Set<object>() };
+    if (session.type !== "playback") session.type = "playback";
+    lease.owners.add(owner);
+    playbackSession = lease;
+  } catch { /* optional WebKit API; ordinary audio playback still works */ }
+}
+function releasePlaybackSession(owner: object) {
+  const lease = playbackSession;
+  if (!lease?.owners.delete(owner) || lease.owners.size) return;
+  playbackSession = undefined;
+  try {
+    // Do not undo a category explicitly changed elsewhere (e.g. recording).
+    if (lease.session.type === "playback") lease.session.type = lease.previousType;
+  } catch { /* optional API */ }
+}
+
 type MusicBed = {
   reserve: () => void;
   prepare: () => Promise<void>;
@@ -183,6 +213,14 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   let desiredPlaying = false;
   let playbackEpoch = 0;
   let pendingStart: Promise<void> | null = null;
+  const sessionOwner = {};
+  const unlock = () => {
+    if (disposed) return Promise.resolve();
+    // This must happen even when the context already reports "running":
+    // that state alone does not prove the iPhone is routing audible media.
+    if (fixedVoiceProfile) acquirePlaybackSession(sessionOwner);
+    return ctx.state === "running" ? Promise.resolve() : ctx.resume();
+  };
   const pause = async (immediate = false) => {
     desiredPlaying = false;
     playbackEpoch++;
@@ -210,7 +248,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     stopMusicSample();
     music.reserve();
     const id = ++playbackEpoch;
-    const resume = ctx.state === "running" ? Promise.resolve() : ctx.resume();
+    const resume = unlock();
     const run = async () => {
       try {
         await resume;
@@ -233,6 +271,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
 
   return {
     context: ctx,
+    unlock,
     // Warm the verified PCM without claiming audio focus or starting playback.
     prepare: () => music.prepare(),
     musicPosition: () => music.position(),
@@ -306,6 +345,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       try { reducer?.disconnect(); } catch { /* ignore */ }
       try { source.disconnect(); } catch { /* ignore */ }
       try { await ctx.close(); } catch { /* ignore */ }
+      finally { releasePlaybackSession(sessionOwner); }
     },
   };
 }

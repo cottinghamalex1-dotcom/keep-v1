@@ -238,9 +238,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     controller?.setLevels(voiceVolume, musicVolume);
     if (controller) controller.setMuted(muted);
     if (unlockAudioRef) unlockAudioRef.current = () => {
-      // Resume synchronously inside the original Experience your Keep tap.
-      // Download/decode is separate and never consumes that gesture.
-      if (controller && controller.context.state !== "running") void controller.context.resume().catch(() => undefined);
+      // Activate the native media playback session and resume synchronously
+      // inside the original tap, even if Web Audio was already running.
+      // Silent preloading never selects the playback category.
+      void controller?.unlock().catch(() => undefined);
     };
     return () => {
       if (unlockAudioRef) unlockAudioRef.current = null;
