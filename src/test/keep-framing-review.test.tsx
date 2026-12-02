@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepFramingReview } from "@/components/keep-framing-review";
@@ -178,4 +178,43 @@ it("requires long videos to be trimmed and preserves the selected range", () => 
   expect(screen.getByRole("button", {name:"Clip selected"})).toBeDisabled();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+
+describe("Deleting a moment directly from framing", () => {
+  it("confirms removal, preserves other framing, and continues at the next or previous moment", () => {
+    const lastPhoto: MediaItem = { ...photo, id: "last", url: "/last.jpg", focusX: 70, zoom: 1.2 };
+    const complete = vi.fn();
+    function Review() {
+      const [moments, setMoments] = useState([photo, video, lastPhoto]);
+      const [index, setIndex] = useState(0);
+      return <KeepFramingReview moments={moments} index={index} onIndex={setIndex} onFocus={vi.fn()} onTrim={vi.fn()} onComplete={complete}
+        onRemove={(id, nextIndex) => { setMoments(old => old.filter(m => m.id !== id)); setIndex(nextIndex); }}/>;
+    }
+    render(<Review/>);
+    fireEvent.click(screen.getByRole("button", { name:"Delete photo" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name:"Cancel" }));
+    expect(screen.getByText("Photo 1 of 3")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name:"Next moment" }));
+    expect(screen.getByText("Video 2 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", {name:"Next moment"})).toBeDisabled();
+    // A video can be deleted even before choosing a trim.
+    fireEvent.click(screen.getByRole("button", { name:"Delete video" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name:"Delete video" }));
+    expect(screen.getByText("Photo 2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("img", {name:"Photo 2 framing preview"})).toHaveAttribute("src","/last.jpg");
+    expect(screen.getByRole("slider", {name:"Zoom"})).toHaveValue("120");
+
+    fireEvent.click(screen.getByRole("button", { name:"Delete photo" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name:"Delete photo" }));
+    expect(screen.getByText("Photo 1 of 1")).toBeInTheDocument();
+    expect(screen.getByRole("img", {name:"Photo 1 framing preview"})).toHaveAttribute("src","/photo.jpg");
+    fireEvent.click(screen.getByRole("button", { name:"Delete photo" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name:"Delete photo" }));
+    expect(screen.getByText(/No photos or videos left to frame/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:"Delete photo"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name:"Continue" }));
+    expect(complete).toHaveBeenCalledOnce();
+  });
 });

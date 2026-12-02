@@ -30,7 +30,7 @@ import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepContributorMoments, importedContributorMomentIds } from "@/components/keep-contributor-moments";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { updateMomentFraming, updateMomentTrim } from "@/lib/keep-framing";
-import { clampCaptionRange, removeEditableMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
+import { clampCaptionRange, removeEditableMoment, removeFramedMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
 import { KeepMomentsUploader } from "@/components/keep-moments-uploader";
 import { KeepPhoneTip } from "@/components/keep-phone-tip";
 import { KeepStudioResize, DEFAULT_PREVIEW_SIZE, constrainPreviewSize } from "@/components/keep-studio-resize";
@@ -1648,7 +1648,7 @@ function KeepApp() {
       completeMediaReview();
     }
   };
-  const removeMomentById = (id: string) => {
+  const removeMomentById = (id: string, nextReviewIndex?: number) => {
     if (!id) return;
     const removedIndex = frames.findIndex(moment => moment.id === id);
     setEditorPlaying(false);
@@ -1657,7 +1657,9 @@ function KeepApp() {
       removedIndex >= 0 && current > removedIndex ? current - 1 : current,
       Math.max(0, frames.length - 2),
     )));
-    setProject(previous => removeEditableMoment(previous, id));
+    setProject(previous => nextReviewIndex === undefined
+      ? removeEditableMoment(previous, id)
+      : removeFramedMoment(previous, id, nextReviewIndex));
   };
   const removeMemory = (i: number) => {
     const item = (frames.length ? frames : shown)[i];
@@ -2885,6 +2887,7 @@ function KeepApp() {
       onIndex={index => patch({ framingReviewIndex: index })}
       onFocus={(id, focus) => setProject(previous => updateMomentFraming(previous, id, focus))}
       onTrim={(id, trim) => setProject(previous => updateMomentTrim(previous, id, trim))}
+      onRemove={removeMomentById}
       onComplete={completeFramingReview}
     /></>}
     {screen === "memories" && <KeepSelfieBackup open={selfieBackupOpen} momentCount={personalMedia.length}
