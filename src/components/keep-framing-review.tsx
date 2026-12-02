@@ -3,6 +3,7 @@ import { ArrowRight, Check, ChevronLeft, Minus, Move, Plus, RotateCcw, Scissors,
 import { KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_RECOMMENDED_SECONDS, needsKeepVideoTrim } from "@/lib/keep-video-upload";
 import { videoWindow } from "../../supabase/functions/keep-render/video-window";
 import { Button } from "@/components/ui/button";
+import { MomentContributorSelect } from "@/components/keep-moment-assignment";
 import type { MediaItem } from "@/lib/keep-project";
 import {
   focusAfterDrag, framingReviewScale, framingZoomPercent, momentFocus,
@@ -16,6 +17,8 @@ type Props = {
   onIndex: (index: number) => void;
   onFocus: (id: string, focus: MomentFraming) => void;
   onTrim?: (id: string, trim: MomentTrim) => void;
+  contributors?: { id: string; name: string }[] | undefined;
+  onAssignContributor?: ((momentId: string, contributorId: string) => void) | undefined;
   onComplete: () => void;
   completeLabel?: string;
 };
@@ -193,7 +196,7 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
 
 /** One quick, deliberate confirmation per uploaded moment. No duplicate uploads
  * or separate save actions; focus edits are written directly to the draft. */
-export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, onComplete, completeLabel = "Finish review" }: Props) {
+export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, contributors, onAssignContributor, onComplete, completeLabel = "Finish review" }: Props) {
   const active = Math.min(Math.max(0, index), Math.max(0, moments.length - 1));
   const moment = moments[active];
   const last = active >= moments.length - 1;
@@ -209,6 +212,10 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, on
       </div>
       <FramingSurface key={moment.id} moment={moment} number={active + 1} onFocus={focus => onFocus(moment.id, focus)} onTrim={onTrim ? trim => onTrim(moment.id, trim) : undefined} />
       <p className="mb-3 mt-2 text-center text-[11px] leading-4 text-[#746E67]">Previewed at the closest zoom. Gentle motion will be added to your film.</p>
+      {!!contributors?.length && onAssignContributor && !moment.isSelfie && moment.source !== "text" && <div className="mx-auto mb-3 max-w-[320px] rounded-xl border border-[#D8CCBF] bg-[#FFFCF8] p-3">
+        <MomentContributorSelect moment={moment} contributors={contributors} onAssign={id => onAssignContributor(moment.id, id)} />
+        <p className="mt-1 text-[10px] leading-4 text-[#746E67]">Saved automatically. Use Align photos to voices in the editor to update the film.</p>
+      </div>}
       {onTrim && needsKeepVideoTrim(moment) && <p role="status" className="mb-2 text-center text-xs font-medium text-[#79654F]">{moment.videoDurationSec ? "Select your favorite short clip and tap Use this clip before continuing." : "Loading the video length so you can choose your favorite clip."}</p>}
       <div className="flex items-stretch gap-2">
         <Button variant="quiet" size="touch" aria-label="Previous moment" disabled={active === 0} onClick={() => onIndex(active - 1)} className="shrink-0 px-4"><ChevronLeft className="size-5" /></Button>

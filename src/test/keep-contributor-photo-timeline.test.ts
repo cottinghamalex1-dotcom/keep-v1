@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeepProject, MediaItem } from "../lib/keep-project";
-import { alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments } from "../lib/keep-story-layout";
+import { assignStoryMoments, alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments } from "../lib/keep-story-layout";
 import { composeSelfieStory } from "../lib/keep-selfie-story";
 import { sceneBoundary } from "../lib/keep-film-timing";
 
@@ -73,6 +73,36 @@ describe("contributor photo alignment", () => {
     expect(result[0]!.displayDurationSec).toBe(4);
     expect(result[2]!.displayDurationSec).toBe(4);
     expect(sceneBoundary(result,2,28)).toBeCloseTo(12);
+  });
+  it("reassigns included and excluded uploads to a contributor who supplied no photos, then aligns them to his voice", () => {
+    const p=project({finalVoiceRecording:{durationSec:24,demo:false,speakerHandoffs:[8,16]}});
+    const local = Array.from({length:4},(_,i)=>({...moment("a"+i,"a"),focusX:22+i,persisted:true,remoteMediaId:"upload-"+i}));
+    const layout=contributorStoryLayout(p,[...local,moment("c","c")])!;
+    expect(layout.memories.some(m=>m.source==="text")).toBe(true);
+    expect(layout.selfieBaseMedia.find(m=>m.id==="a2")?.excludedFromAutoFilm).toBe(true);
+    const draft={...p,...layout,creativePrepared:true};
+    const assigned=assignStoryMoments(draft,["a1","a2"],"b");
+    expect(assigned.automaticContributorAlignment).toBe(false);
+    expect(assigned.memories.find(m=>m.id==="a1")?.contributorId).toBe("b");
+    expect(assigned.selfieBaseMedia?.find(m=>m.id==="a2")).toMatchObject({contributorId:"b",remoteMediaId:"upload-2",focusX:24,persisted:true,excludedFromAutoFilm:true});
+    const realigned=contributorStoryLayout(assigned,personalStoryMoments(assigned))!;
+    expect(realigned.memories.map(m=>m.id)).toEqual(["a0","a3","a1","a2","c"]);
+    expect(realigned.memories.filter(m=>m.contributorId==="b").map(m=>m.displayDurationSec)).toEqual([4,4]);
+    expect(sceneBoundary(realigned.memories,1,24)).toBeCloseTo(8);
+    expect(sceneBoundary(realigned.memories,3,24)).toBeCloseTo(16);
+    expect(personalStoryMoments({...assigned,...realigned})).toHaveLength(5);
+  });
+  it("validates contributor IDs, excludes synthetic text and selfie scenes, and allows shared moments", () => {
+    const photo=moment("photo","a");
+    const selfie={...moment("selfie","a"),isSelfie:true};
+    const words={...moment("words"),source:"text" as const};
+    const p=project({memories:[photo,selfie,words]});
+    expect(assignStoryMoments(p,["photo"],"missing")).toBe(p);
+    expect(assignStoryMoments(p,["selfie","words"],"b")).toBe(p);
+    expect(assignStoryMoments({...p,voiceMode:"solo"},["photo"],"b").memories[0]).toBe(photo);
+    const updated=assignStoryMoments(p,["photo","selfie","words"],"");
+    expect(updated.memories[0]?.contributorId).toBe("");
+    expect(updated.memories.slice(1)).toEqual([selfie,words]);
   });
   it("retains omitted originals without silently reinserting them into the film", () => {
     const p=project({finalVoiceRecording:{durationSec:16,demo:false,speakerHandoffs:[8,12]}});

@@ -120,6 +120,15 @@ describe("Guided photo and video review", () => {
     fireEvent(surface, new MouseEvent("pointermove", { bubbles: true, clientX: 0, clientY: 0 }));
     expect(changes).toHaveBeenCalledOnce();
   });
+  it("allows a creator to assign the reviewed moment to any contributor without changing the framing", () => {
+    const onAssignContributor=vi.fn();
+    const focus=vi.fn();
+    render(<KeepFramingReview moments={[photo,video]} index={0} onIndex={vi.fn()} onFocus={focus} onComplete={vi.fn()}
+      contributors={[{id:"a",name:"Alex"},{id:"b",name:"Mark"},{id:"c",name:"Diane"}]} onAssignContributor={onAssignContributor} />);
+    fireEvent.change(screen.getByRole("combobox",{name:"Photo contributor"}),{target:{value:"b"}});
+    expect(onAssignContributor).toHaveBeenCalledWith("photo","b");
+    expect(focus).not.toHaveBeenCalled();
+  });
   it("can reopen on the saved photo or video index", () => {
     render(<KeepFramingReview moments={[photo, video]} index={1} onIndex={vi.fn()} onFocus={vi.fn()} onComplete={vi.fn()} />);
     expect(screen.getByText("Video 2 of 2")).toBeInTheDocument();
