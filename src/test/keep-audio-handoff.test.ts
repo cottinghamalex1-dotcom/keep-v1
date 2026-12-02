@@ -472,3 +472,50 @@ it("never changes the native session category while an editor mix is being used"
   await mix.stop();
   expect(session.type).toBe("play-and-record");
 });
+
+it("silently primes the exact narration element on the first gesture and rewinds it without opening the voice gate", async () => {
+  const { gains, sources, pause, contexts } = harness();
+  const narration = new Audio();
+  const intro = 9;
+  const mix = createKeepVoiceMix(narration, "Piano", "Balanced", 100, intro, {}, false, undefined, true)!;
+  const gate = gains[2]!.gain;
+  let authorized = false;
+  let inGesture = true;
+  vi.mocked(narration.play).mockImplementation(function(this: HTMLMediaElement) {
+    if (!authorized && !inGesture) return Promise.reject(new DOMException("Gesture required", "NotAllowedError"));
+    authorized = true;
+    this.currentTime = 0.075;
+    this.dispatchEvent(new Event("playing"));
+    return Promise.resolve();
+  });
+  // Prime in the same synchronous tap, not inside a delayed callback.
+  void mix.unlock();
+  const priming = mix.primeNarration();
+  inGesture = false;
+  expect(authorized).toBe(true);
+  expect(await priming).toBe(true);
+  expect(pause).toHaveBeenCalled();
+  expect(narration.currentTime).toBe(0);
+  expect(gate.linearRampToValueAtTime).not.toHaveBeenCalled();
+  await mix.play();
+  expect(sources).toHaveLength(1);
+  contexts[0]!.currentTime = intro;
+  mix.releaseNarration();
+  await narration.play(); // Same element, no second gesture.
+  expect(gate.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, intro + KEEP_VOICE_ATTACK_SECONDS);
+  expect(sources).toHaveLength(1);
+  await mix.stop();
+});
+
+it("keeps the narration gate closed on a failed priming attempt and allows a new gesture to retry", async () => {
+  const { gains } = harness();
+  const narration = new Audio();
+  const mix = createKeepVoiceMix(narration, "Piano", "Balanced", 100)!;
+  vi.mocked(narration.play).mockRejectedValueOnce(new DOMException("Not allowed", "NotAllowedError"));
+  expect(await mix.primeNarration()).toBe(false);
+  narration.dispatchEvent(new Event("playing"));
+  expect(gains[2]!.gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+  expect(await mix.primeNarration()).toBe(true);
+  expect(vi.mocked(narration.play)).toHaveBeenCalledTimes(2);
+  await mix.stop();
+});
