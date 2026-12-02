@@ -10,7 +10,7 @@ import type { CreativeStory, KeepProject } from "@/lib/keep-project";
 import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
 import { KeepSharedIntention } from "./keep-shared-intention";
 
-const EXPECTED_COMBINE_MS = 25_000;
+const EXPECTED_COMBINE_MS = 20_000;
 
 function CombineProgress({ startedAt }: { startedAt: number }) {
   const [elapsed, setElapsed] = useState(() => Math.max(0, Date.now() - startedAt));
@@ -112,7 +112,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     if((project.finalVoiceRecording||project.voiceParts?.length)&&!window.confirm("Creating a new shared message may require recording changed speaking parts again. Unchanged local recordings will be kept. Continue?"))return;
     combining.current=true;setBusy("combine");setError("");setRefreshError("");setCombineStartedAt(Date.now());
     try{
-      const latest=remote&&project.publicationId?(await listRemoteInvites(project.publicationId)).invites:statuses;
+      const latest=remote&&project.publicationId?(await Promise.race([listRemoteInvites(project.publicationId),new Promise<never>((_,reject)=>setTimeout(()=>reject(new Error("Unable to refresh contributor submissions. Please try again.")),8_000))])).invites:statuses;
       if(remote)setStatuses(latest);
       const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??p.story:p.story}));
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
