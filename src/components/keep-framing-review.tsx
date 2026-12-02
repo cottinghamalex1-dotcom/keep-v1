@@ -1,8 +1,9 @@
 import { useRef, useState } from "react";
-import { ArrowRight, Check, ChevronLeft, Minus, Move, Plus, RotateCcw, Scissors, Play, ChevronDown } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, Minus, Move, Plus, RotateCcw, Scissors, Play, ChevronDown, Trash2 } from "lucide-react";
 import { KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_RECOMMENDED_SECONDS, needsKeepVideoTrim } from "@/lib/keep-video-upload";
 import { videoWindow } from "../../supabase/functions/keep-render/video-window";
 import { Button } from "@/components/ui/button";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import type { MediaItem } from "@/lib/keep-project";
 import {
   focusAfterDrag, framingReviewScale, framingZoomPercent, momentFocus,
@@ -16,6 +17,7 @@ type Props = {
   onIndex: (index: number) => void;
   onFocus: (id: string, focus: MomentFraming) => void;
   onTrim?: (id: string, trim: MomentTrim) => void;
+  onRemove?: (id: string, nextIndex: number) => void;
   onComplete: () => void;
   completeLabel?: string;
 };
@@ -193,10 +195,11 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
 
 /** One quick, deliberate confirmation per uploaded moment. No duplicate uploads
  * or separate save actions; focus edits are written directly to the draft. */
-export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, onComplete, completeLabel = "Finish review" }: Props) {
+export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, onRemove, onComplete, completeLabel = "Finish review" }: Props) {
   const active = Math.min(Math.max(0, index), Math.max(0, moments.length - 1));
   const moment = moments[active];
   const last = active >= moments.length - 1;
+  const mediaLabel = moment?.kind === "video" ? "video" : "photo";
   return <section className="mx-auto max-w-[440px] px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 sm:px-7" aria-label="Review photo and video framing">
     <div className="mb-4 text-center">
       <h1 className="font-display text-[clamp(27px,7vw,36px)] leading-[1.08] tracking-[-.035em] text-[#231C17]">Frame your moments.</h1>
@@ -208,7 +211,24 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, on
         <div aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E2D9CE]"><div className="h-full rounded-full bg-[#9A8065] transition-[width]" style={{ width: `${(active + 1) / moments.length * 100}%` }} /></div>
       </div>
       <FramingSurface key={moment.id} moment={moment} number={active + 1} onFocus={focus => onFocus(moment.id, focus)} onTrim={onTrim ? trim => onTrim(moment.id, trim) : undefined} />
-      <p className="mb-3 mt-2 text-center text-[11px] leading-4 text-[#746E67]">Previewed at the closest zoom. Gentle motion will be added to your film.</p>
+      <div className="mx-auto mb-3 mt-2 flex max-w-[320px] items-center justify-between gap-3">
+        <p className="text-[11px] leading-4 text-[#746E67]">Previewed at the closest zoom. Gentle motion will be added to your film.</p>
+        {onRemove && <AlertDialog key={moment.id}>
+          <AlertDialogTrigger asChild>
+            <button type="button" className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-1 text-xs font-medium text-[#8F453B] underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2">
+              <Trash2 className="size-4" aria-hidden="true" /> Delete {mediaLabel}
+            </button>
+          </AlertDialogTrigger>
+          <AlertDialogContent className="w-[calc(100%_-_32px)] max-w-[360px] rounded-[20px] border-[#DAD0C5] bg-[#F7F5F2] p-5 text-[#231C17]">
+            <AlertDialogTitle className="font-display text-2xl font-normal">Delete this {mediaLabel}?</AlertDialogTitle>
+            <AlertDialogDescription className="text-[#746E67]">This {mediaLabel} will be removed from your Keep selection. Your original file is unchanged.</AlertDialogDescription>
+            <div className="mt-1 flex gap-2">
+              <AlertDialogCancel className="mt-0 min-h-11 flex-1 rounded-xl">Cancel</AlertDialogCancel>
+              <AlertDialogAction className="min-h-11 flex-1 rounded-xl bg-[#8F453B] text-white hover:bg-[#783B33]" onClick={() => onRemove(moment.id, Math.max(0, Math.min(active, moments.length - 2)))}>Delete {mediaLabel}</AlertDialogAction>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>}
+      </div>
       {onTrim && needsKeepVideoTrim(moment) && <p role="status" className="mb-2 text-center text-xs font-medium text-[#79654F]">{moment.videoDurationSec ? "Select your favorite short clip and tap Use this clip before continuing." : "Loading the video length so you can choose your favorite clip."}</p>}
       <div className="flex items-stretch gap-2">
         <Button variant="quiet" size="touch" aria-label="Previous moment" disabled={active === 0} onClick={() => onIndex(active - 1)} className="shrink-0 px-4"><ChevronLeft className="size-5" /></Button>
@@ -220,6 +240,9 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, on
           {last ? completeLabel : "Next moment"} {last ? <Check className="size-5" /> : <ArrowRight className="size-5" />}
         </Button>
       </div>
-    </> : <Button variant="keep" size="touch" onClick={onComplete} className="w-full justify-between">Continue <ArrowRight /></Button>}
+    </> : <>
+      <p role="status" className="mb-5 text-center text-sm text-[#746E67]">No photos or videos left to frame. You can continue without them.</p>
+      <Button variant="keep" size="touch" onClick={onComplete} className="w-full justify-between">Continue <ArrowRight /></Button>
+    </>}
   </section>;
 }

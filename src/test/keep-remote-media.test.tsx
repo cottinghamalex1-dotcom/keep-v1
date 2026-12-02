@@ -221,3 +221,35 @@ it("opens shared moments directly from the creator handoff and proceeds to combi
   fireEvent.click(await screen.findByRole("button",{name:"Bring every voice together"}));
   expect(onCombine).toHaveBeenCalledOnce();
 });
+
+
+it("removes selected moments during remote framing and uploads only the remaining file", async()=>{
+  const busy=vi.fn();
+  const onUploaded=vi.fn();
+  vi.mocked(uploadRemoteMedia).mockResolvedValue({saved:true,mediaId:"kept",count:1,emailSent:false});
+  render(<KeepRemoteMediaContributor token="delete-remote-review" mediaCount={0} onUploaded={onUploaded} onBusyChange={busy}/>);
+  const photo=new File(["keep"],"keep.jpg",{type:"image/jpeg"});
+  const removed=new File(["delete"],"remove.jpg",{type:"image/jpeg"});
+  fireEvent.change(screen.getByLabelText("Choose photos and videos"),{target:{files:[removed,photo]}});
+  await screen.findByText("Photo 1 of 2");
+  fireEvent.click(screen.getByRole("button",{name:"Delete photo"}));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button",{name:"Delete photo"}));
+  expect(screen.getByText("Photo 1 of 1")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button",{name:"Finish & send"}));
+  await waitFor(()=>expect(uploadRemoteMedia).toHaveBeenCalledOnce());
+  expect(uploadRemoteMedia.mock.calls[0]?.[1]).toBe(photo);
+  await waitFor(()=>expect(busy).toHaveBeenLastCalledWith(false));
+});
+
+it("returns to the selection screen when a contributor deletes the last moment", async()=>{
+  const busy=vi.fn();
+  render(<KeepRemoteMediaContributor token="delete-last-remote-review" mediaCount={0} onUploaded={vi.fn()} onBusyChange={busy}/>);
+  const photo=new File(["delete"],"remove.jpg",{type:"image/jpeg"});
+  fireEvent.change(screen.getByLabelText("Choose photos and videos"),{target:{files:[photo]}});
+  await screen.findByText("Photo 1 of 1");
+  fireEvent.click(screen.getByRole("button",{name:"Delete photo"}));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button",{name:"Delete photo"}));
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Choose photos or videos"})).toBeEnabled());
+  expect(busy).toHaveBeenLastCalledWith(false);
+  expect(uploadRemoteMedia).not.toHaveBeenCalled();
+});
