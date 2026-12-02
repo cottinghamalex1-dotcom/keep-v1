@@ -34,8 +34,8 @@ export function contributionComplete(invite: IndependentInvite, recordings: Sour
 /** Validate a personal transcript before storing it. Never accepts raw Q&A. */
 export function parseSelfDraft(value: unknown): Part[] | null {
   if (!Array.isArray(value) || !value.length || value.length > 6) return null;
-  const parts = value.map((p, index) => ({ index, text: typeof p?.text === "string" ? p.text.trim().slice(0, 6500) : "" }));
-  if (parts.some(p => !p.text || /^(q|question|a|answer)\s*[:\-]/im.test(p.text))) return null;
+  const parts = value.map((p, index) => ({ index, text: typeof p?.text === "string" ? p.text.trim() : "" }));
+  if (parts.some(p => !p.text || p.text.length > 6500 || /^(q|question|a|answer)\s*[:\-]/im.test(p.text))) return null;
   if (parts.reduce((n, p) => n + p.text.length, 0) > 20000) return null;
   return parts;
 }
@@ -54,7 +54,7 @@ export function selfDraftDecision(invite: IndependentInvite, parts: Part[], hasR
 /** Gentle, non-destructive length guidance for a 1.5–2 minute group Keep. */
 export function personalLengthGuide(people: number) {
   const n = Math.max(1, Math.floor(people));
-  return { minSeconds: Math.max(15, Math.round(90 / n)), maxSeconds: Math.max(25, Math.round(120 / n)) };
+  return n === 1 ? {minSeconds:105,maxSeconds:120} : n === 2 ? {minSeconds:55,maxSeconds:65} : n === 3 ? {minSeconds:40,maxSeconds:50} : n === 4 ? {minSeconds:35,maxSeconds:45} : {minSeconds:30,maxSeconds:40};
 }
 
 export type CompletionSummary = { completed: number; total: number; allComplete: boolean };
