@@ -94,7 +94,7 @@ export function KeepCustomerAuth({
           <h2 id="keep-auth-discover-heading" className="font-display">New to Keep?</h2>
         </div>
         <p>Choose your Keep card to get started. After checkout, you can create an account and make your Keep.</p>
-        <a href="https://keep-official-review-nov9.candypesto.chatgpt.site/shop" className="keep-auth-secondary">
+        <a href="https://mykeepcard.com/shop" className="keep-auth-secondary">
           Explore Keep packages
         </a>
       </aside>
