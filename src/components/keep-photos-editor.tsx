@@ -18,6 +18,7 @@ type Props = {
   onMove: (from: number, to: number) => void;
   onContributorMoments?: (() => void) | undefined;
   onAlignContributors?: (() => void) | undefined;
+  unusedCount?: number | undefined;
   contributors?: {id:string;name:string}[] | undefined;
   onAssignContributor?: ((id:string) => void) | undefined;
   onReviewFraming?: (() => void) | undefined;
@@ -26,7 +27,7 @@ type Props = {
   onRemove: () => void;
 };
 export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onPosition, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
-  onMove, onContributorMoments, onAlignContributors, contributors, onAssignContributor, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
+  onMove, onContributorMoments, onAlignContributors, unusedCount, contributors, onAssignContributor, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
   const canTransition = selectedIndex < moments.length - 1;
@@ -51,7 +52,9 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
           {item.kind==="video" && <Play className="absolute bottom-1 left-1 size-3 text-white" fill="currentColor" />}
         </button>)}
     </div>
-    {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action mt-2 w-full justify-center">Align photos to voices</button>}
+    {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action mt-2 w-full justify-center" >Align photos to voices</button>}
+    {onAlignContributors && <p className="mt-1 text-[11px] text-[#BDB3AA]">Automatic timing: at least 3 seconds per photo.</p>}
+    {!!unusedCount && <p className="mt-1 text-[11px] text-[#BDB3AA]">{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Use Review framing to see them.</p>}
     {contributors?.length && onAssignContributor && selected && !selected.isSelfie && selected.source !== "text" ? <label className="mt-2 flex items-center justify-between gap-2 text-[11px]">Photo belongs to
       <select aria-label="Photo contributor" value={selected.contributorId ?? "__unassigned"} onChange={e=>onAssignContributor(e.target.value)} className="max-w-[60%] rounded border border-[#625447] bg-[#312A25] px-2 py-2">
         {selected.contributorId === undefined && <option value="__unassigned" disabled>Automatic</option>}

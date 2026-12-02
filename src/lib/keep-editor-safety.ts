@@ -19,6 +19,7 @@ export function removeEditableMoment(project: KeepProject, id: string): KeepProj
     : project.memories.filter(moment => moment.id !== id);
   return {
     ...project,
+    automaticContributorAlignment: project.memories.some(moment => moment.id === id) ? false : project.automaticContributorAlignment,
     selfieBaseMedia: nextBase,
     memories: scenes,
     readMemoryOrder: project.readMemoryOrder.filter(momentId => momentId !== id),
