@@ -549,8 +549,8 @@ export async function fetchSummaryRefinement(ctx: InterviewContext, summary: str
   return edited;
 }
 
-export async function fetchDraft(ctx: InterviewContext) {
-  const r = await post<{ paragraphs?: string[] }>(JSON.stringify({ action: "draft", ...ctx }), true);
+export async function fetchDraft(ctx: InterviewContext, signal?: AbortSignal) {
+  const r = await post<{ paragraphs?: string[] }>(JSON.stringify({ action: "draft", ...ctx }), true, URL_, signal);
   const paras = (r.paragraphs ?? []).map((p) => String(p).trim()).filter(Boolean);
   if (!paras.length) throw new Error("empty draft");
   return paras;
