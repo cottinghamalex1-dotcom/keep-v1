@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeReadingFrames, frameAtTime } from "@/lib/keep-immersive-reading";
 import { KeepLibraryCard } from "@/components/keep-library-card";
+import { KeepMyKeepsCollection } from "@/components/keep-my-keeps-collection";
 import { KeepDraftActions } from "@/components/keep-library-actions";
 import { KeepReadingMusic } from "@/components/keep-reading-music";
 import * as giftActivity from "@/lib/keep-gift-activity";
@@ -91,6 +92,25 @@ describe("My Keeps illustrated cards",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Notifications"}));
     expect(await screen.findByRole("textbox",{name:/Let everyone know/})).toHaveValue("helper@example.com");
     expect(screen.getByRole("checkbox",{name:/Tell me when my Keep is first experienced/})).toBeChecked();
+  });
+  it.each(["home", "my-keeps"])("puts Continue editing first on %s for collaborative drafts", (page)=>{
+    const draft={...keep,status:"draft",published_at:null,recipient_token:"",collaborative:true,recording_location:"remote"};
+    const callbacks={onToggle:vi.fn(),onCopy:vi.fn(),onDelete:vi.fn()};
+    if(page==="home"){
+      render(<KeepLibraryCard keep={draft} expanded copied={false} deleting={false} {...callbacks}/>);
+    } else {
+      render(<KeepMyKeepsCollection keeps={[draft]} thumbnails={{}} expandedId={draft.id} copiedId={null} deletingId={null} {...callbacks}/>);
+    }
+    const edit=screen.getByRole("link",{name:"Continue editing"});
+    const collaboration=screen.getByRole("button",{name:"Collaboration space"});
+    const notifications=screen.getByRole("button",{name:/Notifications/});
+    const more=screen.getByRole("button",{name:"More"});
+    const stack=edit.closest(".keep-draft-actions")!;
+    expect(stack.firstElementChild).toBe(edit);
+    for(const [first,next] of [[edit,collaboration],[collaboration,notifications],[notifications,more]]){
+      expect(first.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(edit).toHaveAttribute("href","/?edit=keep-1");
   });
   it("shows only editing and safe management options for drafts or records without a viewing token",()=>{
     const onDelete=vi.fn();
