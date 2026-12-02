@@ -27,6 +27,7 @@ import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager";
 import { remoteOwnerDownload, listRemoteInvites, type RemoteMediaItem } from "@/lib/keep-remote";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
+import { KeepContributorMoments, importedContributorMomentIds } from "@/components/keep-contributor-moments";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { updateMomentFraming, updateMomentTrim } from "@/lib/keep-framing";
 import { clampCaptionRange, removeEditableMoment, shouldPreserveExistingVoice } from "@/lib/keep-editor-safety";
@@ -278,6 +279,7 @@ function KeepApp() {
   const musicSampleTimer = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const mediaImportLock = useRef(false);
+  const [contributorMomentsOpen, setContributorMomentsOpen] = useState(false);
   const mediaMounted = useRef(false);
   const mediaProject = useRef(project);
   useLayoutEffect(() => { mediaProject.current = project; }, [project]);
@@ -1503,12 +1505,15 @@ function KeepApp() {
       files:selected.map(f=>({id:newId("media"),name:f.name,type:f.type}))},files:selected});
   };
   const importContributorMoments = async (items:RemoteMediaItem[]):Promise<number> => {
-    const existing=new Set([...project.memories,...(project.selfieVideos??[])].map(moment=>moment.remoteMediaId).filter(Boolean));
-    const newItems=items.filter(item=>!existing.has(item.id));
+    const current = mediaProject.current;
+    if (mediaImportLock.current || current.restoreIncomplete) throw new Error("Finish restoring or adding your previous moments first.");
+    const existing=importedContributorMomentIds([...current.memories,...(current.selfieVideos??[])]);
+    const newItems=items.filter((item,index)=>!existing.has(item.id)&&items.findIndex(other=>other.id===item.id)===index);
     if(!newItems.length)return 0;
-    if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalMedia))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
+    if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalStoryMoments(current)))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
     const staged:MediaItem[]=[];
     const savedIds:string[]=[];
+    mediaImportLock.current = true;
     try{
       for(const media of newItems){
         if(media.kind!=="image"&&media.kind!=="video")throw new Error("An unsupported media type was shared.");
@@ -1535,20 +1540,23 @@ function KeepApp() {
               ? media.framing.videoEndSec-(media.framing.videoStartSec??0) : media.durationSec??7)):7
         });
       }
-      setProject(old=>{
-        const present=new Set([...old.memories,...(old.selfieVideos??[])].map(item=>item.remoteMediaId).filter(Boolean));
+      if (mediaProject.current.publicationId !== current.publicationId) throw new Error("This Keep changed while downloading. Reopen the contributor photos.");
+      flushSync(() => setProject(old=>{
+        const present=importedContributorMomentIds([...old.memories,...(old.selfieVideos??[])]);
         const added=staged.filter(item=>!present.has(item.remoteMediaId));
         const selfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie)];
-        const ordinary=[...personalStoryMoments(old),...added.filter(item=>!item.isSelfie)];
-        return {...old,selfieVideos:selfies,selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)};
-      });
+        const restored = importedContributorMomentIds(added);
+        const ordinary=[...personalStoryMoments(old).filter(item=>!item.remoteMediaId||!restored.has(item.remoteMediaId)),...added.filter(item=>!item.isSelfie)];
+        return {...old,creationStyle:"memories",selfieVideos:selfies,selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)};
+      }));
+      if (!saveDraft(mediaProject.current)) toast.warning("Shared moments are in this session. Keep this editor open while the draft backs up.");
       toast.success(`${staged.length} shared ${staged.length===1?"moment":"moments"} added. Arrange them in Photos.`);
       return staged.length;
     }catch(error){
       staged.forEach(item=>URL.revokeObjectURL(item.url));
       await deleteBlobs(savedIds);
       throw error;
-    }
+    } finally { mediaImportLock.current = false; }
   };
   const continueToRecording = (mode: "photos" | "selfie") => {
     setSelfieBackupOpen(false);
@@ -2976,11 +2984,14 @@ function KeepApp() {
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
+        onContributorMoments={isTogether && project.publicationId ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); setContributorMomentsOpen(true); } : undefined}
         onReviewFraming={personalMedia.length ? () => beginFramingReview("editor") : undefined}
         onTransition={(transition) => updateSelectedMoment({transition})}
         onPreviewTransition={previewCurrentTransition}
         onRemove={() => removeMemory(frame % shown.length)}
       />}
+
+      {contributorMomentsOpen && project.publicationId && <KeepContributorMoments key={project.publicationId} keepId={project.publicationId} moments={project.memories} onImport={importContributorMoments} onClose={() => setContributorMomentsOpen(false)} onReview={() => { setContributorMomentsOpen(false); beginFramingReview("editor"); }} />}
 
       {editorPanel === "Voice" && <KeepVoiceEditor
         advanced
