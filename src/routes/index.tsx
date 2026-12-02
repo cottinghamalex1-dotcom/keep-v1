@@ -3235,14 +3235,14 @@ function KeepApp() {
     </div>}
     {screen === "preview" && (viewingDemo
       ? <KeepPlayer name="HANNA" from="Alex" year="2026" onExit={back} onFinish={home} />
-      : <KeepPlayer name={(name || "Your Keep").toUpperCase()} from={giverNames} year="2026" subtitle={project.occasion} onExit={back} onFinish={() => { setScreen("editor"); resetPageScroll(); }} closingLine={project.closingLine} style={project.visualStyle} captions={project.captionStyle} media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined} audioUrl={rec && !rec.demo ? rec.audioUrl : undefined} audioDuration={rec?.durationSec} lines={captionLines} captionCues={project.captionCues} musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix} />)}
+      : <KeepPlayer name={(name || "Your Keep").toUpperCase()} from={giverNames} year="2026" subtitle={project.occasion} onExit={back} onFinish={() => { setScreen("editor"); resetPageScroll(); }} closingLine={tier === "basic" ? "" : project.closingLine} style={project.visualStyle} captions={project.captionStyle} media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined} audioUrl={rec && !rec.demo ? rec.audioUrl : undefined} audioDuration={rec?.durationSec} lines={captionLines} captionCues={project.captionCues} musicMood={project.musicMood} voiceMusicBalance={project.voiceMusicBalance} voiceVolume={project.voiceVolume} musicVolume={project.musicVolume} captionPosition={project.captionPosition} captionLines={project.captionLines} captionSize={project.captionSize} audioMix={mix} />)}
     {screen === "recipientPreview" && <KeepRecipientExperience
       name={(name || engraving[0] || "You").trim()}
       from={isTogether ? giverNames : (engraving[1]?.replace(/^FROM\s+/i, "") || "Alex").trim()}
       year={(engraving[2] || "2026").trim()}
       subtitle={project.occasion}
-      openingMessage={project.openingMessage}
-      closingLine={project.closingLine}
+      openingMessage={tier === "basic" ? "" : project.openingMessage}
+      closingLine={tier === "basic" ? "" : project.closingLine}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
       audioDuration={rec?.durationSec}
@@ -3267,8 +3267,8 @@ function KeepApp() {
       name={(name || engraving[0] || "You").trim()}
       from={isTogether ? giverNames : (engraving[1]?.replace(/^FROM\s+/i, "") || "").trim()}
       year={(engraving[2] || "").trim()}
-      openingMessage={project.openingMessage}
-      closingLine={project.closingLine}
+      openingMessage={tier === "basic" ? "" : project.openingMessage}
+      closingLine={tier === "basic" ? "" : project.closingLine}
       subtitle={project.occasion}
       media={frames.length ? frames.map((m) => ({ url: m.url, kind: m.kind, isSelfie:m.isSelfie, videoStartSec:m.videoStartSec, videoEndSec:m.videoEndSec, displayDurationSec: m.displayDurationSec ?? 7, focusX: m.focusX, focusY: m.focusY, zoom: m.zoom, motion: m.motion, transition: m.transition })) : undefined}
       audioUrl={rec && !rec.demo ? rec.audioUrl : undefined}
@@ -3291,8 +3291,8 @@ function KeepApp() {
       </header>
       <Button variant="quiet" size="touch" className="mb-4 w-full" disabled={publishing} onClick={back}><ArrowLeft className="size-4" /> Back to film editor</Button>
       <KeepFinalTouchNavigation />
-      {!project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
-      <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} beforeUpgrade={async () => {
+      {tier !== "basic" && !project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
+      <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} onUpgradeToSignature={() => offerUpgrade("signature", "Personalize your opening line, closing line, and Keep card.")} beforeUpgrade={async () => {
         const session = await activeKeepSession();
         if (!session || project.draftOwnerId !== session.user.id || !cloudSyncAllowed || project.restoreIncomplete) throw new Error("Restore and save your Keep before upgrading.");
         saveDraft(project);
@@ -3301,7 +3301,7 @@ function KeepApp() {
       {project.publicationId&&!publishing&&<div className="mt-5"><KeepNotificationSettingsPanel key={project.publicationId} keepId={project.publicationId} allowReadyNotifications={project.voiceMode==="together"}/></div>}
       <div className="keep-final-footer">
         <button type="button" className="keep-message-actions__primary w-full" disabled={publishing} aria-busy={publishing} onClick={() => void finishAndShare()}>
-          <span>{publishing ? "Saving your Keep…" : project.publicationToken ? "Save changes & continue" : "Save my Keep"}</span>
+          <span>{publishing ? "Saving your Keep…" : tier === "basic" ? "Save & continue with Basic" : project.publicationToken ? "Save changes & continue" : "Save my Keep"}</span>
           <span aria-hidden="true" className="keep-message-actions__arrow">{publishing ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}</span>
         </button>
         {publishError && <p role="alert" className="mt-3 text-sm leading-6 text-[#9B3529]">{publishError}</p>}
