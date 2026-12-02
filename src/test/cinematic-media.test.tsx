@@ -107,3 +107,52 @@ it("retains a real previous photograph as poster while the next clip is loading"
   expect(photos).toContain("/last-good-photo.jpg");
   expect(container.querySelector("video")).not.toBeNull();
 });
+
+it("holds the first live photo at its authored pose, then caps motion when the audio clock jumps", () => {
+  vi.useFakeTimers();
+  try {
+    const photo = {url:"/opening.jpg",kind:"image" as const,zoom:1.2,motion:"in" as const};
+    const {container,rerender} = render(<CinematicMedia item={photo} sceneKey={0} duration={2} playing smoothMotion sceneElapsed={0} />);
+    const image = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    const scale = () => Number(image.style.transform.match(/scale\(([^)]+)\)/)?.[1]);
+    const start = scale();
+    rerender(<CinematicMedia item={photo} sceneKey={0} duration={2} playing smoothMotion sceneElapsed={0.6} />);
+    vi.advanceTimersByTime(500);
+    expect(scale()).toBe(start);
+    // Simulate an unusually large narration-time correction on a short legacy scene.
+    rerender(<CinematicMedia item={photo} sceneKey={0} duration={2} playing smoothMotion sceneElapsed={20} />);
+    expect(scale()).toBe(start);
+    vi.advanceTimersByTime(100);
+    expect(scale()).toBeGreaterThan(start);
+    expect(scale()-start).toBeLessThan(0.002);
+    const beforePause=image.style.transform;
+    rerender(<CinematicMedia item={photo} sceneKey={0} duration={2} playing={false} smoothMotion sceneElapsed={20} />);
+    vi.advanceTimersByTime(1000);
+    expect(image.style.transform).toBe(beforePause);
+    rerender(<CinematicMedia item={photo} sceneKey={0} duration={2} playing smoothMotion sceneElapsed={20} />);
+    expect(image.style.transform).toBe(beforePause);
+  } finally { vi.useRealTimers(); }
+});
+
+it("freezes the actual outgoing camera while its next photo decodes and dissolves", () => {
+  vi.useFakeTimers();
+  try {
+    const photo = {url:"/first.jpg",kind:"image" as const,zoom:1.2,motion:"in" as const};
+    const next = {url:"/second.jpg",kind:"image" as const,zoom:1.08,motion:"out" as const};
+    const {container,rerender} = render(<CinematicMedia item={photo} sceneKey={0} duration={4} playing smoothMotion sceneElapsed={0} />);
+    const first=container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    rerender(<CinematicMedia item={photo} sceneKey={0} duration={4} playing smoothMotion sceneElapsed={2} />);
+    vi.advanceTimersByTime(300);
+    const outgoing=first.style.transform;
+    rerender(<CinematicMedia item={next} sceneKey={1} motionIndex={1} duration={4} playing smoothMotion sceneElapsed={2} />);
+    const second=[...container.querySelectorAll<HTMLImageElement>('img[decoding="async"]')].find(image=>image!==first)!;
+    const incoming=second.style.transform;
+    expect(first.style.transform).toBe(outgoing);
+    vi.advanceTimersByTime(1500);
+    expect(first.style.transform).toBe(outgoing);
+    expect(second.style.transform).toBe(incoming);
+    fireEvent.load(second);
+    vi.advanceTimersByTime(100);
+    expect(first.style.transform).toBe(outgoing);
+  } finally { vi.useRealTimers(); }
+});

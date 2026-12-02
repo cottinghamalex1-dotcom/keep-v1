@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { videoWindow } from "../../supabase/functions/keep-render/video-window";
+import { advanceLivePhoto, livePhotoTarget, livePhotoTransform } from "@/lib/keep-live-camera";
 import { cameraMotion, transitionSeconds } from "../../supabase/functions/keep-render/composition";
 
 export type CinematicMoment = {
@@ -26,7 +27,7 @@ type Props = {
   /** Narration-clock seconds within the current scene; avoids animations
    * finishing early or restarting when a user seeks or when media buffers. */
   sceneElapsed?: number;
-  /** Interpolate small clock samples in Watch mode without affecting editor seeks. */
+  /** Rate-limit camera movement in Watch mode without affecting editor seeks. */
   smoothMotion?: boolean;
   className?: string;
   imageClassName?: string;
@@ -39,6 +40,7 @@ type Scene = { key: string; item: CinematicMoment; duration: number; imageClassN
 type Slot = 0 | 1;
 type Layers = [Scene | null, Scene | null];
 type State = { slots: Layers; active: Slot; pending: Slot | null; revealed: boolean };
+type LivePhoto = { node: HTMLImageElement; scene: Scene; fraction: number; target: number; running: boolean };
 
 const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
 
@@ -71,6 +73,53 @@ export function CinematicMedia({
   };
   const videos = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
   const prefetched = useRef<Map<string, HTMLImageElement>>(new Map());
+  const photos = useRef<[HTMLImageElement | null, HTMLImageElement | null]>([null, null]);
+  const livePhotos = useRef<[LivePhoto | null, LivePhoto | null]>([null, null]);
+  const timed = typeof sceneElapsed === "number" && Number.isFinite(sceneElapsed);
+  const liveMotion = smoothMotion && timed;
+  // React updates the desired camera position, not the actual DOM transform.
+  // A skipped audio sample or slow decode cannot make a visible layer catch up
+  // instantly. Retain its real displayed pose across pauses and dissolves.
+  useLayoutEffect(() => {
+    state.slots.forEach((scene, slot) => {
+      const node = photos.current[slot];
+      if (!liveMotion || !scene || scene.item.kind !== "image" || !node) {
+        livePhotos.current[slot] = null;
+        return;
+      }
+      let camera = livePhotos.current[slot];
+      if (!camera || camera.node !== node || camera.scene.key !== scene.key) {
+        camera = { node, scene, fraction: 0, target: 0, running: false };
+        livePhotos.current[slot] = camera;
+      }
+      camera.scene = scene;
+      const isCurrent = scene.key === key;
+      const visible = slot === state.active || (state.pending === slot && state.revealed);
+      camera.running = playing && isCurrent && visible;
+      if (isCurrent) camera.target = Math.max(camera.target, livePhotoTarget(sceneElapsed!, scene.duration, scene.index === 0));
+      // A freshly mounted or outgoing photo retains its actual pose, rather
+      // than being sent to 100% of the zoom while the next photo loads.
+      const transform = livePhotoTransform(scene.item, scene.index, camera.fraction);
+      if (node.style.transform !== transform) node.style.transform = transform;
+    });
+  });
+  useEffect(() => {
+    if (!liveMotion || !playing || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    let raf = 0;
+    let last: number | undefined;
+    const tick = (now: number) => {
+      const dt = last === undefined ? 0 : (now - last) / 1000;
+      last = now;
+      for (const camera of livePhotos.current) {
+        if (!camera?.running || camera.fraction >= camera.target) continue;
+        camera.fraction = advanceLivePhoto(camera.fraction, camera.target, dt);
+        camera.node.style.transform = livePhotoTransform(camera.scene.item, camera.scene.index, camera.fraction);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [liveMotion, playing]);
   const activeScene = state.slots[state.active];
   const transition = activeScene?.item.transition ?? "dissolve";
   const fadeMs = Math.round(transitionSeconds(transition)*1000);
@@ -223,8 +272,8 @@ export function CinematicMedia({
     const isPending = state.pending === slot;
     // In narrated Keeps the actual recording clock owns every frame. Do not
     // let a one-shot CSS animation finish and freeze while the photo stays up.
-    // The outgoing layer settles at 100% while the incoming photo starts at 0%.
-    const timed = typeof sceneElapsed === "number" && Number.isFinite(sceneElapsed);
+    // Non-live (editor) frames follow the exact authored time; live photos
+    // retain their last painted pose while the next image decodes.
     const fraction = timed ? (scene.key === key
       ? Math.max(0, Math.min(1, sceneElapsed! / Math.max(0.1, scene.duration)))
       : 1) : null;
@@ -235,9 +284,9 @@ export function CinematicMedia({
       transformOrigin: `${x}% ${y}%`,
       animation: fraction === null ? `keep-cinematic-move ${Math.max(1, scene.duration)}s linear both` : "none",
       animationPlayState: playing && (!isPending || state.revealed) ? "running" as const : "paused" as const,
-      ...(fraction !== null ? { transform: `translateX(${translate}%) scale(${scale})` } : {}),
-      ...(smoothMotion && timed && playing && moment.kind === "image" && scene.key === key
-        ? { transition: "transform 100ms linear" } : {}),
+      // Live photos are painted by the bounded camera loop above; CSS
+      // transitions continually retargeted by React used to stall then snap.
+      ...(fraction !== null && !(liveMotion && moment.kind === "image") ? { transform: `translateX(${translate}%) scale(${scale})` } : {}),
       ["--keep-from" as string]: `translateX(${shift[0]}%) scale(${from})`,
       ["--keep-to" as string]: `translateX(${shift[1]}%) scale(${to})`,
     };
@@ -303,6 +352,7 @@ export function CinematicMedia({
         />
       : <img
           key={scene.key}
+          ref={(node) => { photos.current[slot] = node; }}
           src={moment.url} alt="" decoding="async"
           onLoad={(event) => {
             const element = event.currentTarget;

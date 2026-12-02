@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepPlayer } from "@/components/keep-player";
-import { KEEP_OPENING_PHOTO_FADE_SECONDS, keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
+import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
+import { keepOpeningLeadSeconds } from "@/lib/keep-opening-timing";
+import { LIVE_OPENING_PHOTO_HOLD_SECONDS } from "@/lib/keep-live-camera";
 import { cameraMotion } from "../../supabase/functions/keep-render/composition";
 
 const mixer = vi.hoisted(() => {
@@ -33,7 +35,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("opening photo camera continuity", () => {
-  it.each([true, false])("never restarts or reverses the first photo at voice onset (recipient=%s)", async recipient => {
+  it.each([true, false])("holds the first photo perfectly still through voice onset, then eases into motion (recipient=%s)", async recipient => {
     for (const motion of ["in", "out", "left", "right"] as const) {
       const item = { url: "/first-photo.jpg", kind: "image" as const, motion, focusX: 40, zoom: 1.2, displayDurationSec: 7 };
       const { container, unmount } = render(<KeepPlayer name="Mom" from="Alex" year="2026" onExit={() => {}}
@@ -50,23 +52,52 @@ describe("opening photo camera continuity", () => {
       // pre-advance the camera behind the dedication.
       await act(async () => { await vi.advanceTimersByTimeAsync(200); fireEvent.load(photo); });
       const intro = keepOpeningLeadSeconds("You are loved.", recipient);
-      const lead = recipient ? KEEP_OPENING_PHOTO_FADE_SECONDS : intro;
+      const initialTransform = photo.style.transform;
       await act(async () => { await vi.advanceTimersByTimeAsync((intro - 0.2) * 1000); });
-      const beforeVoice = scale();
-      expect(Math.abs(beforeVoice - from)).toBeGreaterThan(0);
+      expect(photo.style.transform).toBe(initialTransform);
       await act(async () => { await vi.advanceTimersByTimeAsync(201); });
-      const atVoice = scale();
-      expect(atVoice).toBeCloseTo(from+(to-from)*lead/(7+lead), 8);
-      expect((atVoice-beforeVoice)*Math.sign(to-from)).toBeGreaterThanOrEqual(0);
-      expect(Math.abs(atVoice-beforeVoice)).toBeLessThan(0.005);
+      expect(photo.style.transform).toBe(initialTransform);
       expect(photo.style.animation).toBe("none");
-      expect(photo.style.transition).toBe("transform 100ms linear");
+      expect(photo.style.transition).toBe("");
       expect(container.querySelector('img[decoding="async"]')).toBe(photo);
-      audio.currentTime = 0.5;
+      audio.currentTime = LIVE_OPENING_PHOTO_HOLD_SECONDS / 2;
       fireEvent.timeUpdate(audio);
-      expect((scale()-atVoice)*Math.sign(to-from)).toBeGreaterThan(0);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      expect(photo.style.transform).toBe(initialTransform);
+      audio.currentTime = 1.75;
+      fireEvent.timeUpdate(audio);
+      await act(async () => { await vi.advanceTimersByTimeAsync(750); });
+      expect((scale()-from)*Math.sign(to-from)).toBeGreaterThan(0);
+      expect(Math.abs(scale()-from)).toBeLessThan(0.01);
       unmount();
     }
+  });
+
+  it("keeps the selected first-photo cover and the real browser film at exactly the same framing throughout the dissolve", async () => {
+    const message = "You are loved.";
+    const item = {url:"/opening.jpg",kind:"image" as const,focusX:30,focusY:70,zoom:1.22,motion:"out" as const,displayDurationSec:4};
+    const {container} = render(<KeepRecipientExperience name="Hannah" from="Alex" year="2026"
+      visitId="live-camera-handoff" persistVisit={false} coverPhotoUrl={item.url} coverPhotoIndex={0}
+      audioUrl="blob:cover-narration" audioDuration={8} openingMessage={message}
+      media={[item,{url:"/second.jpg",kind:"image",displayDurationSec:4}]} />);
+    const cover = container.querySelector<HTMLImageElement>(".keep-first-play__cover")!;
+    const initial = cover.style.transform;
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    expect(photo.style.transform).toBe(initial);
+    expect(photo.style.objectPosition).toBe(cover.style.objectPosition);
+    await act(async () => { fireEvent.load(photo); });
+    await act(async () => { fireEvent.click(screen.getByRole("button",{name:"Experience your Keep"})); });
+    const lead = keepOpeningLeadSeconds(message,true);
+    await act(async () => { await vi.advanceTimersByTimeAsync((lead - .4)*1000); });
+    expect(cover.style.transform).toBe(initial);
+    expect(photo.style.transform).toBe(initial);
+    const audio = container.querySelector("audio")!;
+    Object.defineProperty(audio,"duration",{value:6,configurable:true});
+    fireEvent.loadedMetadata(audio); // Older saved metadata may differ from the actual voice.
+    expect(photo.style.transform).toBe(initial);
+    await act(async () => { await vi.advanceTimersByTimeAsync(450); });
+    expect(photo.style.transform).toBe(initial);
+    expect(container.querySelector('img[decoding="async"]')).toBe(photo);
   });
 
   it("holds the opening video until narration begins instead of seeking it backward", async () => {

@@ -630,7 +630,9 @@ export function KeepRecipientExperience({
     const retainedOpening = watching && renderedCinematic;
     const cinematicState = cinematicActive || retainedOpening ? { seconds: openingSeconds, lead: openingLead, message: openingMessage, replay: openingReplayed } : undefined;
     const selectedIndex = coverPhotoIndex ?? media?.findIndex(item => item.kind === "image" && item.url === coverPhotoUrl) ?? -1;
-    const coverCamera = openingCoverCamera(media ?? [], selectedIndex, cinematicState ? openingSeconds : 0, openingLead, audioDuration);
+    // Browser films hold the same authored starting camera on both surfaces.
+    // Only legacy, already-rendered films need the baked-in opening movement.
+    const coverCamera = openingCoverCamera(media ?? [], selectedIndex, renderedCinematic && cinematicState ? openingSeconds : 0, openingLead, audioDuration);
     // Cover and rendered film share the same responsive portrait rectangle.
     // Phones crop the outer viewport edges consistently throughout playback;
     // wider screens preserve the full authored portrait.
