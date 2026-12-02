@@ -387,3 +387,28 @@ it("rejects wrong original bytes even if the browser fetch implementation ignore
   expect(sources).toHaveLength(0);
   await mix.stop();
 });
+
+it("prepares the original soundtrack silently before the recipient gesture and starts its clock only on playback", async () => {
+  const { contexts, sources, decode, fetcher } = harness();
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 105, 6)!;
+  await mix.prepare();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(decode).toHaveBeenCalledTimes(1);
+  expect(contexts[0]!.resume).not.toHaveBeenCalled();
+  expect(sources).toHaveLength(0);
+  expect(mix.musicPosition()).toBe(0);
+  // The original button gesture unlocks the audio context.
+  await mix.context.resume();
+  contexts[0]!.currentTime = 10;
+  expect(mix.musicPosition()).toBe(0);
+  await mix.play();
+  expect(sources).toHaveLength(1);
+  expect(sources[0]!.start).toHaveBeenCalledWith(10, 0);
+  expect(decode).toHaveBeenCalledTimes(1);
+  contexts[0]!.currentTime = 11.5;
+  expect(mix.musicPosition()).toBeCloseTo(1.5);
+  await mix.pause();
+  contexts[0]!.currentTime = 20;
+  expect(mix.musicPosition()).toBeCloseTo(1.5);
+  await mix.stop();
+});
