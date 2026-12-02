@@ -6,6 +6,23 @@ import { composeSelfieStory } from './keep-selfie-story';
 export type CreationStyle = 'memories' | 'words';
 export const recommendedStyle = (count: number, seconds: number): CreationStyle => count >= Math.max(5, Math.ceil(seconds / 16)) ? 'memories' : 'words';
 
+/** Prefer the editable source order, but never let a text-only or stale base
+ * conceal real moments still present in the film. */
+export function personalStoryMoments(project: Pick<KeepProject, "memories" | "selfieBaseMedia">): MediaItem[] {
+  const moments = new Map<string, MediaItem>();
+  for (const item of [...(project.selfieBaseMedia ?? []), ...project.memories]) {
+    if (item.source === "text" || item.isSelfie) continue;
+    const previous = moments.get(item.id);
+    if (!previous || (!previous.url && item.url)) moments.set(item.id, item);
+  }
+  return [...moments.values()];
+}
+
+export function missingReviewedMoments(project: KeepProject, media = personalStoryMoments(project)): string[] {
+  const available = new Set(media.filter(item => !!item.url).map(item => item.id));
+  return (project.reviewedMomentIds ?? []).filter(id => !available.has(id));
+}
+
 export function spreadMemories(media: MediaItem[], duration: number): MediaItem[] {
   const seconds = Math.max(8, duration);
   // An explicitly selected clip keeps its chosen length when narration can
@@ -70,7 +87,14 @@ export function arrangeWords(media: MediaItem[], paragraphs: string[], duration:
 // Assemble the timeline, not the creator's selected finishes. Returning to
 // this step in an older draft must not reset manual timing or audio choices.
 export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[], chosenStyle: CreationStyle): Partial<KeepProject> {
-  if (project.creativePrepared && project.memories.length) return {};
+  if (missingReviewedMoments(project, personalMedia).length || personalMedia.some(item => !item.url)) {
+    throw new Error("Some reviewed photos or videos are unavailable. Restore them before building your Keep.");
+  }
+  const filmIds = new Set(project.memories.filter(item => item.source !== "text" && !item.isSelfie).map(item => item.id));
+  if (project.creativePrepared && project.memories.length && personalMedia.every(item => filmIds.has(item.id))) return {};
+  // Photos are the primary film whenever the creator supplied them.
+  // A legacy words-only preference must not silently discard reviewed media.
+  if (personalMedia.length) chosenStyle = 'memories';
   const duration = project.finalVoiceRecording?.durationSec ?? 150;
   const selfieTakes = project.selfieVideos ?? [];
   const base = selfieTakes.length && !personalMedia.length ? []
@@ -82,5 +106,6 @@ export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[
     selfieBaseMedia: base,
     creationStyle: chosenStyle,
     creativePrepared: true,
+    reviewedMomentIds: [],
   };
 }

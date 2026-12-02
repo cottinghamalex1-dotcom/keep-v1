@@ -49,7 +49,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { prepareKeepStory, recommendedStyle } from "@/lib/keep-story-layout";
+import { prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -223,7 +223,7 @@ function KeepApp() {
   const setGroupPartIndex=(index:number)=>setProject(p=>({...p,groupPartIndex:index}));
   const [recordRestartNonce,setRecordRestartNonce]=useState(0);
   const [selfieBackupOpen, setSelfieBackupOpen] = useState(false);
-  const personalMedia = (project.selfieBaseMedia?.length?project.selfieBaseMedia:project.memories).filter((m) => m.source !== "text" && !m.isSelfie);
+  const personalMedia = personalStoryMoments(project);
   const selfieSelected = project.recordingVisualMode === "selfie" && personalMedia.length === 0;
   const [groupBusy, setGroupBusy] = useState(false);
   const [frame, setFrame] = useState(0);
@@ -962,12 +962,12 @@ function KeepApp() {
       const audioUrl = URL.createObjectURL(r.blob);
       const selfies = selfie ? [selfie] : [];
       const updated: KeepProject = {
-        ...project,
+        ...mediaProject.current,
         stage: "recorded",
         selfieVideos: selfies,
-        memories: project.memories.length
-          ? composeSelfieStory(project.selfieBaseMedia?.length ? project.selfieBaseMedia : withoutSelfieScenes(project.memories), selfies, r.durationSec, project)
-          : project.memories,
+        memories: mediaProject.current.memories.length || mediaProject.current.selfieBaseMedia?.length
+          ? composeSelfieStory(personalStoryMoments(mediaProject.current).length ? personalStoryMoments(mediaProject.current) : withoutSelfieScenes(mediaProject.current.memories), selfies, r.durationSec, mediaProject.current)
+          : mediaProject.current.memories,
         finalVoiceRecording: { audioId: id, audioUrl, durationSec: r.durationSec, mimeType: r.mimeType, demo: false },
         captionTranscript: "", captionCues: [], captionWords: [], captionTimingEstimated: false,
       };
@@ -1017,11 +1017,11 @@ function KeepApp() {
         paragraphIndex:index, contributorId:speakerFor(index), textFingerprint:(project.messageParagraphs[index] ?? "").trim(),
         audioId:id, audioUrl:URL.createObjectURL(r.blob), durationSec:r.durationSec, mimeType:r.mimeType,
       }];
-      const old = project;
+      const old = mediaProject.current;
       const updated = (()=>{
         const selfies=[...(old.selfieVideos??[]).filter(item=>item.selfiePartIndex!==index),...(selfie?[selfie]:[])];
         return {...old,stage:"groupRecord",selfieVideos:selfies,
-          memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),selfies,old.finalVoiceRecording?.durationSec??150,old):old.memories,
+          memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),selfies,old.finalVoiceRecording?.durationSec??150,old):old.memories,
           voiceParts:nextParts,finalVoiceRecording:null,groupVoiceSignature:undefined,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       })();
       const saved = saveDraft(updated);
@@ -1063,9 +1063,9 @@ function KeepApp() {
       const id = newId("voice-" + project.publicationId);
       if (!(await putBlob(id,joined.blob))) throw new Error("Not enough device storage to save the combined recording.");
       captionSyncToken.current++;
-      const old = project;
+      const old = mediaProject.current;
       const updated = {...old,stage:"recorded",
-        memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
+        memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       setVoiceSaveProgress({ stage: "savingDraft" });
@@ -1137,9 +1137,9 @@ function KeepApp() {
       }).join("\n");
       captionSyncToken.current++;
       const oldFinal=project.finalVoiceRecording;
-      const old = project;
+      const old = mediaProject.current;
       const updated = {...old,stage:"recorded",messageParagraphs:reviewedParagraphs,voiceParts:imported,groupVoiceSignature:signature,
-        memories:old.memories.length?composeSelfieStory(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
+        memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId,audioUrl:URL.createObjectURL(joined.blob),
           durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
           speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},
@@ -1269,7 +1269,14 @@ function KeepApp() {
   const suggestedStyle = recommendedStyle(personalMedia.length, rec?.durationSec ?? 150);
   const chosenStyle = styleTouched ? (project.creationStyle ?? "memories") : personalMedia.length ? "memories" : suggestedStyle;
   const createStory = () => {
-    const story = prepareKeepStory(project, personalMedia, chosenStyle);
+    const latest = mediaProject.current;
+    const moments = personalStoryMoments(latest);
+    if (latest.restoreIncomplete || missingReviewedMoments(latest, moments).length || moments.some(item => !item.url)) {
+      toast.error("Some of your reviewed photos or videos are missing. Restore or re-add them before building your Keep.");
+      go("memories");
+      return;
+    }
+    const story = prepareKeepStory(latest, moments, chosenStyle);
     if (Object.keys(story).length) patch(story);
     setFrame(0);
     setEditorTime(0);
@@ -1372,8 +1379,9 @@ function KeepApp() {
         if (hasImported(old, item.id)) return old;
         const base = old.selfieBaseMedia?.length ? old.selfieBaseMedia : withoutSelfieScenes(old.memories);
         if (batch.replacementId === undefined) {
-          const nextBase = [...base, item];
-          return {...old, memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
+          const existing = personalStoryMoments(old);
+          const nextBase = [...existing, item];
+          return {...old, creationStyle:"memories", memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase};
         }
         const scenes = old.memories.length ? old.memories : sampleMemories();
         const target = scenes.find(moment => moment.id === batch.replacementId);
@@ -1531,7 +1539,7 @@ function KeepApp() {
         const present=new Set([...old.memories,...(old.selfieVideos??[])].map(item=>item.remoteMediaId).filter(Boolean));
         const added=staged.filter(item=>!present.has(item.remoteMediaId));
         const selfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie)];
-        const ordinary=[...(old.selfieBaseMedia?.length?old.selfieBaseMedia:withoutSelfieScenes(old.memories)),...added.filter(item=>!item.isSelfie)];
+        const ordinary=[...personalStoryMoments(old),...added.filter(item=>!item.isSelfie)];
         return {...old,selfieVideos:selfies,selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)};
       });
       toast.success(`${staged.length} shared ${staged.length===1?"moment":"moments"} added. Arrange them in Photos.`);
@@ -1562,7 +1570,11 @@ function KeepApp() {
   const continueFromMedia = () => {
     if (busy || mediaImportLock.current) return;
     if (personalMedia.length) beginFramingReview("memories");
-    else completeMediaReview();
+    else {
+      if (missingReviewedMoments(project).length && !window.confirm("Your previously reviewed moments are unavailable. Continue without photos and videos?")) return;
+      patch({ reviewedMomentIds: [] });
+      completeMediaReview();
+    }
   };
   const completeFramingReview = () => {
     if (project.framingReviewOrigin === "editor" || project.framingReviewOrigin === "remoteInvite") {
@@ -1570,8 +1582,15 @@ function KeepApp() {
         setHistory(h => h.at(-1) === "editor" ? h.slice(0, -1) : h);
         setScreen("editor");
         resetPageScroll();
-      } else go("editor");
-    } else completeMediaReview();
+      } else if (project.creativePrepared || returnToEditorAfterRecording) go("editor");
+      else {
+        patch({ reviewedMomentIds: personalMedia.map(item => item.id) });
+        completeMediaReview();
+      }
+    } else {
+      patch({ reviewedMomentIds: personalMedia.map(item => item.id) });
+      completeMediaReview();
+    }
   };
   const removeMomentById = (id: string) => {
     if (!id) return;

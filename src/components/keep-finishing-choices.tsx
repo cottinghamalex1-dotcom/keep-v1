@@ -1,4 +1,5 @@
 import { useState } from "react";
+import examplePhoto from "@/assets/memory-travel.jpg";
 import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
 import { KEEP_VOICE_CHOICES, KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
@@ -59,6 +60,8 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
   const [moreCaptions, setMoreCaptions] = useState(false);
   const [moreTracks, setMoreTracks] = useState(false);
   const [moreLooks, setMoreLooks] = useState(false);
+  const [failedPreviewUrl, setFailedPreviewUrl] = useState<string | null>(null);
+  const personalPreview = previewMedia?.url && previewMedia.url !== failedPreviewUrl ? previewMedia : undefined;
   const featuredTracks = tracks.slice(0, 4);
   const extraTracks = tracks.slice(4);
   const featuredLooks = looks.slice(0, 4);
@@ -104,15 +107,15 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
         return <button type="button" key={look.name} aria-pressed={chosen} onClick={() => onStyle(look.name)} className={`keep-finish-style flex flex-col items-stretch justify-start overflow-hidden rounded-xl border text-left ${chosen ? "border-[#95775F] bg-[#EAE1D7] ring-1 ring-[#95775F]" : "border-border bg-white/65"}`}>
           <div aria-hidden="true" className="h-2 shrink-0 bg-white" />
           <div className="relative h-24 shrink-0 overflow-hidden bg-gradient-to-br from-[#867769] to-[#DAC8AE]">
-            {previewMedia?.url && (previewMedia.kind === "video"
-              ? <video src={previewMedia.url} muted playsInline preload="metadata" className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
-              : <img src={previewMedia.url} alt="" className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />)}
+            {personalPreview?.kind === "video"
+              ? <video key={personalPreview.url} src={personalPreview.url} muted playsInline preload="metadata" onError={() => setFailedPreviewUrl(personalPreview.url)} className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
+              : <img key={personalPreview?.url ?? examplePhoto} src={personalPreview?.url ?? examplePhoto} alt="" onError={personalPreview ? () => setFailedPreviewUrl(personalPreview.url) : undefined} className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />}
             {chosen && <span className="keep-choice-check absolute right-2 top-2"><Check className="!size-3.5" /></span>}
           </div>
           <div className="px-3 py-3"><span className="block text-[13px] font-medium">{look.name}</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">{look.note}</span></div>
         </button>;
       })}</div>
-      {!previewMedia && <p className="mt-2 text-xs text-muted-foreground">Add photos to see these looks on your own moments.</p>}
+      {!personalPreview && <p className="mt-2 text-xs text-muted-foreground">Showing an example photo. Your own moments will appear here when available.</p>}
       {!!extraLooks.length && <button type="button" onClick={() => setMoreLooks(!moreLooks)} className="mt-3 flex min-h-11 items-center gap-2 text-xs font-medium text-[#6A5849]">{moreLooks ? "Show fewer styles" : "Explore more styles"} <ChevronDown className={`size-4 transition-transform ${moreLooks ? "rotate-180" : ""}`} /></button>}
     </section>
 
