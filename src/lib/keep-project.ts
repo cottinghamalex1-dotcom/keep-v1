@@ -12,6 +12,7 @@ export type MediaItem = {
   name?: string | undefined;
   mimeType?: string | undefined;
   remoteMediaId?: string | undefined; // prevents re-importing a contributor moment
+  contributorId?: string | undefined; // empty string means intentionally shared
   blobId?: string | undefined; // one recorded selfie video may be used twice without duplicating bytes
   isSelfie?: boolean | undefined;
   selfiePartIndex?: number | undefined;
