@@ -138,6 +138,8 @@ export type KeepProject = {
   memories: MediaItem[];
   /** Resume a photo/video framing review without losing the current position. */
   framingReviewIndex?: number;
+  /** Approved source IDs until the initial film has been assembled. */
+  reviewedMomentIds?: string[];
   framingReviewOrigin?: "memories" | "remoteInvite" | "editor";
   /** Optional front-camera recording sources, saved once and reused for visual clips. */
   selfieVideos?: MediaItem[];
