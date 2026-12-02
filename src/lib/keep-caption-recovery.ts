@@ -1,3 +1,4 @@
+import { captionCoverageGaps } from "./keep-caption-coverage";
 import { captionTimingIsBroken } from "./keep-caption-timing";
 import type { KeepProject } from "./keep-project";
 
@@ -6,7 +7,7 @@ export type CaptionRecoveryStatus = "syncing" | "failed" | "missing" | "timing" 
 /** Only offer automatic recovery for a real saved voice and enabled captions.
  * "ready" keeps the floating reminder hidden; manual repair lives in the Captions editor. */
 export function captionRecoveryStatus(
-  project: Pick<KeepProject, "finalVoiceRecording" | "captionStyle" | "captionCues" | "captionWords" | "captionTimingEstimated">,
+  project: Pick<KeepProject, "finalVoiceRecording" | "captionStyle" | "captionCues" | "captionWords" | "captionTimingEstimated"> & Partial<Pick<KeepProject, "messageParagraphs">>,
   syncing: boolean,
   failed: boolean,
 ): CaptionRecoveryStatus | null {
@@ -16,6 +17,8 @@ export function captionRecoveryStatus(
   if (failed) return "failed";
   if (!project.captionCues.some(cue => cue.text.trim())) return "missing";
   if (project.captionTimingEstimated || captionTimingIsBroken(project.captionWords ?? [], project.captionCues, voice.durationSec)) return "timing";
+  const words = project.captionWords?.length ? project.captionWords : project.captionCues.map(c => ({word:c.text,start:c.start,end:c.end}));
+  if (captionCoverageGaps(project.messageParagraphs?.join(" ") ?? "", words).length) return "timing";
   return "ready";
 }
 
