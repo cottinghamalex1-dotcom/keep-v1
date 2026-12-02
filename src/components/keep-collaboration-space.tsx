@@ -9,56 +9,59 @@ const recordingLabels={locked:"Not ready",pending:"Ready to record","in-progress
 
 export function KeepCollaborationProgress({progress,onRefresh,refreshing=false}:{progress:CollaborationProgress;onRefresh:()=>void;refreshing?:boolean}) {
   const people=progress.people,n=people.length;
-  const counts=[people.filter(p=>p.memories==="submitted").length,people.filter(p=>p.approval==="approved").length,people.filter(p=>p.recording==="complete").length];
+  const isComplete=(person:CollaborationProgress["people"][number])=>person.memories==="submitted"&&person.approval==="approved"&&person.recording==="complete";
+  const complete=people.filter(isComplete).length;
+  const allContributed=n>0&&complete===n;
+  const percent=n?Math.round(100*complete/n):0;
   const creatorStage=progress.creatorStage??(progress.published?"ready":"combine");
   const creatorSteps=[
-    {label:"Voices combined",detail:"Bring everyone’s recordings together",active:"Combining voices"},
-    {label:"Edit & preview",detail:"Music, captions, and film styling",active:"Creator editing"},
-    {label:"Final touches",detail:"Opening and closing messages",active:"Creator finishing"},
-    {label:"Finished Keep",detail:"Save the finished Keep",active:progress.filmStatus==="failed"?"Needs attention":progress.filmStatus==="not-started"?"Awaiting save": "Saving Keep"},
+    {label:"Voices combined",active:"Combining voices"},
+    {label:"Edit & preview",active:"Editing the film"},
+    {label:"Final touches",active:"Adding final touches"},
+    {label:"Finished Keep",active:progress.filmStatus==="failed"?"Needs attention":progress.filmStatus==="not-started"?"Awaiting save":"Preparing the film"},
   ];
   const creatorDone=["combine","edit","final-touches","finish","ready"].indexOf(creatorStage);
-  const allContributed=n>0&&counts.every(count=>count===n);
-  const current=allContributed?3+creatorDone:counts.findIndex(c=>c<n);
-  const stages=[
-    ...["Memories","Words approved","Voices recorded"].map((label,i)=>({label,detail:"",done:n>0&&counts[i]===n,status:`${counts[i]}/${n}`})),
-    ...creatorSteps.map((step,i)=>({label:step.label,detail:step.detail,done:allContributed&&i<creatorDone,status:allContributed&&i<creatorDone?(i===3?"Ready to watch":"Complete"):current===i+3?step.active:"Not yet"})),
-  ];
-  // Each milestone has the same weight regardless of how many people join.
-  // Partial contribution milestones still advance as individual people finish.
-  const completed=counts.reduce((sum,count)=>sum+count/Math.max(1,n),0)+(allContributed?creatorDone:0);
-  const percent=Math.round(100*completed/stages.length);
-  const ready=current===stages.length;
-  const summary=ready?"All steps complete":current===3?"All voices are ready":current===4?"Creator editing the film":current===5?"Adding the final touches":current===6?(progress.filmStatus==="failed"?"Keep needs attention":"Saving the finished Keep"):current>=0?`${counts[current]} of ${n} ${current===0?"stories submitted":current===1?"people approved":"voices recorded"}`:"Waiting for contributions";
-  return <div className="space-y-5">
-    <section aria-label="Group progress" className="rounded-[23px] border border-[#DCD1C4] bg-[#FFFDF9] p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div><p className="eyebrow">OUR PROGRESS</p><h2 className="mt-1 font-display text-[29px] leading-tight">{ready?"We made something special.":current>=3?"Bringing it all together.":"Every voice matters."}</h2></div>
-        <button type="button" aria-label="Refresh group progress" disabled={refreshing} className="grid size-10 shrink-0 place-items-center rounded-full border border-[#DDCFC0] text-[#816B53] disabled:opacity-50" onClick={onRefresh}><RefreshCw size={17} className={refreshing?"animate-spin":""}/></button>
+  const filmReady=creatorStage==="ready"&&progress.published;
+  const filmSummary=filmReady?"Ready to watch":!allContributed?"Waiting for contributions":creatorSteps[creatorDone]?.active??"Preparing the film";
+  const contributionStatus=(person:CollaborationProgress["people"][number])=>isComplete(person)?"Complete":person.recording==="in-progress"?"Recording":person.recording==="pending"?"Ready to record":person.approval==="pending"?"Reviewing words":person.approval==="approved"?"Words approved":person.memories==="submitted"?"Memories submitted":person.memories==="in-progress"?"Sharing memories":person.memories==="invited"?"Invitation sent":"Not started";
+  return <div className="space-y-4">
+    <section aria-label="Contribution progress" className="rounded-[20px] border border-[#DCD1C4] bg-[#FFFDF9] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0"><p className="eyebrow">CONTRIBUTIONS</p><h2 className="mt-1 font-display text-[28px] leading-tight">{allContributed?"Everyone has contributed.":"Every voice matters."}</h2></div>
+        <button type="button" aria-label="Refresh group progress" disabled={refreshing} className="grid size-11 shrink-0 place-items-center rounded-full border border-[#DDCFC0] text-[#816B53] disabled:opacity-50" onClick={onRefresh}><RefreshCw size={17} className={refreshing?"animate-spin":""}/></button>
       </div>
-      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[#776554]"><span aria-live="polite">{summary}</span><strong className="tabular-nums">{percent}%</strong></div>
-      <div role="progressbar" aria-label="Overall collaboration progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E8DED2]"><div className="h-full rounded-full bg-[#8A745D] transition-[width]" style={{width:`${percent}%`}}/></div>
-      <ol className="mt-5 space-y-3">{stages.map((stage,i)=><li key={stage.label} aria-current={current===i?"step":undefined} className="text-sm">
-        {i===3&&<div className="mb-4 mt-5 border-t border-[#E8DED2] pt-4"><p className="text-[10px] font-semibold uppercase tracking-[.15em] text-[#8A745D]">Creator’s finishing steps</p><p className="mt-1 text-xs leading-5 text-[#786553]">The creator takes care of these for everyone.</p></div>}
-        <div className="flex items-center gap-3">
-          <span className={`grid size-8 shrink-0 place-items-center rounded-full border ${stage.done?"border-[#D6E3D1] bg-[#E9F1E5] text-[#527052]":i===current?"border-[#AC947A] bg-[#EEE3D5] text-[#765F48]":"border-[#E6DED4] bg-[#F4F0EA] text-[#9B9084]"}`}>{stage.done?<Check size={16} aria-label="Complete"/>:i===current?<span className="text-xs font-semibold">{i+1}</span>:<LockKeyhole size={13}/>}</span>
-          <div className="min-w-0 flex-1"><p className={i>current&&!stage.done?"text-[#897D70]":"font-medium text-[#41342A]"}>{stage.label}</p>{stage.detail&&<p className="mt-0.5 text-[11px] leading-4 text-[#897D70]">{stage.detail}</p>}</div>
-          <span className="max-w-[100px] shrink-0 text-right text-xs leading-4 text-[#786553]">{stage.status}</span>
-        </div>
-      </li>)}</ol>
+      <div className="mt-3 flex items-center justify-between gap-3 text-xs text-[#776554]"><span aria-live="polite">{complete} of {n} contributions complete</span><strong className="tabular-nums">{percent}%</strong></div>
+      <div role="progressbar" aria-label="Contributions complete" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#E8DED2]"><div className="h-full rounded-full bg-[#8A745D] transition-[width]" style={{width:`${percent}%`}}/></div>
     </section>
     <section aria-label="Everyone's progress" className="space-y-2.5">
-      <div className="flex items-center gap-2 px-1"><Users size={18} className="text-[#8A725B]"/><h2 className="font-display text-[26px]">Creating together</h2><span className="ml-auto text-xs text-[#786553]">{n} voices</span></div>
-      {people.map((p,i)=><article key={i} aria-label={p.name+(p.isYou?" (you)":"")} className="rounded-[18px] border border-[#DCD1C4] bg-[#FFFDF9] p-4">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-full border border-[#DCCCB9] bg-[#F0E7DA] font-display text-xl text-[#77614C]">{p.name.trim().charAt(0).toUpperCase()}</span>
+      <div className="flex items-center gap-2 px-1"><Users size={17} className="text-[#8A725B]"/><h2 className="font-display text-[23px]">Everyone contributing</h2><span className="ml-auto text-xs text-[#786553]">{n} {n===1?"voice":"voices"}</span></div>
+      {people.map((p,i)=><article key={i} aria-label={p.name+(p.isYou?" (you)":"")} className="rounded-[18px] border border-[#DCD1C4] bg-[#FFFDF9] p-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full border border-[#DCCCB9] bg-[#F0E7DA] font-display text-xl text-[#77614C]">{p.name.trim().charAt(0).toUpperCase()}</span>
           <div className="min-w-0 flex-1"><h3 className="break-words font-display text-[23px] leading-tight">{p.name}{p.isYou&&<span className="ml-1 text-xs font-sans text-[#8A745D]">(you)</span>}</h3><p className="text-[11px] text-[#8A745D]">{p.isCreator?"Creator":"Contributor"}</p></div>
-          {p.memories==="submitted"&&p.approval==="approved"&&p.recording==="complete"&&<CircleCheck size={20} className="shrink-0 text-[#527052]" aria-label="Contribution complete"/>}
+          <span className={`ml-auto flex max-w-[45%] items-center gap-1 rounded-full px-2.5 py-1 text-right text-[10px] font-semibold leading-4 ${isComplete(p)?"bg-[#EAF1E6] text-[#456341]":"bg-[#F0E7DA] text-[#77614C]"}`}>{isComplete(p)&&<CircleCheck size={13} className="shrink-0" aria-hidden="true"/>}{contributionStatus(p)}</span>
         </div>
         <dl className="mt-3 grid grid-cols-3 gap-1.5 border-t border-[#EEE6DD] pt-3 text-[10px] sm:gap-2">
-          {([{label:"Memories",value:memoryLabels[p.memories],done:p.memories==="submitted"},{label:"Words",value:approvalLabels[p.approval],done:p.approval==="approved"},{label:"Voice",value:p.recordingsTotal>0&&p.recording==="in-progress"?`${p.recordingsSaved}/${p.recordingsTotal} saved`:recordingLabels[p.recording],done:p.recording==="complete"}]).map(stage=><div key={stage.label} className={`min-w-0 rounded-lg px-2 py-2 ${stage.done?"bg-[#EAF1E6] text-[#456341]":"bg-[#F4EFE8] text-[#776553]"}`}><dt className="text-[10px] font-medium">{stage.label}</dt><dd className="mt-1 break-words leading-4 font-semibold">{stage.value}</dd></div>)}
+          {([{label:"Memories",value:memoryLabels[p.memories],done:p.memories==="submitted"},{label:"Words",value:approvalLabels[p.approval],done:p.approval==="approved"},{label:"Voice",value:p.recordingsTotal>0&&p.recording==="in-progress"?`${p.recordingsSaved}/${p.recordingsTotal} saved`:recordingLabels[p.recording],done:p.recording==="complete"}]).map(stage=><div key={stage.label} className={`min-w-0 rounded-lg px-2 py-2 ${stage.done?"bg-[#EAF1E6] text-[#456341]":"bg-[#F4EFE8] text-[#776553]"}`}><dt className="flex items-center gap-1 text-[10px] font-medium">{stage.done&&<Check size={11} className="shrink-0" aria-hidden="true"/>}{stage.label}</dt><dd className="mt-1 break-words leading-4 font-semibold">{stage.value}</dd></div>)}
         </dl>
       </article>)}
+    </section>
+    <section aria-label="Film progress" className="rounded-[20px] border border-[#DCD1C4] bg-[#FFFDF9] p-4">
+      <div className="flex items-center gap-3">
+        <span className={`grid size-10 shrink-0 place-items-center rounded-full ${filmReady?"bg-[#EAF1E6] text-[#456341]":"bg-[#F0E7DA] text-[#77614C]"}`}>{filmReady?<Check size={20}/>:<Heart size={19}/>}</span>
+        <div className="min-w-0 flex-1"><p className="eyebrow">THE FILM</p><h2 className="mt-1 font-display text-[24px] leading-tight">{filmReady?"Your Keep is complete.":filmSummary}</h2><p className="mt-1 text-xs leading-5 text-[#786553]">{filmReady?"Everyone’s contribution has been brought together.":allContributed?"The creator takes care of the final film.":"Each person’s completed contribution brings the film closer."}</p></div>
+      </div>
+      <details className="mt-3 border-t border-[#E8DED2] pt-3">
+        <summary className="cursor-pointer rounded text-xs font-medium text-[#776554] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#816B53]">Creator’s finishing steps</summary>
+        <ol className="mt-3 space-y-2.5">{creatorSteps.map((step,i)=>{
+          const done=allContributed&&i<creatorDone;
+          const current=allContributed&&i===creatorDone;
+          return <li key={step.label} aria-current={current?"step":undefined} className="flex items-center gap-2.5 text-xs">
+            <span className={`grid size-7 shrink-0 place-items-center rounded-full ${done?"bg-[#EAF1E6] text-[#456341]":current?"bg-[#EEE3D5] text-[#765F48]":"bg-[#F4F0EA] text-[#9B9084]"}`}>{done?<Check size={14} aria-label="Complete"/>:current?<span>{i+1}</span>:<LockKeyhole size={12}/>}</span>
+            <span className="min-w-0 flex-1 text-[#41342A]">{step.label}</span><span className="max-w-[100px] shrink-0 text-right text-[#786553]">{done?(i===3?"Ready to watch":"Complete"):current?step.active:"Not yet"}</span>
+          </li>;
+        })}</ol>
+      </details>
     </section>
   </div>;
 }

@@ -28,23 +28,27 @@ export function KeepOwnerCollaboration({keepId,recipientName,compact=false,varia
     return()=>{generation.current++;window.clearInterval(timer);window.removeEventListener("focus",poll);};
   },[open,refresh]);
   return <>
-    <button type="button" aria-label="Collaboration space" onClick={()=>{setProgress(null);setError("");setOpen(true);}}
+    <button type="button" aria-label="Contributors" onClick={()=>{setProgress(null);setError("");setOpen(true);}}
       className={variant==="library"?"keep-library-more-option":compact?"grid size-10 shrink-0 place-items-center rounded-full border border-[#D8C9B8] bg-[#F5F0E8] text-[#77614C]":"flex min-h-12 w-full items-center justify-between gap-3 rounded-xl border border-[#D8C9B8] bg-[#FFFDF9] px-4 text-sm font-medium text-[#65503F]"}>
-      {variant==="library"?<><span className="keep-library-more-icon" aria-hidden="true"><Users className="size-4" strokeWidth={1.7}/></span><span className="keep-library-more-label">Collaboration space</span><ChevronRight className="keep-library-more-arrow" aria-hidden="true"/></>:compact?<Users size={18}/>:<><span className="flex min-w-0 items-center gap-2"><Users size={17}/> Collaboration space</span><ArrowRight size={16}/></>}
+      {variant==="library"?<><span className="keep-library-more-icon" aria-hidden="true"><Users className="size-4" strokeWidth={1.7}/></span><span className="keep-library-more-label">Contributors</span><ChevronRight className="keep-library-more-arrow" aria-hidden="true"/></>:compact?<Users size={18}/>:<><span className="flex min-w-0 items-center gap-2"><Users size={17}/> Contributors</span><ArrowRight size={16}/></>}
     </button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[90dvh] w-[calc(100%_-_1.5rem)] max-w-xl overflow-y-auto rounded-[24px] border-[#DCD1C4] bg-[#F7F5F2] p-4 text-[#30271F] sm:p-6">
-        <div className="keep-creations-frame rounded-[18px] p-5 text-[#F9F2E8]">
-          <p className="text-[10px] font-medium uppercase tracking-[.2em] text-[#D3BEA4]">Creating together</p>
-          <DialogTitle className="mt-4 break-words pr-5 font-display text-[34px] leading-tight">A Keep for {recipientName}.</DialogTitle>
-          <DialogDescription className="mt-2 text-sm text-[#DBCDBD]">This is the shared progress your contributors see, too.</DialogDescription>
-        </div>
+      <DialogContent className="flex max-h-[90dvh] w-[calc(100%_-_1.5rem)] max-w-xl flex-col gap-0 overflow-hidden rounded-[24px] border-[#DCD1C4] bg-[#F7F5F2] p-0 text-[#30271F] [&>button:last-child]:right-4 [&>button:last-child]:top-4">
+        <header className="shrink-0 border-b border-[#E1D7CB] px-5 pb-4 pt-5">
+          <p className="eyebrow break-words pr-8">A KEEP FOR {recipientName}</p>
+          <DialogTitle className="mt-1 pr-8 font-display text-[32px] leading-tight">Contributors</DialogTitle>
+          <DialogDescription className="mt-1.5 text-xs leading-5 text-[#786553]">See each person’s contribution and the film’s progress.</DialogDescription>
+        </header>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4 sm:p-5">
         {error&&<p role="alert" className="rounded-xl bg-[#FFF3ED] p-3 text-xs text-[#90513E]">{error}</p>}
         {progress?<KeepCollaborationProgress progress={progress} onRefresh={()=>void refresh()} refreshing={loading}/>:<section className="rounded-xl border border-[#DCD1C4] bg-[#FFFDF9] p-5 text-sm leading-6 text-[#776554]">
           <p>{loading?"Checking everyone’s progress…":"Group progress will appear once your collaborative draft has been saved."}</p>
           {!loading&&<button type="button" className="mt-3 keep-message-actions__secondary w-full" onClick={()=>void refresh()}>Refresh group progress</button>}
         </section>}
-        <button type="button" className="keep-message-actions__primary w-full" onClick={()=>setOpen(false)}><span>Back to my Keep</span><ArrowRight size={17}/></button>
+        </div>
+        <footer className="shrink-0 border-t border-[#E1D7CB] bg-[#F7F5F2] px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 sm:px-5">
+          <button type="button" className="keep-message-actions__primary w-full" onClick={()=>setOpen(false)}><span>Back to my Keep</span><ArrowRight size={17}/></button>
+        </footer>
       </DialogContent>
     </Dialog>
   </>;
