@@ -124,6 +124,9 @@ function KeepDashboard() {
   useEffect(() => { setSession(readSession()); setReady(true); }, []);
   useEffect(() => {
     if (!session || accountLoadedFor !== session.access_token) return;
+    const params = new URLSearchParams(window.location.search);
+    const checkoutId=params.get("session_id");
+    if(params.get("payment")==="success" && checkoutId && /^cs_(test_|live_)[A-Za-z0-9]+$/.test(checkoutId)){window.location.replace("/?create=1&session_id="+encodeURIComponent(checkoutId));return;}
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");

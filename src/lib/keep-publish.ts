@@ -9,7 +9,7 @@ import { normalizeCaptionSize, CAPTION_SIZE_DEFAULT } from '../../supabase/funct
 const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
 const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
 export const viewingLink = (token: string) => `https://open.mykeepcard.com/recipient?keep=${encodeURIComponent(token)}`;
-export type PublishedProject = Pick<KeepProject, 'recipientName' | 'openingMessage' | 'closingLine' | 'engraveOpeningMessage' | 'occasion' | 'messageParagraphs' | 'readMemoryOrder' | 'musicMood' | 'voiceMusicBalance' | 'voiceVolume' | 'musicVolume' | 'audioMix' | 'captionStyle' | 'captionPosition' | 'captionLines' | 'captionSize' | 'captionCues' | 'visualStyle' | 'cardEngraving' | 'cardEngravingLayout' | 'voiceMode' | 'contributors' | 'paragraphSpeakers'> & {
+export type PublishedProject = Pick<KeepProject, 'recipientName' | 'openingMessage' | 'closingLine' | 'engraveOpeningMessage' | 'occasion' | 'messageParagraphs' | 'readMemoryOrder' | 'musicMood' | 'voiceMusicBalance' | 'voiceVolume' | 'musicVolume' | 'audioMix' | 'captionStyle' | 'captionPosition' | 'captionLines' | 'captionSize' | 'captionCues' | 'visualStyle' | 'cardEngraving' | 'cardEngravingLayout' | 'voiceMode' | 'contributors' | 'paragraphSpeakers' | 'keepOrder'> & {
   senderName?: string; memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null; speakerHandoffs?: number[];
 };
 async function boundedFetch(url: string, init: RequestInit, timeoutMs = 120_000): Promise<Response> {
@@ -74,7 +74,7 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
   throw new Error(connectionError);
 }
 export function publicationSettings(p: KeepProject) {
-  return { voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
+  return { ...(p.keepOrder?.pricingVersion ? {keepOrder:p.keepOrder} : {}), voiceMode: p.voiceMode ?? "solo", contributors: (p.contributors ?? []).map(({id,name})=>({id,name})), paragraphSpeakers: p.paragraphSpeakers ?? [], ...(p.voiceMode === "together" && p.finalVoiceRecording?.speakerHandoffs?.length ? {speakerHandoffs: p.finalVoiceRecording.speakerHandoffs} : {}), recipientName: p.recipientName, openingMessage: (p.openingMessage ?? '').trim().slice(0, 160), closingLine: (p.closingLine ?? '').trim().slice(0, 90), engraveOpeningMessage: !!p.engraveOpeningMessage && !!p.openingMessage?.trim(), occasion: p.occasion, messageParagraphs: p.messageParagraphs, readMemoryOrder: p.readMemoryOrder,
     musicMood: p.musicMood, voiceMusicBalance: p.voiceMusicBalance, voiceVolume: p.voiceVolume ?? 60, musicVolume: p.musicVolume ?? 60,
     // Omit the unchanged default to preserve fingerprints of previously rendered Keeps.
     ...(normalizeCaptionSize(p.captionSize) !== CAPTION_SIZE_DEFAULT ? {captionSize: normalizeCaptionSize(p.captionSize)} : {}),

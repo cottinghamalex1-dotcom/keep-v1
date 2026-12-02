@@ -1,10 +1,11 @@
+import {activeTier} from "@/lib/keep-tier-limits";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, ChevronRight, CreditCard, X } from "lucide-react";
 import { KeepCardFront } from "@/components/keep-card-front";
 import { Button } from "@/components/ui/button";
 import type { KeepProject } from "@/lib/keep-project";
 
-type CardPreviewProject = Pick<KeepProject, "publicationToken" | "openingMessage" | "engraveOpeningMessage" | "cardEngravingLayout"> & {
+type CardPreviewProject = Pick<KeepProject, "publicationToken" | "openingMessage" | "engraveOpeningMessage" | "cardEngravingLayout" | "keepOrder"> & {
   cardEngraving?: readonly string[];
 };
 
@@ -53,12 +54,12 @@ export function KeepEditorCardPreview({ project, variant = "editor" }: {
           </div>
           <figure className="mt-6 rounded-[20px] border border-[#D8CCBE] bg-[#F5EDE3]/65 px-3 pb-5 pt-6 sm:px-6">
             <div className="mx-auto w-full max-w-[360px]">
-              <KeepCardFront engraving={project.cardEngraving ?? []} layout={project.cardEngravingLayout} openingMessage={project.openingMessage ?? ""} showOpeningMessage={!!project.engraveOpeningMessage} />
+              <KeepCardFront engraving={activeTier(project.keepOrder)==="basic"?[]:project.cardEngraving ?? []} layout={activeTier(project.keepOrder)==="basic"?undefined:project.cardEngravingLayout} openingMessage={project.openingMessage ?? ""} showOpeningMessage={activeTier(project.keepOrder)!=="basic"&&!!project.engraveOpeningMessage} />
             </div>
             <figcaption className="mt-7 text-center text-[10px] font-semibold uppercase tracking-[.15em] text-[#8B725A]">Front · Laser engraving preview</figcaption>
           </figure>
           {!project.cardEngraving && <p className="mt-4 text-xs leading-5 text-[#6C5B4B]">The saved card details are unavailable for this older Keep.</p>}
-          <p className="mt-4 text-xs leading-5 text-[#6C5B4B]">Personalized engraving is exclusive to Signature. Your closing line stays in your film.</p>
+          <p className="mt-4 text-xs leading-5 text-[#6C5B4B]">Personalized engraving is included with Signature and Deluxe. Your closing line stays in your film.</p>
           <Dialog.Close asChild>
             <Button variant="keep" size="touch" className="keep-premium-action mt-5 w-full justify-center">{variant === "library" ? "Back to your Keeps" : "Back to previews"}</Button>
           </Dialog.Close>

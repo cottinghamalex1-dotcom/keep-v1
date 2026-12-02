@@ -1,3 +1,4 @@
+import {activeTier} from "@/lib/keep-tier-limits";
 import { useState } from "react";
 import { KeepSignatureUpgrade } from "@/components/keep-signature-upgrade";
 import type { SignatureUpgradeStatus } from "@/lib/keep-signature-upgrade";
@@ -25,13 +26,15 @@ function fingerprint(project: KeepProject): string {
 
 /** The chosen message is identical in the first-play reveal and the card preview. */
 export function KeepOpeningPersonalization({ project, onUpdate, disabled, beforeUpgrade }: Props) {
+  const tier=activeTier(project.keepOrder);
+  const basic=tier==="basic";
   const key = fingerprint(project);
   const [upgradeStatus, setUpgradeStatus] = useState<SignatureUpgradeStatus | null>(null);
   const selected = !!project.openingMessage?.trim();
-  const engraved = selected && !!project.engraveOpeningMessage;
+  const engraved = !basic && selected && !!project.engraveOpeningMessage;
   const choose = (message: string) => onUpdate({
     openingMessage: message,
-    engraveOpeningMessage: !!message.trim() && (!selected || engraved),
+    engraveOpeningMessage: !basic && !!message.trim() && (!selected || engraved),
   });
   const layout = engravingLayout(project.cardEngravingLayout);
   const values = engravingValues(project.cardEngraving, layout);
@@ -64,22 +67,22 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
         <span className="keep-final-number" aria-hidden="true">03</span>
         <h2 id="keep-engraving-preview" className="keep-final-heading">Your Keep card</h2>
       </div>
-      <p className="mt-2 text-[13px] leading-5 text-muted-foreground">Personalized engraving is exclusive to Signature.</p>
+      <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{basic?"Your Basic card includes the Keep logo only.":"Personalized engraving is included with Signature and Deluxe."}</p>
       <figure className="mt-5 rounded-[14px] bg-[#EBE6DE] px-4 pb-3 pt-6 sm:px-6 sm:pt-8">
         <div className="mx-auto w-full max-w-[360px]">
           <KeepCardFront
-            engraving={project.cardEngraving}
-            layout={layout}
+            engraving={basic?[]:project.cardEngraving}
+            layout={basic?undefined:layout}
             openingMessage={project.openingMessage}
             showOpeningMessage={engraved}
           />
         </div>
         <figcaption className="mt-5 text-center text-[10px] font-medium uppercase tracking-[.15em] text-[#62584E]">
-          {upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Basic" : "Live engraving preview"}
+          {basic?"Logo-only card":upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Basic" : "Live engraving preview"}
         </figcaption>
       </figure>
-      {project.publicationId && beforeUpgrade && <KeepSignatureUpgrade key={project.publicationId} keepId={project.publicationId} disabled={!!disabled} beforePayment={beforeUpgrade} onStatus={setUpgradeStatus} />}
-      <label className="mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-[10px] border border-[#D9D2C9] bg-[#FFFDFC] px-3.5 py-3 has-[:disabled]:cursor-default has-[:disabled]:opacity-55">
+      {!tier && project.publicationId && beforeUpgrade && <KeepSignatureUpgrade key={project.publicationId} keepId={project.publicationId} disabled={!!disabled} beforePayment={beforeUpgrade} onStatus={setUpgradeStatus} />}
+      {!basic&&<><label className="mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-[10px] border border-[#D9D2C9] bg-[#FFFDFC] px-3.5 py-3 has-[:disabled]:cursor-default has-[:disabled]:opacity-55">
         <span className="min-w-0 flex-1 text-[13px] font-medium leading-5">Include my opening line on the card</span>
         <input type="checkbox" className="peer sr-only" checked={engraved} disabled={disabled || !selected}
           onChange={e => onUpdate({ engraveOpeningMessage: e.target.checked })} />
@@ -109,7 +112,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
           </div>;
         })}
       </div>
-      <aside aria-label="Card engraving note" className="keep-final-card-note">
+      </>}<aside aria-label="Card engraving note" className="keep-final-card-note">
         <p><strong>Basic cards</strong> feature the Keep logo and tap icon only.</p>
         <p>Your closing line stays in the film.</p>
       </aside>

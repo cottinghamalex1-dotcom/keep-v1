@@ -146,7 +146,7 @@ const topics: Record<HelpStage, [string, string, string][]> = {
     [
       "What should I put on the card?",
       "Make it personal",
-      "Keep the title and names simple. Choose an opening or closing line that feels like something you would say. Signature includes engraving; Basic has the Keep logo only.",
+      "Keep the title and names simple. Choose an opening or closing line that feels like something you would say. Signature and Deluxe include engraving; Basic has the Keep logo only.",
     ],
     [
       "What happens when I save?",
@@ -165,12 +165,12 @@ const topics: Record<HelpStage, [string, string, string][]> = {
     [
       "Can I upgrade my card?",
       "The card options",
-      "Basic includes the logo-only card and one voice. Signature includes engraving and two voices; additional voices can be added to Signature. If you purchased Basic, you can upgrade to Signature from final touches.",
+      "Basic includes one voice and a finished film up to 1:00. Signature includes engraving, two voices and up to 3:00. Deluxe includes engraving and no film or contributor package limit. Upgrade when your Keep needs more.",
     ],
     [
       "What about delivery?",
       "Your physical gift",
-      "Check your existing order in your account. If you purchased Signature, review your engraving in final touches.",
+      "Check your existing order in your account. If you purchased Signature or Deluxe, review your engraving in final touches.",
     ],
   ],
 };

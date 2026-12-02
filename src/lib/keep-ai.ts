@@ -7,6 +7,7 @@ const KEY = (import.meta.env['VITE_KEEP_AI_KEY'] as string | undefined) || "sb_p
 export const keepAiAvailable = () => !!URL_ && !!KEY;
 
 export type InterviewContext = {
+  packageTier?: "basic" | "signature" | "deluxe";
   contributorCount?: number;
   recipientName: string;
   relationship: string;

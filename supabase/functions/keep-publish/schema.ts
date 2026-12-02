@@ -3,12 +3,12 @@ const text = (max: number) => z.string().max(max);
 const number = (min: number,max: number) => z.number().finite().min(min).max(max);
 export const manifestSchema = z.object({
   sourceFingerprint: z.string().regex(/^[0-9a-f]{64}$/).optional(),
-  keepOrder: z.object({ tier:z.enum(['basic','signature']), extraCards:z.number().int().min(0).max(10000),
-    extraCardStyle:z.enum(['classic','engraved']), engravingUpgrade:z.boolean() }).optional(),
+  keepOrder: z.object({ tier:z.enum(['basic','signature','deluxe']), extraCards:z.number().int().min(0).max(10000),
+    extraCardStyle:z.enum(['classic','engraved']), engravingUpgrade:z.boolean(), pricingVersion:z.string().optional() }).optional(),
   recipientName: text(100).min(1), openingMessage: text(160).optional().default(''), closingLine: text(90).optional().default(''), engraveOpeningMessage: z.boolean().optional().default(false), occasion: text(100),
   messageParagraphs: z.array(text(10000)).min(1).max(100),
   voiceMode: z.enum(['solo','together']).optional(),
-  contributors: z.array(z.object({id:text(100),name:text(60)})).max(8).optional(),
+  contributors: z.array(z.object({id:text(100),name:text(60)})).optional(),
   paragraphSpeakers: z.array(text(100)).max(100).optional(),
   // Optional recording-clock boundaries; older published manifests remain valid.
   speakerHandoffs: z.array(number(0.001,7200)).max(99)

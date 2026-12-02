@@ -20,7 +20,7 @@ export type Purchase = {
 export type Fulfillment = {
   purchase_id: string;
   order_reference: string;
-  package_tier: "basic" | "signature";
+  package_tier: "basic" | "signature" | "deluxe";
   card_count: number;
   voice_count?: number; extra_logo_cards?: number; extra_engraved_cards?: number;
   engraving_required?: boolean; included_card_engraved?: boolean; stripe_total_cents?: number | null;

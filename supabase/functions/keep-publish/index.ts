@@ -84,29 +84,30 @@ Deno.serve(async(req:Request)=>{
       if (senderName) project.senderName = senderName;
     }
     let paths:string[];try {paths=ownedPaths(project,user.id,body.keepId);} catch{return fail('These memories do not belong to this Keep.',403);}
-    // Paid enforcement is enabled only when the Stripe checkout rollout has passed testing.
-    if (Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT') === 'true') {
-      // Checkout happened before creation. Price/engraving entitlements are
-      // derived from the verified order, never from a local tier selection.
-      const {data:purchase,error:purchaseError}=await admin.from('keep_purchases')
-        .select('id,status,package_tier,voice_count,extra_logo_cards,extra_engraved_cards,basic_engraving_upgrade')
-        .eq('keep_id',body.keepId).eq('owner_id',user.id).not('stripe_checkout_session_id','is',null).maybeSingle();
-      if(purchaseError||!purchase||!['reserved','approved','in_production','shipped'].includes(purchase.status)||
-        !['basic','signature'].includes(purchase.package_tier))
-        return fail('A verified Stripe purchase is required before publishing.',402);
-      const voices=project.voiceMode==='together' ? (project.contributors?.length ?? 2) : 1;
-      const includedVoices=purchase.package_tier==='signature' ? Math.max(2,purchase.voice_count) : 1;
-      if(voices>includedVoices)
-        return fail('Your Keep includes voices that have not been purchased.',402);
-      // The optional preview is purely creative. It cannot change physical
-      // fulfillment; only verified Stripe reconciliation can change its tier.
-      project.keepOrder={
-        tier:purchase.package_tier,
-        extraCards:purchase.extra_logo_cards+purchase.extra_engraved_cards,
-        extraCardStyle:purchase.extra_engraved_cards>0?'engraved':'classic',
-        engravingUpgrade:purchase.package_tier==='basic'&&purchase.basic_engraving_upgrade,
-      };
+    // Paid package is authoritative even before the global launch flag is enabled.
+    const {data:purchase,error:purchaseError}=await admin.from('keep_purchases')
+      .select('id,status,package_tier,pricing_version,voice_count,extra_logo_cards,extra_engraved_cards,basic_engraving_upgrade')
+      .eq('keep_id',body.keepId).eq('owner_id',user.id).not('stripe_checkout_session_id','is',null).maybeSingle();
+    if(purchaseError)return fail('Could not verify your package. Try again.',503);
+    const verified=!!purchase&&['reserved','approved','in_production','shipped'].includes(purchase.status)&&['basic','signature','deluxe'].includes(purchase.package_tier);
+    if((purchase||Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT')==='true')&&!verified)return fail('A verified Stripe purchase is required before publishing.',402);
+    if(verified){
+      project.keepOrder={tier:purchase!.package_tier,extraCards:purchase!.extra_logo_cards+purchase!.extra_engraved_cards,
+        extraCardStyle:purchase!.extra_engraved_cards>0?'engraved':'classic',engravingUpgrade:purchase!.package_tier==='basic'&&purchase!.basic_engraving_upgrade,
+        ...(purchase!.pricing_version?{pricingVersion:purchase!.pricing_version}:{})};
     }
+    const voices=project.voiceMode==='together'?Math.max(2,project.contributors?.length??2):1;
+    const order=project.keepOrder;
+    if(order?.pricingVersion==='2026-12-02'){
+      const maxVoices=order.tier==='basic'?1:order.tier==='signature'?2:Infinity;
+      const maxSeconds=order.tier==='basic'?60:order.tier==='signature'?180:Infinity;
+      // Same timing as the recipient player: cinematic opening plus 6.5-second ending.
+      const opening=Math.min(14,Math.max(7.5,5.5+(project.openingMessage??'').trim().length/26));
+      if(voices>maxVoices)return fail('Upgrade your Keep before adding more contributors.',402);
+      if(project.voiceDuration+opening+6.5>maxSeconds)return fail('Your finished film exceeds the package length. Shorten the narration or upgrade.',402);
+      if(order.tier==='basic')project.engraveOpeningMessage=false;
+    }else if(verified&&voices>(purchase!.package_tier==='basic'?1:purchase!.package_tier==='signature'?Math.max(2,purchase!.voice_count):Infinity))
+      return fail('Your Keep includes voices that have not been purchased.',402);
     // Check every file with the owner's credentials before making the snapshot visible.
     const {data:signed,error:signError}=await client.storage.from('keep-media').createSignedUrls(paths,60);
     if(signError||!signed||signed.some(s=>s.error||!s.signedUrl)) return fail('A memory has not finished uploading. Please try publishing again.',409);

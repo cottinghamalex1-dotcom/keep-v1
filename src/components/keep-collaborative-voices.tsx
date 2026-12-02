@@ -78,7 +78,7 @@ export function KeepCollaborativeVoices({
             </div>
           ))}
         </div>
-        {contributors.length < 8 && (
+        {(
           <button type="button" className="keep-collaborative-voices__add" onClick={onAdd}>
             <span className="keep-collaborative-voices__add-icon" aria-hidden="true">
               <Plus size={16} strokeWidth={1.6} />

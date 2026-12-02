@@ -34,7 +34,7 @@ describe("collaborative voice setup", () => {
     expect(props.onLocationChange).toHaveBeenLastCalledWith("in_person");
   });
 
-  it("keeps rename, add and remove actions, including the two-to-eight voice limits", () => {
+  it("keeps rename, add and remove actions, including the absence of an arbitrary upper contributor cap", () => {
     const props = {
       contributors: speakers,
       onRename: vi.fn(),
@@ -52,6 +52,6 @@ describe("collaborative voice setup", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove voice 3" }));
     expect(props.onRemove).toHaveBeenCalledWith("c");
     view.rerender(<KeepCollaborativeVoices {...props} contributors={Array.from({ length: 8 }, (_, i) => ({ id: String(i), name: "" }))} />);
-    expect(screen.queryByRole("button", { name: "Add another contributor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add another contributor" })).toBeInTheDocument();
   });
 });

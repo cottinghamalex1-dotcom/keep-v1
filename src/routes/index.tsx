@@ -1,3 +1,8 @@
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { KEEP_TIERS, KEEP_CATALOG_VERSION, selectedKeepOrder, keepMoney, isKeepTier, type KeepTier } from "@/lib/keep-pricing";
+import { activeTier, keepTierIssue, narrationBudget } from "@/lib/keep-tier-limits";
+import { tierCommerce, validCheckoutId, type PaidCheckout, type TierPurchase } from "@/lib/keep-tier-commerce";
+import { formatKeepTime } from "@/lib/keep-length";
 import { useKeepAutosave } from "@/hooks/use-keep-autosave";
 import { KeepNotificationSettingsPanel } from "@/components/keep-notification-settings";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
@@ -93,9 +98,9 @@ export const Route = createFileRoute("/")({
   component: KeepRoute,
 });
 
-type Screen = "home" | "you" | "detail" | "recipient" | "occasion" | "voices" | "intent" | "collaboration" | "path" | "interview" | "summary" | "messageGenerating" | "write" | "message" | "recordPrep" | "record" | "groupRecord" | "remoteInvite" | "recorded" | "memories" | "framing" | "storyStyle" | "generating" | "editor" | "preview" | "recipientReveal" | "recipientPreview" | "giveReady" | "card" | "success";
+type Screen = "tier" | "home" | "you" | "detail" | "recipient" | "occasion" | "voices" | "intent" | "collaboration" | "path" | "interview" | "summary" | "messageGenerating" | "write" | "message" | "recordPrep" | "record" | "groupRecord" | "remoteInvite" | "recorded" | "memories" | "framing" | "storyStyle" | "generating" | "editor" | "preview" | "recipientReveal" | "recipientPreview" | "giveReady" | "card" | "success";
 type Mode = "Memories" | "Music" | "Captions" | "Style" | "Voice";
-const creationScreens: Screen[] = ["recipient", "occasion", "voices", "intent", "collaboration", "path", "interview", "summary", "messageGenerating", "write", "message", "recordPrep", "record", "groupRecord", "remoteInvite", "recorded", "memories", "framing", "storyStyle", "generating", "editor", "preview", "recipientPreview", "card", "success"];
+const creationScreens: Screen[] = ["tier", "recipient", "occasion", "voices", "intent", "collaboration", "path", "interview", "summary", "messageGenerating", "write", "message", "recordPrep", "record", "groupRecord", "remoteInvite", "recorded", "memories", "framing", "storyStyle", "generating", "editor", "preview", "recipientPreview", "card", "success"];
 const resumeScreen = (s: string): Screen => resumeKeepCreationStage(s) as Screen;
 
 const questions = [
@@ -179,6 +184,59 @@ function KeepApp() {
   const [openingPhase, setOpeningPhase] = useState<"session" | "draft" | "media" | "finishing">("session");
   const [openingProgress, setOpeningProgress] = useState<KeepRestoreProgress | null>(null);
   const [cloudSyncAllowed, setCloudSyncAllowed] = useState(true);
+  const [paidTier,setPaidTier]=useState(false);
+  const [upgrade,setUpgrade]=useState<{target:KeepTier;reason:string;after?:"together"|"add"}|null>(null);
+  const [upgradeBusy,setUpgradeBusy]=useState(false);
+  const [upgradeError,setUpgradeError]=useState("");
+  const tier=activeTier(project.keepOrder);
+  const contributorCount=(p:KeepProject)=>p.voiceMode==="together"?Math.max(2,p.contributors?.length??2):1;
+  const applyTier=(next:KeepTier,p=project)=>({...p,keepOrder:{...selectedKeepOrder(next),extraCards:p.keepOrder?.extraCards??0}});
+  const syncPaidTier=async(p:KeepProject,session:NonNullable<Awaited<ReturnType<typeof activeKeepSession>>>)=>{
+    if(!p.publicationId)return p;
+    const result=await tierCommerce<{purchase:TierPurchase|null}>(session,{action:"entitlement",keepId:p.publicationId,cancelUpgrade:new URLSearchParams(location.search).get("tier_upgrade")==="cancelled"});
+    const order=result.purchase;
+    if(!order||order.pricing_version!==KEEP_CATALOG_VERSION)return p;
+    if(!["reserved","approved","in_production","shipped"].includes(order.status))throw new Error("Your Keep purchase needs attention. Contact Keep support.");
+    setPaidTier(true);
+    return {...applyTier(order.package_tier,p),keepOrder:{...selectedKeepOrder(order.package_tier),extraCards:order.extra_logo_cards+order.extra_engraved_cards}};
+  };
+  const offerUpgrade=(target:KeepTier,reason:string,after?:"together"|"add")=>{
+    setUpgradeError("");setUpgrade({target,reason,...(after?{after}:{})});
+  };
+  const withContributor=(p:KeepProject,action:"together"|"add"):KeepProject=>({...p,voiceMode:"together",contributors:action==="together"?(p.contributors?.length??0)>=2?p.contributors!:[{id:newId("speaker"),name:""},{id:newId("speaker"),name:""}]:[...(p.contributors??[]),{id:newId("speaker"),name:""}]});
+  const requestContributor=(action:"together"|"add")=>{
+    const count=action==="together"?Math.max(2,project.contributors?.length??0):(project.contributors?.length??0)+1;
+    const issue=keepTierIssue(tier,count);
+    if(issue){offerUpgrade(issue.target,"This package includes fewer contributors.",action);return;}
+    setProject(p=>withContributor(p,action));
+  };
+  const confirmTierUpgrade=async()=>{
+    if(!upgrade||!tier||upgradeBusy)return;
+    const request=upgrade;
+    setUpgradeBusy(true);setUpgradeError("");
+    try{
+      if(paidTier){
+        const session=await activeKeepSession();
+        if(!session||!project.publicationId||!cloudSyncAllowed||project.restoreIncomplete)throw new Error("Restore and save your Keep before upgrading.");
+        saveDraft(project);await saveCloudDraft(project,session);
+        const result=await tierCommerce<{url?:string}>(session,{action:"tier-upgrade",keepId:project.publicationId,target:request.target});
+        if(!result.url)throw new Error("The upgrade is not ready yet. Please reopen your Keep to check its status.");
+        const url=new URL(result.url);if(url.origin!=="https://checkout.stripe.com")throw new Error("Secure checkout could not be opened.");
+        window.location.assign(url.href);return;
+      }
+      // Prelaunch selection changes the quote, never represents a payment.
+      setProject(p=>{const next=applyTier(request.target,p);return request.after?withContributor(next,request.after):next;});
+      setUpgrade(null);
+    }catch(e){setUpgradeError(e instanceof Error?e.message:"Couldn't open your upgrade. Your Keep is safe.");}
+    finally{setUpgradeBusy(false);}
+  };
+  const blockTierViolation=(p:KeepProject):boolean=>{
+    const issue=keepTierIssue(activeTier(p.keepOrder),contributorCount(p),p.finalVoiceRecording?.durationSec,p.openingMessage);
+    if(!issue)return false;
+    offerUpgrade(issue.target,issue.reason==="duration"?"Your entire finished film exceeds this package's length. Shorten your recording or upgrade.":"Your Keep has more contributors than this package includes.");
+    return true;
+  };
+
   const [restoreRetrying, setRestoreRetrying] = useState(false);
   const [viewingDemo, setViewingDemo] = useState(false);
   const activeParagraph=Math.min(project.activeParagraph??0,Math.max(0,project.messageParagraphs.length-1));
@@ -367,11 +425,24 @@ function KeepApp() {
         if (createRequested) {
           // A new creation never needs to download or modify an existing Keep.
           if (!session) { window.location.replace(keepSignInPath(window.location.search)); return; }
-          const created = { ...newProject(), draftOwnerId: session.user.id, publicationId: crypto.randomUUID(), active: true, stage: "recipient" };
+          const checkoutId=new URLSearchParams(window.location.search).get("session_id");
+          let created:KeepProject={...newProject(),draftOwnerId:session.user.id,publicationId:crypto.randomUUID(),active:true,stage:"tier"};
+          if(checkoutId){
+            if(!validCheckoutId(checkoutId))throw new Error("This checkout receipt is invalid.");
+            const paid=await tierCommerce<PaidCheckout>(session,{action:"status",sessionId:checkoutId});
+            if(!paid.paid||!isKeepTier(paid.cart?.tier))throw new Error("Your payment is not confirmed yet. Reopen your receipt after it completes.");
+            if(paid.keepId){window.location.replace(keepResumePath(paid.keepId));return;}
+            const reserved=await tierCommerce<{reserved:boolean;keepId:string}>(session,{action:"reserve",sessionId:checkoutId,keepId:created.publicationId});
+            if(!reserved.reserved)throw new Error("Couldn't reserve your Keep.");
+            if(reserved.keepId!==created.publicationId){window.location.replace(keepResumePath(reserved.keepId));return;}
+            created={...await loadEditableKeep(reserved.keepId,session),stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards}};
+            setPaidTier(true);
+          }
           saveDraft(created);
+          if(checkoutId)await saveCloudDraft(created,session);
           setProject(created);
-          window.history.replaceState(null, "", keepResumePath(created.publicationId));
-          setHistory(["home"]); setScreen("recipient"); setHydrated(true);
+          window.history.replaceState(null,"",keepResumePath(created.publicationId!));
+          setHistory(["home"]);setScreen(created.stage as Screen);setHydrated(true);
           return;
         }
         if (session) {
@@ -444,6 +515,7 @@ function KeepApp() {
       }
       if (next) {
         next = { ...next, draftOwnerId: owner, publicationId: next.publicationId || crypto.randomUUID() };
+        if(activeTier(next.keepOrder)&&owner){const session=await activeKeepSession();if(session){try{next=await syncPaidTier(next,session);}catch(e){setResumeError(e instanceof Error?e.message:"Could not verify your package.");return;}}}
         if (cancelled) return;
         setProject(next);
         if (next.active && next.publicationId && !editId) window.history.replaceState(null,"",keepResumePath(next.publicationId));
@@ -543,7 +615,7 @@ function KeepApp() {
     setViewingDemo(false); setFrame(0); setMode("Memories");
     setHistory(["home"]); setScreen(at); window.scrollTo(0, 0);
   };
-  const begin = () => startProject(newProject(), "recipient");
+  const begin = () => {setPaidTier(false);startProject(newProject(), "tier");};
   const editDemoCopy = () => startProject({ ...newProject(), recipientName: "Hanna", relationship: "Spouse", messageSource: "demo", messageParagraphs: initialMessage, memories: sampleMemories(), finalVoiceRecording: { durationSec: 150, demo: true }, cardEngraving: ["HANNA", "FROM ALEX", "2026"] }, "editor");
   const continueDraft = () => { setViewingDemo(false); setHistory(["home"]); setScreen(resumeKeepRecordingFlow(project) as Screen); };
 
@@ -600,6 +672,7 @@ function KeepApp() {
   };
   const aiReady = keepAiAvailable();
   const aiContext = (list: InterviewAnswer[] = project.interviewAnswers) => ({
+    packageTier:tier??undefined,
     recipientName: project.recipientName, relationship: project.relationship, occasion: project.occasion, occasionDetail: project.occasionDetail?.trim() || "", recipientFeelings: project.recipientFeelings ?? [], intent: project.intent,
     contributors: project.voiceMode === "together" ? (project.contributors ?? []).map(c => c.name) : [],
     answers: list.filter((a) => a.transcript?.trim()).map((a) => ({ question: a.question, transcript: (a.transcript ?? "").trim() })),
@@ -2117,6 +2190,7 @@ function KeepApp() {
   const finishAndShare = async (updated?: KeepProject) => {
     if (publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError) return;
     const original = updated ?? project;
+    if(blockTierViolation(original)){setPublishError("Your Keep exceeds the selected package. Shorten it or upgrade before saving.");return;}
     if (captionSyncing) { setPublishError("Keep is still syncing your captions. Finish that step before sharing."); return; }
     const status = captionRecoveryStatus(original, false, captionSyncError);
     if (status && status !== "ready") {
@@ -2219,6 +2293,7 @@ function KeepApp() {
     };
   }, [hydrated, screen, cloudSyncAllowed, project]);
   const toCard = () => {
+    if(blockTierViolation(project))return;
     if (mediaImportLock.current || mediaPendingError || captionSyncing) {
       toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
       return;
@@ -2237,7 +2312,7 @@ function KeepApp() {
       go("remoteInvite");
       return;
     }
-    const next = !project.publicationToken && !project.cardEngravingLayout && !engraving[0]?.trim()
+    const next = tier!=="basic" && !project.publicationToken && !project.cardEngravingLayout && !engraving[0]?.trim()
       ? { ...project, cardEngraving: [(name || "YOUR KEEP").toUpperCase(), engraving[1] || "", engraving[2] || ""], cardEngravingLayout: engravingLayout() }
       : project;
     if (next !== project) setProject(next);
@@ -2330,6 +2405,10 @@ function KeepApp() {
   const recoveryStatus = captionRecoveryStatus(project, captionSyncing, captionSyncError);
   const recoveryScreen = isCaptionRecoveryScreen(screen);
   return <main className={`app-shell keep-creator-app keep-creator-app--${screen}`}>{fileInputs}
+    {screen==="tier"&&<div className="mx-auto max-w-xl px-6 py-9"><a href="/app" className="keep-wordmark">Keep</a><h1 className="mt-8 font-display text-4xl">Choose your Keep.</h1><p className="mt-3 text-sm text-muted-foreground">Choose the time and voices that feel right for your gift.</p><div className="mt-6 grid gap-3">{(["basic","signature","deluxe"] as const).map(key=>{const p=KEEP_TIERS[key];return <button key={key} className="rounded-xl border border-[#d8cec1] bg-[#fffdf9] p-5 text-left" onClick={()=>{setProject(previous=>applyTier(key,previous));go("recipient");}}><span className="flex items-center justify-between"><strong className="font-display text-2xl">{p.name}</strong><span className="text-lg">{keepMoney(p.price)}</span></span><span className="mt-2 block text-sm text-muted-foreground">{key==="deluxe"?"Unlimited film time · Unlimited contributors":`Up to ${formatKeepTime(p.seconds)} · ${p.contributors} contributor${p.contributors===1?"":"s"}`}</span><span className="mt-1 block text-xs">{p.engraving?"Engraving included":"Logo-only Keep Card"} · Standard U.S. shipping</span></button>;})}</div><p className="mt-4 text-xs text-muted-foreground">Choose a package to create your Keep. Payment is collected only through secure checkout when orders are open.</p></div>}
+    {tier&&screen!=="tier"&&creationScreens.includes(screen)&&!publishing&&<div className="border-b border-border/40 px-4 py-2 text-center text-[11px] text-muted-foreground">{KEEP_TIERS[tier].name} · {tier==="deluxe"?"Unlimited film and contributors":`${formatKeepTime(KEEP_TIERS[tier].seconds)} finished film · ${KEEP_TIERS[tier].contributors} contributor${tier==="basic"?"":"s"}`}{["record","groupRecord","recordPrep","recorded"].includes(screen)&&tier!=="deluxe"&&<> · Narration budget {formatKeepTime(Math.floor(narrationBudget(tier,project.openingMessage)))}</>}</div>}
+    {upgrade&&tier&&<Dialog open onOpenChange={open=>{if(!open&&!upgradeBusy)setUpgrade(null);}}><DialogContent className="max-w-[min(440px,calc(100vw-32px))] bg-[#FFFCF8]"><DialogTitle className="font-display text-3xl">Make room for more.</DialogTitle><DialogDescription>{upgrade.reason} Upgrade to {KEEP_TIERS[upgrade.target].name} for {keepMoney(KEEP_TIERS[upgrade.target].price-KEEP_TIERS[tier].price)} more.</DialogDescription><div className="rounded-xl border border-border p-4 text-sm"><strong>{KEEP_TIERS[upgrade.target].name}</strong><p className="mt-2">{upgrade.target==="deluxe"?"Unlimited film time and contributors.":"Up to 3:00 and two contributors."} Personalized engraving included.</p><p className="mt-2 text-xs text-muted-foreground">{paidTier?"Secure Stripe checkout. Your package changes only after verified payment.":"Your selected package total changes; no payment is collected in this preview."}</p></div><button type="button" disabled={upgradeBusy} className="keep-premium-action min-h-12 w-full" onClick={()=>void confirmTierUpgrade()}>{upgradeBusy?"Opening secure checkout…":`Upgrade · ${keepMoney(KEEP_TIERS[upgrade.target].price-KEEP_TIERS[tier].price)} more`}</button>{upgradeError&&<p role="alert" className="text-xs text-destructive">{upgradeError}</p>}<button type="button" disabled={upgradeBusy} className="min-h-11 text-sm text-muted-foreground" onClick={()=>setUpgrade(null)}>Keep my {KEEP_TIERS[tier].name}</button></DialogContent></Dialog>}
+
     {project.active && cloudSyncAllowed && !publishing && !viewingDemo && <div className="flex min-h-8 items-center justify-center gap-1.5 border-b border-border/40 bg-background px-4 py-1.5 text-center text-[10px] leading-4 text-muted-foreground" role="status" aria-live="polite">
       {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
     </div>}
@@ -2429,7 +2508,7 @@ function KeepApp() {
           <strong className="keep-step-choice__title">Just me</strong>
           <span className="keep-step-choice__description">One voice, one heartfelt message.</span>
         </button>
-        <button type="button" aria-pressed={project.voiceMode === "together"} onClick={() => patch({voiceMode:"together",contributors:(project.contributors?.length ?? 0) >= 2 ? project.contributors : [{id:newId("speaker"),name:""},{id:newId("speaker"),name:""}]})}
+        <button type="button" aria-pressed={project.voiceMode === "together"} onClick={() => requestContributor("together")}
           className={`keep-step-choice group ${project.voiceMode === "together" ? "keep-step-choice--active" : "keep-step-choice--light"}`}>
           <span className="keep-step-choice__top">
             <span className="keep-step-choice__icon font-display text-3xl leading-none">♡</span>
@@ -2445,13 +2524,13 @@ function KeepApp() {
         location={project.voiceRecordingLocation}
         onRename={(id, name) => patch({ contributors: (project.contributors ?? []).map(person => person.id === id ? { ...person, name } : person) })}
         onRelationship={(id,relationship)=>patch({contributors:(project.contributors??[]).map(p=>p.id===id?{...p,relationship}:p)})}
-        onAdd={() => patch({ contributors: [...(project.contributors ?? []), { id: newId("speaker"), name: "" }] })}
+        onAdd={() => requestContributor("add")}
         onRemove={(id) => patch({ contributors: (project.contributors ?? []).filter(person => person.id !== id) })}
         onLocationChange={(voiceRecordingLocation) => patch({ voiceRecordingLocation })}
       />}
       <div className="mt-7">
         <Button type="button" variant="keep" size="touch" className="keep-voices-continue"
-          onClick={() => go("intent")}
+          onClick={() => {if(!blockTierViolation(project))go("intent");}}
           disabled={project.voiceMode === "together" && ((project.contributors?.length ?? 0) < 2 || (project.contributors ?? []).some(p => !p.name.trim()) || new Set((project.contributors ?? []).map(p => p.name.trim().toLowerCase())).size !== (project.contributors?.length ?? 0))}>
           Continue <span className="keep-voices-continue__arrow" aria-hidden="true"><ArrowRight strokeWidth={1.6} /></span>
         </Button>
@@ -2610,7 +2689,7 @@ function KeepApp() {
         {title("", project.messageSource === "own" ? "Your message." : "Your message is ready.", isTogether ? project.collaborativeCreative ? "Everyone’s stories are woven into one message. Review each person’s words before recording." : "Make these words your own, or let Keep AI help. Choose who reads each paragraph, adding or splitting paragraphs when the speaker changes. Record each part separately." : "These are your words. Make them yours, or let Keep help you shape them.")}
         {isTogether&&!project.collaborativeCreative&&!hasSavedVoice(project)&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Create this Keep together · gather everyone’s memories <ArrowRight size={18}/></button>}
         {project.collaborativeCreative&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Regenerate transcript <Sparkles size={18}/></button>}
-        <KeepLengthGuide text={project.messageParagraphs.join(" ")} className="mb-6" />
+        <KeepLengthGuide text={project.messageParagraphs.join(" ")} tier={tier} opening={project.openingMessage} className="mb-6" />
         <button type="button" onClick={openAskKeep} className="group mb-6 flex min-h-[82px] w-full items-center gap-4 rounded-2xl border border-[#C5B6A1] bg-[#28231F] px-5 text-left text-[#FAF8F5] shadow-[0_10px_26px_rgba(38,31,25,.13)] transition-transform active:scale-[.99]">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-[#C9B69C]/40 bg-[#C9B69C]/15"><Sparkles className="size-6 text-[#E7D4B7]" strokeWidth={1.6}/></span>
           <span className="flex min-w-0 flex-1 flex-col gap-1"><strong className="text-[15px] font-medium">Ask Keep AI</strong><small className="text-[11px] leading-4 text-[#C8BCAD]">Find the ideal length and make the words feel more like yours</small></span>
@@ -2833,7 +2912,7 @@ function KeepApp() {
         </div>
       </div>
     </div>}
-    {(voiceFinalizing || screen === "recorded") && <KeepVoiceTransition
+    {!upgrade&&(voiceFinalizing || screen === "recorded") && <KeepVoiceTransition
       isSaving={voiceFinalizing}
       isSyncing={captionSyncing}
       saveProgress={voiceSaveProgress}
@@ -2855,6 +2934,7 @@ function KeepApp() {
         go(isTogether ? "groupRecord" : "record");
       }}
       onContinue={() => {
+        if(blockTierViolation(project))return;
         if (returnToEditorAfterRecording) {
           setReturnToEditorAfterRecording(false);
           setHistory([]);
