@@ -615,23 +615,13 @@ export async function fetchCreativeQuestion(ctx: InterviewContext, speakerName: 
 export async function fetchCollaborativeDraft(ctx: InterviewContext, people: CreativeContributor[]) {
   type Result = {parts:{contributorId:string;text:string}[];sourceFallback?:boolean};
   const body = JSON.stringify({action:"collaborative_draft", ...ctx, people});
-  const request = () => post<Result>(body, true, URL_, AbortSignal.timeout(65_000));
+  // The server already performs one bounded recovery. Never restart the
+  // entire pipeline automatically after the browser times out.
   let result: Result;
   try {
-    result = await request();
-  } catch (error) {
-    // Retry transient gateway/network errors once. Never repeat a bad request,
-    // and never make customers resubmit any of their stories.
-    const transient = error instanceof KeepAiHttpError
-      ? [500, 502, 503, 504].includes(error.status)
-      : error instanceof TypeError || (error instanceof DOMException && ["TimeoutError", "AbortError"].includes(error.name));
-    if (!transient) throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
-    try {
-      await new Promise(resolve => setTimeout(resolve, 750));
-      result = await request();
-    } catch {
-      throw new Error("We couldn’t bring your stories together right now. Everyone’s submitted words are still safe. Please try again.");
-    }
+    result = await post<Result>(body, true, URL_, AbortSignal.timeout(42_000));
+  } catch {
+    throw new Error("We couldn’t finish your shared message this time. Everyone’s submitted words are safe. Please try again.");
   }
   const ids = new Set(people.map(person=>person.id));
   if (result?.sourceFallback === true) throw new Error("We couldn’t write your shared message yet. Everyone’s submitted words are safe. Please try again.");
