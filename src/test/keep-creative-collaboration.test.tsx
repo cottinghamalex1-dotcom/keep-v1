@@ -29,6 +29,8 @@ describe("creative collaboration",()=>{
     expect(screen.getByRole("dialog",{name:"Need a hand?"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Close help"}));
     fireEvent.click(screen.getAllByRole("button",{name:"Start"})[0]!);
+    fireEvent.click(screen.getByRole("button",{name:"I approve"}));
+    await screen.findByRole("button",{name:/I know what I want to say/});
     expect(screen.queryByText(/Back to everyone|Your own perspective/i)).not.toBeInTheDocument();
     expect(screen.getByText("Alex, let’s find your words.")).toBeInTheDocument();
     expect(screen.getAllByRole("button",{name:"Open navigation menu"})).toHaveLength(1);
@@ -43,6 +45,8 @@ describe("creative collaboration",()=>{
     await screen.findByText("1 of 2 stories submitted");
     expect(screen.getByRole("button",{name:/Bring our stories together/})).toBeDisabled();
     fireEvent.click(screen.getByRole("button",{name:"Start"}));
+    fireEvent.click(screen.getByRole("button",{name:"I approve"}));
+    await screen.findByRole("button",{name:/I know what I want to say/});
     fireEvent.click(screen.getByRole("button",{name:/I know what I want to say/}));
     fireEvent.change(screen.getByRole("textbox",{name:"Your own words"}),{target:{value:"Mom taught me to be patient."}});
     fireEvent.click(screen.getByRole("button",{name:/Submit my words/}));
@@ -67,6 +71,8 @@ describe("creative collaboration",()=>{
     const save=vi.fn().mockResolvedValue(undefined);
     const done=vi.fn();
     render(<KeepCreativeInterview name="Alex" context={ctx} story={emptyStory("grandson")} onSave={save} onDone={done}/>);
+    fireEvent.click(screen.getByRole("button",{name:"I approve"}));
+    await screen.findByRole("button",{name:/I know what I want to say/});
     expect(screen.queryByText("130–175 words")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/I know what I want to say/}));
     const field=screen.getByRole("textbox",{name:"Your own words"});
@@ -81,12 +87,36 @@ describe("creative collaboration",()=>{
     vi.mocked(fetchCreativeQuestion).mockResolvedValueOnce("What does your mom mean to you?").mockResolvedValueOnce("Tell me more about the kitchen.");
     const save=vi.fn().mockResolvedValue(undefined);
     render(<KeepCreativeInterview name="Mom" context={ctx} story={emptyStory("daughter")} onSave={save} onDone={()=>{}}/>);
+    fireEvent.click(screen.getByRole("button",{name:"I approve"}));
+    await screen.findByRole("button",{name:/I know what I want to say/});
     fireEvent.click(screen.getByRole("button",{name:/Help me find the words/}));
     await screen.findByText("What does your mom mean to you?");
     fireEvent.change(screen.getByRole("textbox",{name:"Your answer"}),{target:{value:"We spent time in the kitchen."}});
     fireEvent.click(screen.getByRole("button",{name:/Continue/}));
     await screen.findByText("Tell me more about the kitchen.");
     expect(fetchCreativeQuestion).toHaveBeenLastCalledWith(expect.objectContaining({relationship:"daughter",contributors:[],answers:[{question:"What does your mom mean to you?",transcript:"We spent time in the kitchen."}]}),"Mom");
+  });
+  it("confirms a prefilled relationship or saves a correction before generating questions",async()=>{
+    const save=vi.fn().mockResolvedValue(undefined);
+    vi.mocked(fetchCreativeQuestion).mockResolvedValue("What makes Grandma special?");
+    render(<KeepCreativeInterview name="Diane" context={ctx} story={emptyStory("daughter")} onSave={save} onDone={()=>{}}/>);
+    expect(screen.getByRole("dialog",{name:"Just to confirm, Diane."})).toHaveTextContent("daughter");
+    expect(screen.queryByRole("button",{name:/Help me find the words/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Change relationship"}));
+    fireEvent.change(screen.getByRole("textbox",{name:"Your relationship"}),{target:{value:"  mother  "}});
+    fireEvent.click(screen.getByRole("button",{name:"Save and continue"}));
+    await screen.findByRole("button",{name:/Help me find the words/});
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({relationship:"mother",interviewMode:"choice"}));
+    fireEvent.click(screen.getByRole("button",{name:/Help me find the words/}));
+    await screen.findByText("What makes Grandma special?");
+    expect(fetchCreativeQuestion).toHaveBeenCalledWith(expect.objectContaining({relationship:"mother"}),"Diane");
+    expect(screen.queryByText(/Think about your own relationship|Draft saved privately|How are you related/)).not.toBeInTheDocument();
+  });
+  it("does not interrupt a resumed interview and retains its unfinished answer",()=>{
+    render(<KeepCreativeInterview name="Diane" context={ctx} story={{...emptyStory("mother"),question:"What do you love?",unfinishedAnswer:"Her kindness"}} onSave={vi.fn()} onDone={()=>{}}/>);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox",{name:"Your answer"})).toHaveValue("Her kindness");
+    expect(screen.queryByRole("textbox",{name:"Your relationship"})).not.toBeInTheDocument();
   });
   it("shows one in-card transition as an answer saves and the next question is prepared",async()=>{
     let finishSave!:()=>void;
