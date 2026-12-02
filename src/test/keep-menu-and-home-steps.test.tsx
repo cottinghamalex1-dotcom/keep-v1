@@ -42,7 +42,7 @@ describe("Consistent Keep navigation", () => {
     try { beforeLoad({} as Parameters<typeof beforeLoad>[0]); } catch (error) { result = error; }
     expect(isRedirect(result)).toBe(true);
     if (isRedirect(result)) {
-      expect(result.options.href).toBe("https://keep-official-review-nov9.candypesto.chatgpt.site/shop");
+      expect(result.options.href).toBe("https://mykeepcard.com/shop");
       expect(result.options.statusCode).toBe(301);
     }
     expect(LegacyShopRoute.options.component).toBeUndefined();

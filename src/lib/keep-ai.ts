@@ -1,3 +1,5 @@
+import { captionCoverageGaps } from "./keep-caption-coverage";
+
 // Client for KEEP's guided interview service. Configured via VITE_KEEP_AI_URL / VITE_KEEP_AI_KEY.
 const URL_ = (import.meta.env['VITE_KEEP_AI_URL'] as string | undefined) || "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-ai";
 const KEY = (import.meta.env['VITE_KEEP_AI_KEY'] as string | undefined) || "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
@@ -54,7 +56,7 @@ type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true
 /** Keep only verified audio-clock sections of the same saved recording.
  * A failed request never replaces the user's existing caption track. */
 export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
-export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint };
+export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string };
 
 type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
@@ -63,6 +65,7 @@ type DecodedVoice = {
   split: (part: TimedChunk) => [TimedChunk, TimedChunk] | null;
   recoveryPieces: (part: TimedChunk, alternate: boolean) => TimedChunk[];
   pad: (part: TimedChunk, alternate: boolean) => TimedChunk;
+  slice: (start: number, end: number) => TimedChunk;
 };
 const CAPTION_RATE = 16000;
 const seconds = (frames: number) => frames / CAPTION_RATE;
@@ -163,6 +166,9 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
   if (from < pcm.length) chunks.push(makeChunk(from, pcm.length));
   return {
     chunks, duration,
+    slice(start, end) {
+      return makeChunk(Math.max(0, Math.round(start * CAPTION_RATE)), Math.min(pcm.length, Math.round(end * CAPTION_RATE)));
+    },
     split(part) {
       // Retry only an affected section with shorter clips, retaining all
       // previously aligned sections and their exact absolute timestamps.
@@ -504,7 +510,39 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     throw new Error(`Caption timing could not be verified for ${sections}. ${completed} of ${parts.length} sections are safely aligned for this session. Use Troubleshoot captions to reprocess only the remaining audio. Your original voice and captions are unchanged.`);
   }
   if (!words.length) throw new Error("No spoken words were detected. Your original voice is saved; check that you can hear it before retrying caption sync.");
-  return { transcript: transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration, usedClipAlignment };
+  // Valid timestamps do not prove completeness. Recover suspected omissions
+  // from the original audio only, leaving every other timestamp untouched.
+  const expectedScript = options.expectedScript ?? "";
+  const gaps = captionCoverageGaps(expectedScript, words);
+  if (gaps.length) {
+    for (const [index, gap] of gaps.entries()) {
+      if (!decoded) break;
+      const part = decoded.slice(gap.start, gap.end);
+      if (part.silent) continue;
+      // Independent short clips, not a repeated request on the same full mix.
+      const pieces = decoded.recoveryPieces(part, !!options.troubleshooting);
+      const recovered: TimedWord[] = [];
+      let complete = true;
+      for (const [pieceIndex, piece] of pieces.entries()) {
+        try {
+          const result = await rescue(piece, `coverage-${index+1}-${pieceIndex+1}`);
+          if (!result) { complete = false; break; }
+          recovered.push(...result.words);
+          usedClipAlignment ||= !!result.clipAligned;
+        } catch { complete = false; break; }
+      }
+      if (complete) {
+        words.push(...recovered.filter(w => w.start >= gap.start - 0.001 && w.end <= gap.end + 0.001));
+        words.sort((a,b) => a.start-b.start || a.end-b.end);
+      }
+    }
+    if (captionCoverageGaps(expectedScript, words).length) {
+      // Do not cache an incomplete track as a successful transcription.
+      checkpoint.clear();
+      throw new Error("Some spoken captions may be missing. Use Troubleshoot captions to retry the affected audio. Your original voice and captions are unchanged.");
+    }
+  }
+  return { transcript: gaps.length ? words.map(w => w.word).join(" ") : transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration, usedClipAlignment };
 }
 
 /** Three personal, engraving-length lines based on the complete final script. */
