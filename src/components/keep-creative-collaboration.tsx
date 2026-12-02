@@ -116,8 +116,8 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
       if(remote)setStatuses(latest);
       const contributors=people.map((p,i)=>({...p,story:remote&&i>0?latest.find(s=>s.contributorId===p.id)?.creativeStory??undefined:p.story}));
       if(contributors.some(p=>!p.story?.completed))throw new Error("Wait until everyone has submitted their memories.");
-      const {parts,sourceFallback}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
-      onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:sourceFallback?"own":"ai",voiceParts:(project.voiceParts??[]).filter(part=>parts[part.paragraphIndex]?.contributorId===part.contributorId&&parts[part.paragraphIndex]?.text.trim()===part.textFingerprint&&!!part.audioId),groupVoiceSignature:"",finalVoiceRecording:null});
+      const {parts}=await fetchCollaborativeDraft(context,contributors.map(p=>({id:p.id,name:p.name,story:p.story!})));
+      onComplete({contributors,collaborativeCreative:true,messageParagraphs:parts.map(p=>p.text),paragraphSpeakers:parts.map(p=>p.contributorId),messageSource:"ai",remoteReviewFinished:false,remoteInviteStep:0,voiceParts:(project.voiceParts??[]).filter(part=>parts[part.paragraphIndex]?.contributorId===part.contributorId&&parts[part.paragraphIndex]?.text.trim()===part.textFingerprint&&!!part.audioId),groupVoiceSignature:"",finalVoiceRecording:null});
     }catch(e){
       const message=e instanceof Error?e.message:"";
       setError(message.startsWith("We couldn’t")||message.startsWith("Wait until")?message:"We couldn’t bring your stories together right now. Everyone’s submitted words are still safe. Please try again.");
@@ -173,7 +173,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     </Dialog>
     {notice&&<p role="status" className="text-sm">{notice}</p>}
     {(error||refreshError)&&<p role="alert" className="rounded-xl bg-[#FFF1ED] p-3 text-sm text-[#9A4339]">{error||refreshError}</p>}
-    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
+    <button className="keep-message-actions__primary w-full" type="button" disabled={!allReady||!!busy} onClick={()=>void combine()}><span>{busy==="combine"?"Bringing your stories together…":project.collaborativeCreative&&project.messageParagraphs.length?"Regenerate transcript":"Bring our stories together"}</span><span className="keep-message-actions__arrow" aria-hidden="true"><Sparkles size={19}/></span></button>
     {busy==="combine"&&combineStartedAt!==null&&<CombineProgress startedAt={combineStartedAt}/>}
     <p className="flex items-center justify-center gap-2 text-center text-xs leading-5 text-muted-foreground">{ready===people.length?<Check size={15}/>:<Users size={15}/>} {ready===people.length?"Everyone’s story is ready.":"Once everyone has contributed, we’ll create your shared message."}</p>
   </div></>;
