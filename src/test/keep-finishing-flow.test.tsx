@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepFinishingChoices } from "@/components/keep-finishing-choices";
 import { defaultAudioMix, newProject, type KeepProject, type MediaItem } from "@/lib/keep-project";
 import { nextAfterVoice, resumeKeepRecordingFlow } from "@/lib/keep-recording-flow";
-import { prepareKeepStory } from "@/lib/keep-story-layout";
+import { prepareKeepStory, personalStoryMoments, missingReviewedMoments } from "@/lib/keep-story-layout";
 import { VISUAL_STYLE_CHOICES } from "../../supabase/functions/keep-render/composition";
 import { readFileSync } from "node:fs";
 
@@ -20,7 +20,7 @@ function Finishes({ initial, onBuild }: { initial: KeepProject; onBuild: (projec
   return <KeepFinishingChoices
     captionStyle={project.captionStyle} musicMood={project.musicMood}
     visualStyle={project.visualStyle} voiceTone={project.audioMix?.voiceTone ?? "natural"}
-    tracks={tracks} looks={VISUAL_STYLE_CHOICES} previewMedia={photo}
+    tracks={tracks} looks={VISUAL_STYLE_CHOICES} previewMedia={project.memories[0]}
     musicSampling="" voiceSampling={null} hasVoice={true} disabled={project.restoreIncomplete}
     onCaption={captionStyle => patch({ captionStyle })} onMusic={musicMood => patch({ musicMood })}
     onStyle={visualStyle => patch({ visualStyle })} onVoice={voiceTone => patch({ audioMix: { ...defaultAudioMix, ...project.audioMix, voiceTone } })}
@@ -76,5 +76,40 @@ describe("restored finishing touches", () => {
     expect(tools).not.toContain('label: "Words"');
     expect(route).not.toMatch(/KeepSelfieEditor|recordSelfieFromEditor|setEditorPanel\("Selfie"\)/);
     expect(newProject().creativeLevel).toBeUndefined();
+  });
+});
+
+describe("reviewed media safety", () => {
+  const ten = Array.from({ length: 10 }, (_, index): MediaItem => ({ ...photo, id: "photo-" + index, url: "/photo-" + index + ".jpg", focusX: index + 20 }));
+  const words: MediaItem = { id: "words-0", kind: "image", source: "text", url: "data:image/svg+xml,words" };
+  it("includes all ten reviewed photos in order even with a stale text-only base and words preference", () => {
+    const draft = { ...newProject(), memories: ten, selfieBaseMedia: [words], reviewedMomentIds: ten.map(item => item.id), finalVoiceRecording: recording };
+    expect(personalStoryMoments(draft)).toEqual(ten);
+    const film = prepareKeepStory(draft, personalStoryMoments(draft), "words");
+    expect(film.memories?.map(item => item.id)).toEqual(ten.map(item => item.id));
+    expect(film.memories?.map(item => item.focusX)).toEqual(ten.map(item => item.focusX));
+    expect(film.creationStyle).toBe("memories");
+  });
+  it("rebuilds a previously prepared text-only timeline from surviving source photos", () => {
+    const draft = { ...newProject(), creativePrepared: true, memories: [words], selfieBaseMedia: ten };
+    expect(prepareKeepStory(draft, personalStoryMoments(draft), "memories").memories?.map(item => item.id)).toEqual(ten.map(item => item.id));
+  });
+  it("blocks building when reviewed photos are missing or have no usable URL", () => {
+    const draft = { ...newProject(), memories: [{ ...ten[0]!, url: "" }], reviewedMomentIds: ten.map(item => item.id) };
+    expect(missingReviewedMoments(draft)).toHaveLength(10);
+    expect(() => prepareKeepStory(draft, personalStoryMoments(draft), "memories")).toThrow(/reviewed photos/);
+  });
+  it("still allows a deliberately photo-free Keep", () => {
+    const draft = { ...newProject(), messageParagraphs: ["Thank you."] };
+    expect(prepareKeepStory(draft, [], "words").memories?.every(item => item.source === "text")).toBe(true);
+  });
+  it("shows an explicitly labeled example image for every style when no photo is available", () => {
+    render(<Finishes initial={newProject()} onBuild={vi.fn()} />);
+    const styles = within(screen.getByRole("region", { name: "Film style" }));
+    expect(styles.getByText(/Showing an example photo/)).toBeInTheDocument();
+    const images = screen.getByRole("region", { name: "Film style" }).querySelectorAll("img");
+    expect(images).toHaveLength(4);
+    expect(Array.from(images).every(image => !!image.getAttribute("src"))).toBe(true);
+    expect(images[2]?.className).toContain("editor-image-black-white");
   });
 });
