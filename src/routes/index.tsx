@@ -1509,7 +1509,7 @@ function KeepApp() {
     const current = mediaProject.current;
     if (mediaImportLock.current || current.restoreIncomplete) throw new Error("Finish restoring or adding your previous moments first.");
     const existing=importedContributorMomentIds([...current.memories,...(current.selfieVideos??[])]);
-    const newItems=items.filter((item,index)=>!existing.has(item.id)&&items.findIndex(other=>other.id===item.id)===index);
+    const newItems=items.filter((item,index)=>!existing.has(item.id)&&items.findIndex(other=>other.id===item.id)===index&&(!current.independentContributions||item.purpose!=="selfie"||current.paragraphSpeakers?.some((speaker,i)=>speaker===item.contributorId&&current.contributionSourceIndexes?.[i]===item.paragraphIndex)));
     if(!newItems.length)return 0;
     if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalStoryMoments(current)))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
     const staged:MediaItem[]=[];
