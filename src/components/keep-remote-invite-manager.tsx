@@ -11,10 +11,11 @@ export { getSpeakerParts } from "./keep-remote-script-approval";
 type Props = {
   project: KeepProject; onContinue: () => void; onCombine: () => Promise<void>;
   onImportMedia: (media:RemoteMediaItem[]) => Promise<number>;
-  onBack: () => void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
+  onBack: () => void; onArrange?: (order:number[])=>void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
 };
-export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,combining,initialStep=0,onStepChange }:Props) {
-  const [step,setStep]=useState<number>(initialStep);
+export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,onArrange,combining,initialStep=0,onStepChange }:Props) {
+  const independent=!!project.independentContributions;
+  const [step,setStep]=useState<number>(independent?Math.max(1,initialStep):initialStep);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
   const [emailEnabled,setEmailEnabled]=useState<boolean|null>(null);
   const [links,setLinks]=useState<Record<string,string>>({});
@@ -130,7 +131,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
   };
   const readyCount=people.filter(person=>{
     const s=statuses.find(item=>item.contributorId===person.id);
-    return s && s.total===getSpeakerParts(project,person.id).length && s.completed===s.total;
+    return s && (independent?!!s.selfDrafted&&!!s.approvedAt&&s.total>0:s.total===getSpeakerParts(project,person.id).length) && s.completed===s.total;
   }).length;
   const allReady=people.length>0 && readyCount===people.length;
   const reviewApprovedForAll=!!project.collaborativeCreative&&people.length>1&&people.every(person=>{
@@ -144,7 +145,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
   }):[];
   const navigationBusy=combining||mediaImporting||!!busyId;
   const goToStep=(next:number)=>{
-    if(next===step||navigationBusy)return;
+    if(next===step||navigationBusy||(independent&&next===0))return;
     setStep(next);
     onStepChange?.(next as 0|1|2);
     window.requestAnimationFrame(()=>window.scrollTo({top:0,left:0,behavior:"auto"}));
@@ -161,7 +162,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     </button>
   );
   return <div className="mx-auto w-full max-w-xl px-5 pb-[max(32px,env(safe-area-inset-bottom))] pt-6 text-[#30271F] sm:px-8">
-    <button type="button" onClick={onBack} disabled={navigationBusy} className="mb-4 inline-flex min-h-10 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> Back to your words</button>
+    <button type="button" onClick={onBack} disabled={navigationBusy} className="mb-4 inline-flex min-h-10 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> {independent?"Back to contributions":"Back to your words"}</button>
     <header>
       <h1 className="font-display text-[clamp(34px,9vw,43px)] leading-[1.1] tracking-[-.035em] [text-wrap:balance]">Every voice belongs.</h1>
       <p className="mt-2 text-[13px] leading-5 text-muted-foreground">One Keep, all your voices.</p>
@@ -172,16 +173,16 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       </div>}
     </header>
     <nav aria-label="Group recording steps" className="sticky top-[calc(4.25rem+env(safe-area-inset-top))] z-20 -mx-1 mb-3 mt-4 bg-background px-1 pb-3 pt-2 md:top-[80px]">
-      <div className="grid grid-cols-3 gap-1 rounded-full border border-[#DDD5CB] bg-[#EEE9E1] p-1">
-        {steps.map((label,index)=><button key={label} type="button" aria-current={step===index?"step":undefined}
+      <div className={`grid ${independent?"grid-cols-2":"grid-cols-3"} gap-1 rounded-full border border-[#DDD5CB] bg-[#EEE9E1] p-1`}>
+        {steps.map((label,index)=>independent&&index===0?null:<button key={label} type="button" aria-current={step===index?"step":undefined}
           onClick={()=>goToStep(index)} disabled={navigationBusy}
           className={`min-h-11 min-w-0 rounded-full border px-1 py-2 text-[13px] font-medium transition-colors ${step===index?"border-[#4D4238] bg-gradient-to-br from-[#29251F] to-[#3B3229] text-[#FFFDFC] shadow-[0_2px_5px_rgba(42,32,22,.16)]":"border-transparent text-[#6A5849] hover:bg-[#F7F5F2]"}`}>
-          <span className="mr-1 text-[10px] opacity-70">{index+1}.</span>{label}
+          <span className="mr-1 text-[10px] opacity-70">{independent?index:index+1}.</span>{label}
         </button>)}
       </div>
     </nav>
     {message && <p role="status" className="mb-4 rounded-xl border border-[#D8C7B2] bg-[#FBF2E7] p-3 text-[12px] leading-5">{message}</p>}
-    {step===0 && <section aria-label="Voices" className="space-y-4">
+    {!independent&&step===0 && <section aria-label="Voices" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="keep-section-title">Record or invite.</h2>
         {refreshButton}
@@ -252,6 +253,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
         <h2 className="keep-section-title">Shared moments.</h2>
         {refreshButton}
       </div>
+      {independent&&onArrange&&!project.finalVoiceRecording&&!project.voiceParts?.length&&!project.selfieVideos?.length&&<section className="space-y-3 rounded-[20px] border border-[#D8CCBF] bg-[#FFFDF9] p-4"><h3 className="font-display text-2xl">Your recorded message</h3><p className="text-xs leading-5 text-muted-foreground">Keep has ordered everyone’s exact recorded words. You can move or omit a whole section before combining; the original recordings remain safe.</p>{project.messageParagraphs.map((words,i)=><div key={i} className="rounded-xl border border-[#DDD5CB] p-3"><p className="text-xs font-semibold">{project.contributors?.find(p=>p.id===project.paragraphSpeakers?.[i])?.name??"Contributor"}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6">{words}</p><div className="mt-2 flex flex-wrap gap-3 text-xs"><button disabled={navigationBusy||i===0} onClick={()=>{const order=project.messageParagraphs.map((_,j)=>j);[order[i-1],order[i]]=[order[i]!,order[i-1]!];onArrange(order);}} type="button">Move up</button><button disabled={navigationBusy||i===project.messageParagraphs.length-1} onClick={()=>{const order=project.messageParagraphs.map((_,j)=>j);[order[i],order[i+1]]=[order[i+1]!,order[i]!];onArrange(order);}} type="button">Move down</button><button disabled={navigationBusy||project.messageParagraphs.length<=2} onClick={()=>onArrange(project.messageParagraphs.map((_,j)=>j).filter(j=>j!==i))} type="button">Omit section</button></div></div>)}</section>}
       <p className="text-[13px] leading-6 text-muted-foreground">Everyone can share photos and videos through their recording link. Review and add the shared moments you want in the finished Keep.</p>
       <div className="rounded-[20px] border border-[#D8CCBF] bg-[#FFFDF9] p-4 sm:p-5">
       <div className="flex items-center gap-3">
@@ -290,7 +292,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       </div>}
       </div>
       <div className="border-t border-border pt-5">{nextButton("Continue to finish",2)}</div>
-      <button type="button" onClick={()=>goToStep(0)} disabled={navigationBusy} className="mx-auto flex min-h-11 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> Back to voices</button>
+      <button type="button" onClick={independent?onBack:()=>goToStep(0)} disabled={navigationBusy} className="mx-auto flex min-h-11 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> {independent?"Back to contributions":"Back to voices"}</button>
     </section>}
     {step===2 && <section aria-label="Finish" className="space-y-4">
       <div className="flex items-center justify-between gap-2">
@@ -310,7 +312,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
           {people.map(person=>{
             const status=statuses.find(item=>item.contributorId===person.id);
             const total=getSpeakerParts(project,person.id).length;
-            const ready=status?.total===total&&status.completed===total;
+            const ready=independent?!!status?.selfDrafted&&!!status.approvedAt&&status.total>0&&status.completed===status.total:status?.total===total&&status.completed===total;
             return <li key={person.id} className="flex items-center justify-between gap-3 py-3 text-sm">
               <span className="min-w-0 break-words">{person.name}</span>
               <span className={`flex shrink-0 items-center gap-1.5 text-xs ${ready?"text-[#527052]":"text-[#786657]"}`}>{ready?<><CircleCheck className="size-4"/> Ready</>:`${status?.completed??0} of ${total} parts`}</span>
@@ -320,7 +322,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       </div>
       {!allReady&&<p className="text-[13px] leading-6 text-muted-foreground">You can work on your photos while everyone finishes recording.</p>}
       <div className="border-t border-border pt-5">
-        <button type="button" disabled={combining} aria-busy={combining} onClick={allReady?()=>void onCombine():onContinue} className="keep-message-actions__primary w-full">
+        <button type="button" disabled={combining||(independent&&!allReady)} aria-busy={combining} onClick={allReady?()=>void onCombine():onContinue} className="keep-message-actions__primary w-full">
           <span>{combining?"Preparing all voices…":allReady?"Bring every voice together":"Continue with photos"}</span>
           <span className="keep-message-actions__arrow" aria-hidden="true">{allReady?<Check size={19} strokeWidth={1.6}/>:<ArrowRight size={19} strokeWidth={1.6}/>}</span>
         </button>
