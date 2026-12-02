@@ -2,7 +2,7 @@ import { KeepNotificationSettingsPanel } from "@/components/keep-notification-se
 import { KeepCoverPhotoDialog } from "./keep-cover-photo-dialog";
 import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { KeepOwnerCollaboration } from "./keep-owner-collaboration";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -39,11 +39,13 @@ export function KeepDraftActions({
   deleting,
   onDelete,
   discloseDelete = true,
+  children,
 }: {
   editHref: string;
   deleting: boolean;
   onDelete: () => void;
   discloseDelete?: boolean;
+  children?: ReactNode;
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreId = useId();
@@ -62,6 +64,7 @@ export function KeepDraftActions({
           <span>Continue editing</span>
         </span>
       </a>
+      {children}
       <div className="keep-draft-actions__management">
         {discloseDelete && (
           <button
@@ -123,7 +126,10 @@ export function KeepLibraryActions({
   const allowReadyNotifications=(keep.voice_mode ?? keep.published_project?.voiceMode)==="together";
   const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
   if (!published)
-    return <div className="space-y-2.5">{collaboration}<KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/><KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} /></div>;
+    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete}>
+      {collaboration}
+      <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/>
+    </KeepDraftActions>;
 
   return (
     <div className="space-y-2.5">
