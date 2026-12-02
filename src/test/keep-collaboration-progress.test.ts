@@ -14,12 +14,12 @@ describe("private group progress projection",()=>{
   it("only returns names and explicit stage/count fields, with correct exact recording fingerprint",()=>{
     const result=collaborationProgress(draft,invites,[{invite_id:"invite-guest",paragraph_index:1,text_fingerprint:"Edited guest script"}],"other")!;
     expect(result.people).toEqual([
-      {name:"Alex",isCreator:true,isYou:false,memories:"submitted",approval:"approved",recording:"pending",recordingsSaved:0,recordingsTotal:1},
+      {name:"Alex",isCreator:true,isYou:false,memories:"submitted",approval:"approved",recording:"locked",recordingsSaved:0,recordingsTotal:1},
       {name:"Mom",isCreator:false,isYou:false,memories:"submitted",approval:"approved",recording:"complete",recordingsSaved:1,recordingsTotal:1},
       {name:"Hannah",isCreator:false,isYou:true,memories:"in-progress",approval:"pending",recording:"locked",recordingsSaved:0,recordingsTotal:1},
     ]);
-    // Approved contributors can record independently, even while another person is pending.
-    expect(result.people[0]?.recording).toBe("pending");
+    // Legacy drafts retain their original shared approval gate.
+    expect(result.people[0]?.recording).toBe("locked");
     expect(result.people[2]?.recording).toBe("locked");
     expect(JSON.stringify(result)).not.toMatch(/secret|script|invite-|contributor_id|token|file_path/);
   });
@@ -78,5 +78,23 @@ describe("creator finishing milestones",()=>{
       expect(collaborationProgress(combinedDraft,finishedInvites,recorded,"guest",published,status)).toMatchObject({published:true,creatorStage:"finish",filmStatus:status});
     }
     expect(collaborationProgress(combinedDraft,finishedInvites,recorded,"guest",published,"ready")).toMatchObject({published:true,creatorStage:"ready",filmStatus:"ready"});
+  });
+});
+
+
+describe("independent contributions",()=>{
+  const ownDraft:CollaborationDraft={collaborativeCreative:true,independentContributions:true,contributors:[{id:"owner",name:"Creator"},{id:"guest",name:"Guest"}],messageParagraphs:[],paragraphSpeakers:[]};
+  const individual=(id:string,approved:boolean):CollaborationInvite=>({id:"invite-"+id,contributor_id:id,creative_story:{completed:true,written:"Private words"},script_parts:[{index:0,text:id+" words"}],creative_base_parts:[{index:0,text:id+" original"}],script_review_required:true,script_approved_at:approved?"date":null,self_drafted_at:"date"});
+  it("allows recording without waiting for another contributor and counts exact completed audio",()=>{
+    const owner=individual("owner",true),guest=individual("guest",false);
+    const progress=collaborationProgress(ownDraft,[owner,guest],[],undefined)!;
+    expect(progress.people[0]).toMatchObject({memories:"submitted",approval:"approved",recording:"pending"});
+    expect(progress.people[1]?.recording).toBe("locked");
+    const ownerAudio={invite_id:owner.id,paragraph_index:0,text_fingerprint:"owner words"};
+    expect(collaborationProgress(ownDraft,[owner,guest],[ownerAudio],undefined)).toMatchObject({completedCount:1,totalCount:2,allContributionsComplete:false});
+    const approvedGuest=individual("guest",true);
+    const guestAudio={invite_id:approvedGuest.id,paragraph_index:0,text_fingerprint:"guest words"};
+    expect(collaborationProgress(ownDraft,[owner,approvedGuest],[ownerAudio,guestAudio],undefined)).toMatchObject({completedCount:2,allContributionsComplete:true});
+    expect(collaborationProgress(ownDraft,[owner,approvedGuest],[ownerAudio,{...guestAudio,text_fingerprint:"wrong"}],undefined)).toMatchObject({completedCount:1,allContributionsComplete:false});
   });
 });
