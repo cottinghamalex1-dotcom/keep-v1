@@ -7,7 +7,7 @@ import { KeepRemoteCreativeGuest, KeepRemoteScriptReview, KeepRemoteApprovalWait
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { KeepContributorConfirmation } from "@/components/keep-contributor-confirmation";
-import { KEEP_TARGET_LENGTH, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
+import { KEEP_TARGET_LENGTH, keepLengthPolicy, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
 import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
@@ -229,7 +229,7 @@ export function KeepRemoteContributor() {
     onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
     onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
   if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;
-  if(!spaceMediaOnly&&invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);if(hasSpace)returnToSpace();else refreshCreative();}}/>;
+  if(!spaceMediaOnly&&invite.reviewRequired&&invite.parts.length&&!invite.approvedAt)return <KeepRemoteScriptReview key={JSON.stringify(invite.parts)} token={token} invite={invite} onContinue={details=>{setInvite(details);if(details.selfDrafted){setSpaceOpen(false);setReviewed(true);}else if(hasSpace)returnToSpace();else refreshCreative();}}/>;
   if(!spaceMediaOnly&&waitingForApprovals)return <KeepRemoteApprovalWaiting invite={invite} onRefresh={refreshCreative}/>;
   if(!spaceMediaOnly&&!invite.reviewRequired&&invite.creativeStory&&invite.parts.length&&!reviewed&&!invite.parts.some(p=>p.completed))return <KeepRemoteScriptReview token={token} invite={invite} onContinue={details=>{setInvite(details);setReviewed(true);}}/>;
   if(mediaMode)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]">
@@ -274,10 +274,11 @@ export function KeepRemoteContributor() {
       {isCollaborationCreator(invite)? "Your recordings and shared moments are safely saved. Return to the collaboration to finish your Keep when everyone is ready.":<>Thank you, {invite.contributorName}. Your recordings and any photos or videos you shared are safely with {invite.creatorName}, who will finish the Keep for {invite.recipientName}.</>}
     </p>
     <p className="mt-5 max-w-xs rounded-xl border border-[#E3D9CB] bg-[#F0E9DF] px-5 py-4 text-sm leading-6 text-[#4B3E32]">{isCollaborationCreator(invite)?<><strong className="block">Your voice is saved.</strong> Return to the collaboration for your next step.</>:<><strong className="block">You’re all done.</strong> You can safely close this page. There’s nothing else you need to do.</>}</p>
+    {invite.independentContributions&&typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("sameDevice")==="1"&&<button type="button" className="mt-7 keep-message-actions__primary w-full max-w-xs" onClick={()=>window.history.back()}>Return to the creator’s device <ArrowRight size={18}/></button>}
     {hasSpace&&<button type="button" className="mt-7 keep-message-actions__primary w-full max-w-xs" onClick={returnToSpace}><span>Back to collaboration</span><ArrowRight size={18}/></button>}
     <button type="button" onClick={()=>setMediaMode(true)} className="mt-9 flex min-h-12 items-center gap-2 rounded-xl border border-[#BFAE9D] bg-[#FFFCF8] px-5 text-sm font-medium"><ImagePlus className="size-4"/> Add more photos or videos</button>
     <p className="mt-12 font-display text-2xl italic text-[#806B56]">Some things are worth keeping.</p>
-    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace)returnToSpace();}} stage="complete" isCreator={isCollaborationCreator(invite)} contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
+    <KeepContributorConfirmation open={completionOpen&&!sending&&!selfieRetry} onDone={()=>{setCompletionOpen(false);if(hasSpace&&!invite.independentContributions)returnToSpace();}} stage="complete" isCreator={isCollaborationCreator(invite)} contributorName={invite.contributorName} creatorName={invite.creatorName} recipientName={invite.recipientName}/>
   </main>;
 
   if(!started)return <main className="mx-auto min-h-dvh max-w-[590px] bg-[#F7F5F2] px-6 pb-14 pt-7 text-[#30271F]"><div className="flex items-center justify-between"><span className="font-display text-[38px]">Keep</span><div className="flex items-center gap-3"><span className="rounded-full border border-[#D8C9BA] px-3 py-1.5 text-[10px] text-[#7D6A57]">PRIVATE RECORDING</span><KeepCreativeHelp stage="recording" mode="Remote contributor" disabled={welcomeOpen}/></div></div>
@@ -285,7 +286,7 @@ export function KeepRemoteContributor() {
     <p className="mt-10 text-[10px] font-semibold uppercase tracking-[.18em] text-[#8D735A]">YOUR RECORDING PLAN</p>
     <h1 className="mt-3 font-display text-[clamp(38px,10vw,50px)] leading-[1.08] tracking-[-.03em]">A few short sections. One meaningful message.</h1>
     <p className="mt-4 text-[13px] leading-7 text-[#76695E]">
-      You have {invite.parts.length} {invite.parts.length===1?"section":"sections"} to record for {invite.recipientName}. Your own words appear in the teleprompter, one section at a time. Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(invite.parts.map(part=>part.text).join(" "))))} aloud. The whole Keep is ideally {KEEP_TARGET_LENGTH}.
+      You have {invite.parts.length} {invite.parts.length===1?"section":"sections"} to record for {invite.recipientName}. Your own words appear in the teleprompter, one section at a time. Your parts are about {formatKeepTime(estimateKeepSeconds(countKeepWords(invite.parts.map(part=>part.text).join(" "))))} aloud. The whole Keep is ideally {invite.independentContributions?keepLengthPolicy(remoteContributionCount(invite)).targetLength:KEEP_TARGET_LENGTH}.
     </p>
     <div className="mt-7 rounded-[20px] border border-[#DFD3C5] bg-[#FFFCF7] p-5">
       <div className="flex items-center justify-between gap-3">

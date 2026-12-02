@@ -114,6 +114,10 @@ export type KeepProject = {
   paragraphSpeakers?: string[];
   /** True when every speaker contributed their own memories before script generation. */
   collaborativeCreative?: boolean;
+  /** New independent contribution flow; older Keeps retain their existing workflow. */
+  independentContributions?: boolean;
+  /** Original contributor-local recording indexes, aligned with the assembled transcript. */
+  contributionSourceIndexes?: number[];
   voiceParts?: KeepVoicePart[];
   /** Snapshot of the script and parts used to build the final narration. */
   groupVoiceSignature?: string;

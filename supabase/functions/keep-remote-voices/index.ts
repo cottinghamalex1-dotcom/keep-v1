@@ -101,14 +101,21 @@ async function recordingUnlocked(invite:Invite):Promise<boolean> {
   if(invite.self_drafted_at)return ownRecordingUnlocked(invite,[]);
   const keep=await ownedKeep(invite.keep_id,invite.owner_id);
   const draft=keep?.draft_project as ReviewDraft|null;
-  return ownRecordingUnlocked(invite,draft?draftParts(draft,invite.contributor_id):[]);
+  if(!draft?.contributors?.length)return false;
+  const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",invite.keep_id).eq("owner_id",invite.owner_id);
+  if(issue)throw issue;
+  return draft.contributors.every(person=>{
+    const row=(data as Invite[]|null)?.find(i=>i.contributor_id===person.id);
+    const parts=draftParts(draft,person.id);
+    return !!row?.script_review_required&&!!row.script_approved_at&&parts.length>0&&matchesDraft(row,parts);
+  });
 }
 // One completion notice per Keep, only when every person has finished.
 // Claimed atomically first; released if delivery fails (never pretended).
 async function notifyCollaborationComplete(invite:Invite):Promise<boolean> {
   const keep=await ownedKeep(invite.keep_id,invite.owner_id);
   const draft=keep?.draft_project as CollaborationDraft|null;
-  if(!keep||!draft?.collaborativeCreative)return false;
+  if(!keep||!draft?.independentContributions)return false;
   const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",invite.keep_id).eq("owner_id",invite.owner_id);
   if(issue)throw issue;
   const rows=(data??[]) as Invite[];
@@ -119,13 +126,15 @@ async function notifyCollaborationComplete(invite:Invite):Promise<boolean> {
   const {data:claimed}=await admin.from("keeps").update({collaboration_complete_notified_at:new Date().toISOString()}).eq("id",keep.id).is("collaboration_complete_notified_at",null).select("id").maybeSingle();
   if(!claimed)return false;
   const release=()=>admin.from("keeps").update({collaboration_complete_notified_at:null}).eq("id",keep.id);
+  try{
   const {data:{user}}=await admin.auth.admin.getUserById(invite.owner_id);
   if(!user?.email){await release();return false;}
-  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json","Idempotency-Key":`keep-complete-${keep.id}`},
     body:JSON.stringify({from,to:[user.email],subject:`Everyone has finished their part for ${invite.recipient_name} · Keep`,
       text:`Everyone has recorded their words for your Keep for ${invite.recipient_name}.\n\nOpen Keep and choose "Bring our stories together": https://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.`})});
   if(!response.ok){console.error("Keep completion notification failed",response.status);await release();return false;}
   return true;
+  }catch(problem){await release();throw problem;}
 }
 async function ownerUser(req: Request) {
   const bearer=req.headers.get("Authorization");
@@ -225,6 +234,7 @@ Deno.serve(async req => {
         return answer({collaboration:collaborationProgress(keep.draft_project as CollaborationDraft|null,rows,await recordingsFor(rows.map(row=>row.id)),undefined,published,publishedFilmStatus(published))});
       }
       if(action==="owner-review") {
+        if((keep.draft_project as CollaborationDraft|null)?.independentContributions)return error("Independent contributions are already reviewed individually.",409);
         const draft=keep.draft_project as ReviewDraft|null;
         const people=draft?.contributors??[];
         if(!draft?.collaborativeCreative||draft.voiceRecordingLocation!=="remote"||people.length<2||new Set(people.map(p=>p.id)).size!==people.length)return error("A collaborative remote Keep is needed for review.",409);
@@ -363,7 +373,7 @@ Deno.serve(async req => {
         expiresAt:invite.expires_at,emailSent:!!invite.email_sent_at,
         mediaCount:media.filter(item=>item.invite_id===invite.id).length,mediaEmailSent:!!invite.media_email_sent_at,
         reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null,
-        creativeStory:invite.creative_story??null, creativeBaseParts:invite.creative_base_parts??null, parts:invite.script_parts,
+        selfDrafted:!!invite.self_drafted_at, creativeStory:invite.creative_story??null, creativeBaseParts:invite.creative_base_parts??null, parts:invite.script_parts,
         // Only authenticated owners of this Keep receive these private URLs.
         ...((invite.creative_story||invite.script_review_required)&&new Date(invite.expires_at).getTime()>Date.now()?{url:await reusableUrl(invite)}:{})
       })))});
@@ -452,6 +462,7 @@ Deno.serve(async req => {
       // Read only the counts from the saved Keep; never expose other speakers'
       // words or their private media through a contributor token.
       const draft=keepForSpace?.draft_project as {
+        independentContributions?:boolean;
         contributors?:{id:string}[]; messageParagraphs?:string[]; paragraphSpeakers?:string[];
         intent?:string; recipientFeelings?:string[]; occasionDetail?:string;
       } | null;
@@ -468,11 +479,11 @@ Deno.serve(async req => {
         occasion:invite.occasion,contributorName:invite.contributor_name,
         expiresAt:invite.expires_at,mediaCount:guestMedia.length,
         ...(collaboration?{collaboration}:{}),
-        contributorCount:Math.max(1,activeSpeakers.size),
+        contributorCount:Math.max(1,draft?.independentContributions?contributors.length:activeSpeakers.size),
         totalWordCount:(allWords||fallbackWords).trim().match(/\S+/gu)?.length??0,
         creativeStory:invite.creative_story??null,
         ...(invite.creative_story ? {sharedIntent:small(draft?.intent,500),sharedFeelings:Array.isArray(draft?.recipientFeelings)?draft.recipientFeelings.filter(f=>typeof f==="string").slice(0,14).map(f=>small(f,40)):[],occasionDetail:small(draft?.occasionDetail,160)} : {}),
-        reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null, recordingUnlocked:await recordingUnlocked(invite), selfDrafted:!!invite.self_drafted_at, lengthGuide:personalLengthGuide(Math.max(1,contributors.length)),
+        reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null, recordingUnlocked:await recordingUnlocked(invite), selfDrafted:!!invite.self_drafted_at, independentContributions:!!draft?.independentContributions, ...(draft?.independentContributions?{lengthGuide:personalLengthGuide(Math.max(1,contributors.length))}:{}),
         parts:invite.script_parts.map(part=>({...part,completed:complete.includes(part.index)}))
       });
     }
@@ -486,6 +497,8 @@ Deno.serve(async req => {
       return answer({story});
     }
     if(action==="self-draft"){
+      const ownerDraft=(await ownedKeep(invite.keep_id,invite.owner_id))?.draft_project as CollaborationDraft|null;
+      if(!ownerDraft?.independentContributions||!ownerDraft.contributors?.some(p=>p.id===invite.contributor_id))return error("This invitation does not use independent contributions.",409);
       // A contributor's own polished transcript, generated in their sitting.
       const parts=parseSelfDraft(body.parts);
       if(!parts)return error("Your words couldn't be prepared. Please try again; your answers are saved.",422);
@@ -561,7 +574,7 @@ Deno.serve(async req => {
       const updated={...(invite.pending_media??{})};delete updated[mediaId];
       await admin.from("keep_remote_invites").update({pending_media:updated}).eq("id",invite.id);
       let emailSent=false;
-      try{emailSent=await notifyOwner(invite,"media");}catch(problem){console.error("Keep media notification failed",problem);}
+      try{if(!invite.self_drafted_at)emailSent=await notifyOwner(invite,"media");}catch(problem){console.error("Keep media notification failed",problem);}
       return answer({saved:true,mediaId,count:guestMedia.length+1,emailSent});
     }
     if(action==="prepare-upload") {
@@ -612,7 +625,7 @@ Deno.serve(async req => {
       const finished=completeNow.length===invite.script_parts.length;
       let emailSent=false;
       if(finished) {
-        try { emailSent=await notifyCollaborationComplete(invite); } catch (problem) {console.error("Email delivery failed",problem);}
+        try { emailSent=invite.self_drafted_at?await notifyCollaborationComplete(invite):await notifyOwner(invite); } catch (problem) {console.error("Email delivery failed",problem);}
       }
       return answer({saved:true,allFinished:finished,completed:completeNow.length,total:invite.script_parts.length,emailSent});
     }
