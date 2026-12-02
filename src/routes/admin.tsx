@@ -100,7 +100,7 @@ function OrderCard({ row, purchase, keepToken, onPatch, saving, verifiedSession 
       </label>
       <div className="keep-admin-card-detail">
         <strong className="block text-[#2C2722]">Card quantities</strong>
-        {row.card_count} total · {row.extra_logo_cards ?? 0} extra logo-only · {row.extra_engraved_cards ?? 0} extra engraved
+        {row.card_count} total · {row.extra_logo_cards ?? 0} extra classic · {row.extra_engraved_cards ?? 0} extra engraved
         <p>{row.voice_count ?? 1} voice(s){row.stripe_total_cents != null ? " · $" + (row.stripe_total_cents / 100).toFixed(2) : ""}</p>
         {row.engraving_2 && <p>Legacy second engraving: {row.engraving_2}</p>}
       </div>

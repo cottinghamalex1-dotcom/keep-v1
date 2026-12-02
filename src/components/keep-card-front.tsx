@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import { KeepTapPhoneIcon } from "@/components/keep-tap-phone-icon";
-import { engravingFooter, type CardEngravingLayout } from "@/lib/keep-card-engraving";
+import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE, engravingFooter, type CardEngravingLayout } from "@/lib/keep-card-engraving";
 
 type Props = {
   engraving: readonly string[];
+  variant?: "basic" | "signature";
   layout?: CardEngravingLayout | undefined;
   openingMessage?: string | undefined;
   showOpeningMessage?: boolean;
@@ -14,7 +15,7 @@ type Props = {
  * A front-of-card layout preview, not a claim that a physical card has
  * already been engraved. Keep the lettering readable at phone width.
  */
-export function KeepCardFront({ engraving, layout, openingMessage = "", showOpeningMessage = false, className = "" }: Props) {
+export function KeepCardFront({ engraving, layout, openingMessage = "", showOpeningMessage = false, className = "", variant = "signature" }: Props) {
   const dedication = showOpeningMessage ? openingMessage.trim() : "";
   // Shared with the actual production SVG; keep optional field order and
   // left/right grouping independent of the dedication toggle.
@@ -105,6 +106,13 @@ export function KeepCardFront({ engraving, layout, openingMessage = "", showOpen
   return (
     <div className={`card-object @container relative aspect-[1.586] w-full overflow-hidden rounded-xl border border-white/15 bg-[#111111] text-[#F7F5F2] shadow-[0_22px_55px_rgba(0,0,0,.20)] ${className}`} aria-label="Preview of the front of your Keep card">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_65%_65%,rgba(255,255,255,.035),transparent_58%)]" />
+      {variant === "basic" ? (
+        <>
+          <img src="/brand/keep-wordmark-ivory.svg" alt="Keep" className="absolute left-[9%] top-[12%] h-[25%] w-[35%] object-contain object-left" />
+          <KeepTapPhoneIcon className="pointer-events-none absolute top-[12%] right-[8%] w-[4.8cqw] text-[#D9CFC2]" />
+          <span className="absolute left-[8%] right-[8%] top-1/2 -translate-y-1/2 text-center font-normal italic leading-none tracking-[.01em] text-[#F1EBE3]" style={{ fontFamily: '"Keep Film Playfair", Georgia, serif', fontSize: `${BASIC_CARD_TAGLINE_SIZE}cqw` }}>{BASIC_CARD_TAGLINE}</span>
+        </>
+      ) : (
       <div className="absolute inset-[8%] grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)_auto] gap-y-[4%]" style={{ fontFamily: '"Keep Film Playfair", Georgia, serif' }}>
         <img src="/brand/keep-wordmark-ivory.svg" alt="Keep" className="row-start-1 mt-[1.5%] aspect-[231.25/98.5] w-[21%] self-start object-contain object-left" />
         <KeepTapPhoneIcon className="pointer-events-none absolute top-[1.5%] right-0 w-[4.8cqw] text-[#D9CFC2]" />
@@ -122,6 +130,7 @@ export function KeepCardFront({ engraving, layout, openingMessage = "", showOpen
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

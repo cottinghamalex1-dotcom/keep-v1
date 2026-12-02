@@ -10,6 +10,7 @@ import {
   TEST_CARD,
   engravingFileName,
 } from "@/lib/keep-engraving-svg";
+import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE } from "@/lib/keep-card-engraving";
 import { cardQuantities, sameOrderArtwork, type OrderArtwork } from "@/lib/keep-admin-engraving";
 import type { Fulfillment, Purchase } from "@/lib/keep-commerce-client";
 
@@ -54,7 +55,20 @@ describe("physical engraving SVG", () => {
     );
     const a = buildEngravingSvg(basic, assets);
     expect(a.svg).toBe(buildEngravingSvg({ ...TEST_CARD, variant: "basic" }, assets).svg);
-    expect(xml(a.svg).querySelectorAll("path")).toHaveLength(6);
+    const paths = xml(a.svg).querySelectorAll("path");
+    expect(paths).toHaveLength(7);
+    const size = CARD_WIDTH_MM * BASIC_CARD_TAGLINE_SIZE / 100;
+    const options = { kerning: true, letterSpacing: 0.01 };
+    const b = assets.italic.getPath(BASIC_CARD_TAGLINE, 0, 0, size, options).getBoundingBox();
+    const expected = assets.italic.getPath(
+      BASIC_CARD_TAGLINE,
+      CARD_WIDTH_MM / 2 - (b.x1 + b.x2) / 2,
+      CARD_HEIGHT_MM / 2 - (b.y1 + b.y2) / 2,
+      size, options,
+    );
+    expect(paths[6]?.getAttribute("d")).toBe(expected.toPathData(4));
+    expect(a.svg).not.toContain("PRIVATE");
+    expect(engravingFileName("ORDER", "basic")).toContain("-basic-v2-");
   });
   it("preserves the footer geometry exactly when the opening message is toggled", () => {
     const off = xml(buildEngravingSvg({ ...TEST_CARD, showOpeningMessage: false }, assets).svg);

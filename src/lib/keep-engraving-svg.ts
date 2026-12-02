@@ -1,5 +1,5 @@
 import { parse, type Font, type Path } from "opentype.js";
-import { engravingFields, engravingFooter, type CardEngravingLayout } from "./keep-card-engraving";
+import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE, engravingFields, engravingFooter, type CardEngravingLayout } from "./keep-card-engraving";
 
 // ISO ID-1 nominal dimensions. Confirm the actual supplier's blank and NFC
 // keep-out region before engraving. All coordinates below are millimeters.
@@ -243,7 +243,21 @@ export function buildEngravingSvg(design: EngravingDesign, assets: EngravingAsse
     tapY + 31.575 * tapScale,
   );
 
-  if (!isBasic) {
+  if (isBasic) {
+    // Fixed brand inscription only. Center the actual outlined glyph bounds
+    // on the card and never use personal opening or footer data for Basic.
+    assertGlyphs(italic, BASIC_CARD_TAGLINE);
+    const size = W * BASIC_CARD_TAGLINE_SIZE / 100;
+    const options = { kerning: true, letterSpacing: 0.01 };
+    const measured = italic.getPath(BASIC_CARD_TAGLINE, 0, 0, size, options).getBoundingBox();
+    addText(italic.getPath(
+      BASIC_CARD_TAGLINE,
+      W / 2 - (measured.x1 + measured.x2) / 2,
+      H / 2 - (measured.y1 + measured.y2) / 2,
+      size,
+      options,
+    ));
+  } else {
     const footer = engravingFooter(design.engraving, design.layout);
     const fields = footer.lines;
     const left = clean(footer.leftDetails).toUpperCase(),
@@ -341,7 +355,7 @@ export function engravingFileName(
   variant: EngravingDesign["variant"],
   revision = "sample",
 ) {
-  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
+  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${variant === "basic" ? "2" : ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
 }
 export function downloadEngravingSvg(artwork: Artwork, name: string) {
   const url = URL.createObjectURL(new Blob([artwork.svg], { type: "image/svg+xml;charset=utf-8" }));

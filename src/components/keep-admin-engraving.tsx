@@ -39,14 +39,14 @@ function ArtworkPreview({
         alt={
           design.variant === "signature"
             ? "Signature engraving artwork preview"
-            : "Basic logo-only artwork preview"
+            : "Basic artwork preview with Keep tagline"
         }
       />
       <div className="min-w-0">
         <p className="font-semibold text-sm">
           {design.variant === "signature"
             ? "Signature · Personalized"
-            : "Basic · Logo and tap mark"}{" "}
+            : "Basic · Logo, tagline and tap mark"}{" "}
           {sample ? "· TEST ONLY" : "· " + quantity + " card(s)"}
         </p>
         <p className="mt-1 text-xs leading-5">

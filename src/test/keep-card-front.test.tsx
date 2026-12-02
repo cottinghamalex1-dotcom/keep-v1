@@ -117,3 +117,13 @@ it("matches the selected mockup with the title at left and sender and year toget
   expect(within(card).getByText("HAPPY 30TH BIRTHDAY")).toHaveClass("text-left");
   expect(within(card).getByText("FROM ALEX • 2026")).toHaveClass("text-right");
 });
+
+
+it("uses only the fixed centered inscription on Basic cards, never personalized text", () => {
+  render(<KeepCardFront variant="basic" engraving={["PERSONAL", "FROM ALEX", "2026"]} openingMessage="Private words" showOpeningMessage />);
+  const card = screen.getByLabelText("Preview of the front of your Keep card");
+  expect(within(card).getByText("Some things are worth keeping.")).toHaveClass("text-center");
+  expect(card.textContent).toBe("Some things are worth keeping.");
+  expect(within(card).getByRole("img", { name: "Keep" })).toHaveClass("w-[35%]");
+  expect(within(card).getByRole("img", { name: "Tap your phone here" })).toBeTruthy();
+});

@@ -1,3 +1,7 @@
+/** The fixed, non-personalized inscription on every Basic physical card. */
+export const BASIC_CARD_TAGLINE = "Some things are worth keeping.";
+export const BASIC_CARD_TAGLINE_SIZE = 4.2; // percent of card width
+
 /** Keep the original To/From/Date positions stable for existing films and links.
  * The optional layout adds a title and controls only the physical card order. */
 export const engravingFields = ["title", "to", "from", "date"] as const;

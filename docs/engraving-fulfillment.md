@@ -7,7 +7,7 @@ For production: find the verified paid order, select **View engraving artwork**,
 ## Export characteristics
 
 - Nominal ID-1 card canvas: 85.60 × 53.98 mm. Confirm the actual production card dimensions.
-- Black filled vectors only: no black-card rectangle, texture, cut outline, external images, live fonts, or embedded messages. Keep's existing wordmark and 400-weight Playfair Display lettering are outlined. Basic files include the brand and permanent tap mark only; Signature honors saved ordered footer fields and optional opening line. No closing line is engraved.
+- Black filled vectors only: no black-card rectangle, texture, cut outline, external images, live fonts, or embedded messages. Keep's existing wordmark and 400-weight Playfair Display lettering are outlined. Basic files include the brand, centered “Some things are worth keeping.” tagline, and permanent tap mark; no personalized text; Signature honors saved ordered footer fields and optional opening line. No closing line is engraved.
 - The rendered preview uses exactly the exported paths in ivory against a black preview background.
 - For long dense text, review the small-letter warning. Unsupported glyphs are rejected instead of replaced or silently dropped.
 - Each style has its own file and verified quantity. The admin preview displays the physical artwork bounds and offset from the card's upper-left corner because some engraving software imports object bounds rather than the SVG canvas. Do **not** resize the cropped artwork to the full card size.
@@ -19,5 +19,5 @@ For production: find the verified paid order, select **View engraving artwork**,
 2. Follow the M2 installation and safety guide (enclosure, ventilation, stable workspace; keep children away).
 3. Download the test file on a computer, open it in xTool Studio, check vector dimensions and artwork offset, position a blank using the camera or stable jig. Set all artwork to **fill engrave**, never cut/score. Confirm the selected 10W diode and approved material settings. Frame before starting; remain present.
 4. Compare the actual etched logo, small text, optional italic dedication and tap mark to the preview. Check contrast and finish, verify NFC before and after engraving, and validate the card tap with iPhone and Android. Repeat on production-equivalent cards.
-5. Test Basic logo-only, Signature opening on/off, long names/fields, accents and matching additional cards. Confirm no private film or shipping data is engraved.
+5. Test Basic fixed tagline, Signature opening on/off, long names/fields, accents and matching additional cards. Confirm no private film or shipping data is engraved.
 6. Keep the 3W infrared module deferred until actual diode tests demonstrate a need.
