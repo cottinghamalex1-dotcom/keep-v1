@@ -29,6 +29,7 @@ export type RemoteInviteDetails = {
   parts: (RemoteScriptPart & { completed: boolean })[];
   creativeStory?: CreativeStory | null;
   reviewRequired?: boolean; approvedAt?: string | null; recordingUnlocked?: boolean;
+  selfDrafted?: boolean; lengthGuide?: { minSeconds: number; maxSeconds: number };
   collaboration?: CollaborationProgress; readOnly?: boolean;
 };
 type RemoteFraming = MomentFraming & Pick<MomentTrim, "videoStartSec" | "videoEndSec">;
@@ -162,3 +163,5 @@ export const saveRemoteStory=(token:string,story:CreativeStory,expectedStory?:Cr
 export const reviewRemoteParts=(token:string,parts:RemoteScriptPart[],originalParts?:RemoteScriptPart[])=>callApi<{saved:boolean}>({action:"review-parts",token,parts,originalParts});
 export const shareScriptForReview=(keepId:string,recipientName:string,occasion:string)=>callRemoteOwner<{released:boolean}>({action:"owner-review",keepId,recipientName,occasion});
 export const releaseRemoteScript=(input:{keepId:string;contributorId:string;contributorName:string;creatorName:string;recipientName:string;occasion:string;parts:RemoteScriptPart[]})=>callRemoteOwner<{released:boolean}>({action:"owner-release",...input});
+
+export const saveRemoteSelfDraft = (token:string,parts:RemoteScriptPart[]) => callApi<{saved:boolean}>({action:"self-draft",token,parts});
