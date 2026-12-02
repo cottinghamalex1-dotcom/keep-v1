@@ -10,7 +10,7 @@ vi.mock("@/lib/keep-remote", () => ({createRemoteInvite:vi.fn(),listRemoteInvite
 const url = "https://keep-v1.vercel.app/contribute?invite=test-private-token";
 const expiresAt = "2099-01-01T00:00:00Z";
 const project = {...newProject(), active:true, publicationId:"keep", voiceMode:"together" as const,
-  voiceRecordingLocation:"remote" as const, recipientName:"Nanny", contributors:[{id:"a",name:"Alex"},{id:"k",name:"Kristen"}]};
+  voiceRecordingLocation:"remote" as const, recipientName:"Nanny", occasion:"Birthday", occasionDetail:"Her 30th Birthday", contributors:[{id:"a",name:"Alex"},{id:"k",name:"Kristen"}]};
 const existing = {id:"invite",contributorId:"k",contributorName:"Kristen",total:0,completed:0,expiresAt,emailSent:false,mediaCount:0,url};
 const view = () => render(<KeepCreativeCollaboration project={project} onChange={vi.fn()} onComplete={vi.fn()}/>);
 const clipboard = vi.fn().mockResolvedValue(undefined);
@@ -35,7 +35,7 @@ describe("editable creative invitations",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Share invitation"}));
     const dialog=await screen.findByRole("dialog");
     const field=within(dialog).getByRole("textbox",{name:"Your invitation message"});
-    expect(field).toHaveValue("Hi Kristen! I'd love to create a Keep with you for Nanny. This private link lets you share your own memories, photos and voice. No account needed:");
+    expect(field).toHaveValue("Hi Kristen! I'd love to create a Keep with you for Nanny to celebrate their 30th birthday. This private link lets you share your own memories, photos and voice. No account needed:");
     fireEvent.change(field,{target:{value:"Mom, let's make this for Nanny!"}});
     const button=within(dialog).getByRole("button",{name:"Share invitation"});
     await waitFor(()=>expect(button).toBeEnabled());
@@ -63,6 +63,6 @@ describe("editable creative invitations",()=>{
     const button=within(dialog).getByRole("button",{name:"Copy invitation"});
     await waitFor(()=>expect(button).toBeEnabled());
     fireEvent.click(button);
-    await waitFor(()=>expect(clipboard).toHaveBeenCalledWith(expect.stringContaining(url)));
+    await waitFor(()=>expect(clipboard).toHaveBeenCalledWith("Hi Kristen! I'd love to create a Keep with you for Nanny to celebrate their 30th birthday. This private link lets you share your own memories, photos and voice. No account needed:\n\n"+url));
   });
 });

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Check, CircleCheck, Clipboard, Images, Link2, Ma
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, releaseRemoteScript, listRemoteInvites, listRemoteMedia, revokeRemoteInvite, type RemoteInviteStatus, type RemoteMediaItem } from "@/lib/keep-remote";
 import type { KeepProject } from "@/lib/keep-project";
+import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
 import { getSpeakerParts } from "./keep-remote-script-approval";
 export { getSpeakerParts } from "./keep-remote-script-approval";
 
@@ -43,7 +44,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     return ()=>{window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
   },[refresh]);
   const shareText=(name:string,url:string)=>
-    `Hi ${name}! ${creatorName.trim()||"I"} is making a special Keep for ${project.recipientName||"someone special"} and would love your voice and a few photos or short video memories, if you have them. This private link walks you through the recording and sharing steps—no app or login needed: ${url}`;
+    `Hi ${name}! ${creatorName.trim()||"I"} is making a special Keep for ${keepInvitationOccasion(project)} and would love your voice and a few photos or short video memories, if you have them. This private link walks you through the recording and sharing steps—no app or login needed: ${url}`;
   const invite=async(id:string,name:string,recordMyPart=false)=>{
     // Opening synchronously from the tap lets mobile Safari create the recording tab.
     // The invite is prepared asynchronously after the draft is safely saved.

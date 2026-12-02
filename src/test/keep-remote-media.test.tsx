@@ -154,6 +154,22 @@ it("offers separate record and invite actions and retains private links while na
 });
 
 
+it("includes the selected occasion in recording shares and copied invitations",async()=>{
+  const url="https://example.com/private";
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[{...readyInvite("b","Kristen"),completed:0,url}]});
+  const share=vi.fn().mockResolvedValue(undefined);
+  const copy=vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", {...navigator, share, clipboard:{writeText:copy}});
+  render(<KeepRemoteInviteManager project={{...groupProject,occasion:"Mother's Day"}} onContinue={vi.fn()} onCombine={vi.fn()}
+    onImportMedia={vi.fn()} combining={false} onBack={vi.fn()}/>);
+  const kristen=screen.getByRole("region",{name:"Kristen’s recording"});
+  fireEvent.click(await within(kristen).findByRole("button",{name:"Share by text"}));
+  const message=`Hi Kristen! Alex is making a special Keep for Mom on Mother's Day and would love your voice and a few photos or short video memories, if you have them. This private link walks you through the recording and sharing steps—no app or login needed: ${url}`;
+  await waitFor(()=>expect(share).toHaveBeenCalledWith({text:message}));
+  fireEvent.click(within(kristen).getByRole("button",{name:"Copy invite"}));
+  await waitFor(()=>expect(copy).toHaveBeenCalledWith(message));
+});
+
 it("releases the guest's attributed script to their original creative link without generating a new invite",async()=>{
   const guest={...readyInvite("b","Kristen"),total:0,completed:0,creativeStory:{relationship:"daughter",answers:[],written:"My memories",completed:true}};
   vi.mocked(listRemoteInvites).mockResolvedValue({invites:[guest]});

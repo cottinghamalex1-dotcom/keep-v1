@@ -7,6 +7,7 @@ import { fetchCollaborativeDraft, type InterviewContext } from "@/lib/keep-ai";
 import { activeKeepSession, saveCloudDraft } from "@/lib/keep-cloud";
 import { createRemoteInvite, listRemoteInvites, type RemoteInviteStatus } from "@/lib/keep-remote";
 import type { CreativeStory, KeepProject } from "@/lib/keep-project";
+import { keepInvitationOccasion } from "@/lib/keep-invitation-occasion";
 import { KeepSharedIntention } from "./keep-shared-intention";
 
 export function KeepCreativeCollaboration({project,onChange,onComplete,renderHeader}:{project:KeepProject;onChange:(change:Partial<KeepProject>)=>void;onComplete:(change:Partial<KeepProject>)=>void;renderHeader?:(onBack:(()=>void)|undefined,help:ReactNode)=>ReactNode}) {
@@ -33,7 +34,7 @@ export function KeepCreativeCollaboration({project,onChange,onComplete,renderHea
     const contributors=people.map(p=>p.id===active?{...p,relationship:story.relationship,story}:p);
     onChange({contributors,collaborativeCreative:true});
   };
-  const invitationText=(name:string)=>`Hi ${name}! I'd love to create a Keep with you for ${project.recipientName}. This private link lets you share your own memories, photos and voice. No account needed:`;
+  const invitationText=(name:string)=>`Hi ${name}! I'd love to create a Keep with you for ${keepInvitationOccasion(project)}. This private link lets you share your own memories, photos and voice. No account needed:`;
   const prepareInvitation=async(id:string,name:string,mode:"share"|"copy")=>{
     setInvitation({id,name,mode,message:messageEdits[id]??invitationText(name),url:""});
     setBusy(id);setError("");setNotice("");setInviteError("");

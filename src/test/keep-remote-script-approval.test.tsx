@@ -37,6 +37,22 @@ describe("shared transcript approval",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Continue to recording"}));
     await waitFor(()=>expect(next).toHaveBeenCalledWith(["My words","Mom's own edit"]));
   });
+  it("includes the occasion in review reminders and preserves the original private link",async()=>{
+    const me=row("alex","My words",0,true);
+    const pending=row("mom","Mom's words",1,false);
+    vi.mocked(listRemoteInvites).mockResolvedValue({invites:[me,pending]});
+    const share=vi.fn().mockResolvedValue(undefined);
+    const copy=vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", {...navigator, share, clipboard:{writeText:copy}});
+    try {
+      render(<KeepRemoteScriptApproval project={{...project,occasion:"Anniversary",occasionDetail:"10th anniversary"}} onContinue={vi.fn()} onBack={vi.fn()}/>);
+      fireEvent.click(await screen.findByRole("button",{name:"Share review"}));
+      const message=`Hi Mom! Our Keep for Nanny to celebrate their 10th anniversary is ready for your review. Please read, edit if you'd like, and approve your own words using this same private link. We'll record when everyone has approved.\n\n${pending.url}`;
+      await waitFor(()=>expect(share).toHaveBeenCalledWith({text:message}));
+      fireEvent.click(screen.getByRole("button",{name:"Copy invitation"}));
+      await waitFor(()=>expect(copy).toHaveBeenCalledWith(message));
+    } finally {vi.unstubAllGlobals();}
+  });
   it("requires reapproval when the creator changes assigned words, but recognizes accepted guest edits",()=>{
     const guest={...row("mom","Mom's words",1,true),parts:[{index:1,text:"Mom's own edit"}]};
     expect(matchesReview(project,guest,"mom")).toBe(true);
