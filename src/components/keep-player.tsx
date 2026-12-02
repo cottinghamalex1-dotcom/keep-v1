@@ -261,7 +261,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       unlockGesture.current = null;
       narrationPrime.current = null;
       narrationPriming.current = false;
-      a.pause();
+      if (!a.paused) a.pause();
       if (endingTimer.current) window.clearTimeout(endingTimer.current);
       endingTimer.current = null;
       void controller?.stop();
@@ -408,6 +408,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const openingDedication = openingMessage?.trim() || "";
   const openingTransitioning = cinematicOpening && (voiceStarted || elapsedSeconds >= introSeconds - KEEP_OPENING_PHOTO_FADE_SECONDS);
   const openingTextVisible = cinematicOpening && openingMusicStarted && !openingTransitioning;
+  const preparingNarration = () => !voiceStartedRef.current && (narrationPriming.current || narrationPrime.current !== null);
   const activeCue = captionAtTime(playbackCues, audioTime, masterDuration || audioDuration);
   // A real recording must never display demo captions as a fallback.
   const captionText = audioUrl ? (voiceStarted && !voiceEnded ? activeCue?.text ?? "" : "") : (scene >= 0 ? words[scene % words.length] : "");
@@ -417,10 +418,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsVisible) setControlsVisible(false);
     else showControls();
   }}>
-    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (!voiceStartedRef.current) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
+    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (preparingNarration()) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
-      onPlaying={() => {if (!voiceStartedRef.current) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (voiceStartedRef.current) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (!voiceStartedRef.current) return; const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
+      onPlaying={() => {if (preparingNarration()) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration()) return; const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
