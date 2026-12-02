@@ -26,6 +26,6 @@ export function deliveryEmail(recipientName: string | null | undefined) {
   const forWhom = safeName ? " for " + safeName : "";
   return {
     subject: "Your Keep has been delivered",
-    text: "Good news — the shipment containing your Keep" + forWhom + " has been confirmed delivered.\n\nYou poured something meaningful into this gift. You can check your Keep account to see when the viewing experience is first opened.\n\nhttps://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.",
+    text: "Good news — the shipment containing your Keep" + forWhom + " has been confirmed delivered.\n\nYou poured something meaningful into this gift. You can check your Keep account to see when the viewing experience is first opened.\n\nhttps://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.",
   };
 }

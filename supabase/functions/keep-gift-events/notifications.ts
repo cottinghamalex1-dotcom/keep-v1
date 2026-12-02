@@ -19,5 +19,5 @@ export const readyEmail = () => ({
 });
 export const firstOpenEmail = () => ({
   subject: "Your Keep has been experienced",
-  text: "A little moment worth celebrating: someone opened your gift and began experiencing the Keep you created.\n\nSee your gift activity in My Keeps: https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.\nKeep",
+  text: "A little moment worth celebrating: someone opened your gift and began experiencing the Keep you created.\n\nSee your gift activity in My Keeps: https://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.\nKeep",
 });
