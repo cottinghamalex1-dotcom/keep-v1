@@ -131,7 +131,7 @@ async function notifyCollaborationComplete(invite:Invite):Promise<boolean> {
   if(!user?.email){await release();return false;}
   const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json","Idempotency-Key":`keep-complete-${keep.id}`},
     body:JSON.stringify({from,to:[user.email],subject:`Everyone has finished their part for ${invite.recipient_name} · Keep`,
-      text:`Everyone has recorded their words for your Keep for ${invite.recipient_name}.\n\nOpen Keep and choose "Bring our stories together": https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.`})});
+      text:`Everyone has recorded their words for your Keep for ${invite.recipient_name}.\n\nOpen Keep and choose "Bring our stories together": https://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.`})});
   if(!response.ok){console.error("Keep completion notification failed",response.status);await release();return false;}
   return true;
   }catch(problem){await release();throw problem;}
@@ -152,7 +152,7 @@ async function ownedKeep(keepId: string, ownerId: string) {
 function publishedFilmStatus(project:unknown):FilmStatus {
   return project ? "ready" : "not-started";
 }
-const invitationUrl = (token: string) => `https://keep-v1.vercel.app/contribute?invite=${token}`;
+const invitationUrl = (token: string) => `https://app.mykeepcard.com/contribute?invite=${token}`;
 const reusableUrl = async (invite: Pick<Invite, "id" | "token_hash">) =>
   invitationUrl(await reusableInviteToken(invite.id, invite.token_hash, inviteSigningKey));
 async function loadInvite(token: string, allowExpired = false): Promise<Invite | null> {
@@ -186,8 +186,8 @@ async function notifyOwner(invite: Invite, type:"voice"|"media"="voice") {
     body:JSON.stringify({
       from,to:[user.email],subject,
       text:type==="media"
-        ? `${invite.contributor_name} sent moments for your Keep for ${invite.recipient_name}.\n\nOpen your creation and choose the remote contributions area to review and add the photos or videos: https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.`
-        : `${invite.contributor_name} has finished their voice recording for your Keep for ${invite.recipient_name}.\n\nOpen Keep, choose your creation, and collect the recording: https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.`
+        ? `${invite.contributor_name} sent moments for your Keep for ${invite.recipient_name}.\n\nOpen your creation and choose the remote contributions area to review and add the photos or videos: https://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.`
+        : `${invite.contributor_name} has finished their voice recording for your Keep for ${invite.recipient_name}.\n\nOpen Keep, choose your creation, and collect the recording: https://app.mykeepcard.com/my-keeps\n\nSome things are worth keeping.`
     })
   });
   if(!response.ok) {
