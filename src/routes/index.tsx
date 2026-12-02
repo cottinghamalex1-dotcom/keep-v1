@@ -1111,7 +1111,8 @@ function KeepApp() {
           const localBlob=await getBlob(local.audioId);
           if(localBlob?.size) {blobs.push(localBlob);imported.push(local);setVoiceSaveProgress({ stage: "collecting", completed: blobs.length, total: speakingPartCount });continue;}
         }
-        const remote=recordings.find(item=>item.paragraphIndex===index && item.contributorId===contributorId && (item.textFingerprint===paragraph || (project.collaborativeCreative&&item.originalText===paragraph)));
+        const sourceIndex=project.independentContributions?project.contributionSourceIndexes?.[index]:index;
+        const remote=recordings.find(item=>item.paragraphIndex===sourceIndex && item.contributorId===contributorId && (item.textFingerprint===paragraph || (!project.independentContributions&&project.collaborativeCreative&&item.originalText===paragraph)));
         if(!remote) throw new Error(`Still waiting for ${speakerName(index)}'s recording of part ${index+1}.`);
         const response=await fetch(remote.signedUrl,{referrerPolicy:"no-referrer"});
         if(!response.ok) throw new Error(`Couldn't download ${speakerName(index)}'s audio. Try again.`);
@@ -1532,7 +1533,7 @@ function KeepApp() {
           ...(media.purpose!=="selfie"&&media.framing?media.framing:{}),
           ...(media.kind==="video" && media.durationSec ? {videoDurationSec:media.durationSec} : {}),
           ...(media.purpose==="selfie"?{
-            isSelfie:true,blobId:id,selfiePartIndex:media.paragraphIndex??0,
+            isSelfie:true,blobId:id,selfiePartIndex:project.independentContributions?Math.max(0,project.paragraphSpeakers?.findIndex((speaker,i)=>speaker===media.contributorId&&project.contributionSourceIndexes?.[i]===media.paragraphIndex)??-1):media.paragraphIndex??0,
             videoDurationSec:media.durationSec??7,videoStartSec:0
           }:{}),
           displayDurationSec:media.kind==="video"?Math.max(.01,Math.min(media.purpose==="selfie"?300:KEEP_VIDEO_MAX_SECONDS,
@@ -2347,9 +2348,9 @@ function KeepApp() {
       <KeepHeartAndFeelings intent={project.intent} selected={project.recipientFeelings ?? []}
         forSelf={project.relationship === "Myself"} dictating={dictating && dictationTargetRef.current === "intent"}
         onIntentChange={(intent) => patch({ intent })} onToggleDictation={() => toggleDictation("intent")}
-        onFeelingsChange={(recipientFeelings) => patch({ recipientFeelings })} onContinue={() => go(project.voiceMode==="together"?"collaboration":"path")} />
+        onFeelingsChange={(recipientFeelings) => patch({ recipientFeelings })} onContinue={() => {if(project.voiceMode==="together"&&!project.collaborativeCreative&&!project.messageParagraphs.length&&!project.contributors?.some(p=>p.story)){patch({independentContributions:true,collaborativeCreative:true,voiceRecordingLocation:"remote"});}go(project.voiceMode==="together"?"collaboration":"path");}} />
     </>}
-    {screen === "collaboration" && <KeepCreativeCollaboration project={project} renderHeader={(onBack,helpMenu)=>top(undefined,onBack,<>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{helpMenu}</>)} onChange={patch} onComplete={change=>{patch(change);setActiveParagraph(0);go("message");}}/>}
+    {screen === "collaboration" && <KeepCreativeCollaboration project={project} renderHeader={(onBack,helpMenu)=>top(undefined,onBack,<>{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{helpMenu}</>)} onChange={patch} onComplete={change=>{patch(change);setActiveParagraph(0);go(change.independentContributions?"remoteInvite":"message");}}/>}
     {screen === "path" && <>{top("05 / 05")}<div className="px-7 pt-11">
       {title("The heart of it", "What do you want to say?")}
       <div className="keep-creator-path-options grid grid-cols-1 gap-3">
