@@ -23,7 +23,7 @@ export function KeepRemoteCreativeGuest({token,invite,onUpdate,onRefresh,onRetur
     setDraftBusy(true);setDraftError("");
     try{
       const current=latestStory.current;
-      const paragraphs=current.written?.trim()?[current.written.trim()]:[await fetchPersonalContribution({recipientName:invite.recipientName,relationship:current.relationship,occasion:invite.occasion??"",occasionDetail:invite.occasionDetail??"",intent:invite.sharedIntent??"",recipientFeelings:invite.sharedFeelings??[],answers:current.answers},{id:"personal",name:invite.contributorName,story:current},remoteContributionCount(invite))];
+      const paragraphs=current.written?.trim()?[current.written.trim()]:await fetchPersonalContribution({recipientName:invite.recipientName,relationship:current.relationship,occasion:invite.occasion??"",occasionDetail:invite.occasionDetail??"",intent:invite.sharedIntent??"",recipientFeelings:invite.sharedFeelings??[],answers:current.answers},{id:"personal",name:invite.contributorName,story:current},remoteContributionCount(invite));
       if(!paragraphs.length||paragraphs.length>6||paragraphs.some(p=>p.length>6500||!p.trim()||/^(q|question|a|answer)\s*[:\-]/im.test(p)))throw new Error("We couldn’t prepare your words. Your answers are saved. Please try again.");
       await saveRemoteSelfDraft(token,paragraphs.map((text,index)=>({index,text})));
       onUpdate(await resolveRemoteInvitation(token));
