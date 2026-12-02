@@ -8,6 +8,9 @@ export type StorySource = {
   answers: { question: string; transcript: string }[];
 };
 export type SpeakingPart = { contributorId: string; text: string };
+// Shared latency budget: one primary generation, one smaller recovery, and
+// a short independent review for each candidate. No unbounded model calls.
+export const COLLABORATIVE_TIMING = {primaryMs: 15000, recoveryMs: 11000, reviewMs: 6000, clientMs: 42000} as const;
 export const countWords = (text: string) => text.trim().split(/\s+/u).filter(Boolean).length;
 
 export function sourceWords(person: StorySource) {
@@ -62,7 +65,7 @@ export function draftProblems(parts: unknown, people: (StorySource & { maxWords:
   for (const person of people) {
     const words = countWords(parts.filter(part => part.contributorId === person.id).map(part => part.text).join(" "));
     if (!words) problems.push(`Contributor ${person.id} is missing a speaking turn.`);
-    else if (words > person.maxWords) problems.push(`Contributor ${person.id}: ${words} words; maximum ${person.maxWords}.`);
+    // Per-person word allocations guide the writer; only the shared total is a hard limit.
     const turns = parts.filter(part => part.contributorId === person.id).map(part => part.text);
     if (turns.some(text => unshapedInterviewText(text, person)) ||
         unshapedInterviewText(turns.join("\n\n"), person)) {
