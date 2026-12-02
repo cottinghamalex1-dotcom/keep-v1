@@ -14,10 +14,13 @@ describe("private group progress projection",()=>{
   it("only returns names and explicit stage/count fields, with correct exact recording fingerprint",()=>{
     const result=collaborationProgress(draft,invites,[{invite_id:"invite-guest",paragraph_index:1,text_fingerprint:"Edited guest script"}],"other")!;
     expect(result.people).toEqual([
-      {name:"Alex",isCreator:true,isYou:false,memories:"submitted",approval:"approved",recording:"locked",recordingsSaved:0,recordingsTotal:1},
+      {name:"Alex",isCreator:true,isYou:false,memories:"submitted",approval:"approved",recording:"pending",recordingsSaved:0,recordingsTotal:1},
       {name:"Mom",isCreator:false,isYou:false,memories:"submitted",approval:"approved",recording:"complete",recordingsSaved:1,recordingsTotal:1},
       {name:"Hannah",isCreator:false,isYou:true,memories:"in-progress",approval:"pending",recording:"locked",recordingsSaved:0,recordingsTotal:1},
     ]);
+    // Approved contributors can record independently, even while another person is pending.
+    expect(result.people[0]?.recording).toBe("pending");
+    expect(result.people[2]?.recording).toBe("locked");
     expect(JSON.stringify(result)).not.toMatch(/secret|script|invite-|contributor_id|token|file_path/);
   });
   it("never reports changed words as approved or counts a stale recording",()=>{
