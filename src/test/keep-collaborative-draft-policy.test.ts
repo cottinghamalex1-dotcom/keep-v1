@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { allocateStoryBudgets, draftProblems, sourceDraft, unshapedInterviewText } from "../../supabase/functions/keep-ai/collaborative-draft-policy";
+import { allocateStoryBudgets, draftProblems, sourceDraft, unshapedInterviewText, COLLABORATIVE_TIMING } from "../../supabase/functions/keep-ai/collaborative-draft-policy";
 
 const people = [
   { id: "alex", name: "Alex", relationship: "husband", written: "Thank you for always supporting us.", answers: [] },
@@ -52,5 +52,18 @@ describe("spoken transcript quality", () => {
   });
   it("allows an already complete authentic written contribution", () => {
     expect(unshapedInterviewText(people[1]!.written, people[1]!)).toBe(false);
+  });
+});
+
+describe("collaborative latency safeguards", () => {
+  it("keeps the full server retry budget inside one browser request", () => {
+    const {primaryMs,recoveryMs,reviewMs,clientMs}=COLLABORATIVE_TIMING;
+    expect(primaryMs+recoveryMs+reviewMs*2).toBeLessThan(clientMs);
+    expect(clientMs).toBeLessThan(45000);
+  });
+  it("does not reject a complete script over one speaker's guideline when the combined length fits", () => {
+    const sources=allocateStoryBudgets(people,350);
+    const parts=[{contributorId:"alex",text:Array.from({length:sources[0]!.maxWords+3},()=>"word").join(" ")},{contributorId:"diane",text:"I am proud of you."},{contributorId:"mark",text:"You are loved."}];
+    expect(draftProblems(parts,sources,350)).toEqual([]);
   });
 });
