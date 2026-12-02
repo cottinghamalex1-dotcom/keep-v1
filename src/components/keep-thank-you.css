@@ -1,4 +1,4 @@
-/* A quiet, optional gesture; the film and its replay remain the focus. */
+/* The return-cover shortcut stays quiet; the completion screen uses its own primary action. */
 .keep-thank-you-link {
   display: flex;
   min-height: 44px;
@@ -24,7 +24,7 @@
   outline: 2px solid #796350;
   outline-offset: 3px;
 }
-.keep-thank-you-link--first-watch {
+.keep-thank-you-link.keep-thank-you-link--first-watch {
   animation: keep-thank-you-appear 850ms ease-out 1000ms both;
 }
 @keyframes keep-thank-you-appear {
@@ -32,7 +32,7 @@
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .keep-thank-you-link--first-watch { animation: none; }
+  .keep-thank-you-link.keep-thank-you-link--first-watch { animation: none; }
 }
 .keep-thank-you-sms {
   display: flex;

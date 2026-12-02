@@ -24,7 +24,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
 
 describe("recipient thank you", () => {
-  it("appears quietly only after the first completed watch, and stays on the return menu", async () => {
+  it("puts gratitude first on every completed watch, with separate exploration and direct replay actions", async () => {
     const view = render(<KeepRecipientExperience {...props}/>);
     await act(async () => {});
     expect(prompt()).not.toBeInTheDocument();
@@ -34,21 +34,40 @@ describe("recipient thank you", () => {
     finish(view.container);
     expect(prompt()).toHaveClass("keep-thank-you-link--first-watch");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", {name: "Experience it again"})).toBeEnabled();
+    const explore = screen.getByRole("button", {name: "Experience it in a new way"});
+    const replay = screen.getByRole("button", {name: "Watch it again"});
+    expect(prompt()).toHaveClass("keep-completion-replay--primary");
+    expect(explore).toHaveClass("keep-completion-replay--secondary");
+    expect(replay).toHaveClass("keep-completion-replay--tertiary");
+    expect(within(replay.closest("footer")!).getAllByRole("button")).toEqual([prompt(), explore, replay]);
     expect(localStorage.getItem(thankYouKey)).toBe("1");
-    fireEvent.click(screen.getByRole("button", {name: "Experience it again"}));
+    fireEvent.click(prompt()!);
+    expect(screen.getByRole("dialog", {name: "A little thank you."})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name: "Close"}));
+    fireEvent.click(explore);
     expect(prompt()).toBeEnabled();
-    expect(prompt()).not.toHaveClass("keep-thank-you-link--first-watch");
+    expect(prompt()).not.toHaveClass("keep-completion-replay--primary");
+    expect(screen.getByRole("button", {name: "Hear their words"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: "Read their letter"})).toBeEnabled();
+    expect(screen.getByRole("button", {name: "Revisit the moments"})).toBeEnabled();
     start();
     expect(prompt()).not.toBeInTheDocument();
     finish(view.container);
-    expect(prompt()).not.toBeInTheDocument();
+    expect(prompt()).toHaveClass("keep-completion-replay--primary");
+    expect(prompt()).not.toHaveClass("keep-thank-you-link--first-watch");
+    vi.mocked(HTMLMediaElement.prototype.play).mockClear();
+    fireEvent.click(screen.getByRole("button", {name: "Watch it again"}));
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    expect(view.container.querySelector("video")?.currentTime).toBe(0);
+    expect(screen.queryByRole("button", {name: "Hear their words"})).not.toBeInTheDocument();
+    finish(view.container);
+    expect(prompt()).toHaveClass("keep-completion-replay--primary");
     view.unmount();
     const revisit = render(<KeepRecipientExperience {...props}/>);
     expect(prompt()).toBeEnabled();
     start();
     finish(revisit.container);
-    expect(prompt()).not.toBeInTheDocument();
+    expect(prompt()).toHaveClass("keep-completion-replay--primary");
   });
 
   it("does not consume the first watch when leaving early, reading, or opening other ways", async () => {
@@ -84,6 +103,13 @@ describe("recipient thank you", () => {
     fireEvent.ended(view.container.querySelector("audio")!);
     expect(prompt()).not.toBeInTheDocument();
     await waitFor(() => expect(prompt()).toHaveClass("keep-thank-you-link--first-watch"), {timeout: 8000});
+    const previousAudio = view.container.querySelector("audio");
+    fireEvent.click(screen.getByRole("button", {name: "Watch it again"}));
+    const replayAudio = view.container.querySelector("audio");
+    expect(replayAudio).toBeInTheDocument();
+    expect(replayAudio).not.toBe(previousAudio);
+    expect(replayAudio?.currentTime).toBe(0);
+    expect(screen.queryByRole("button", {name: "Hear their words"})).not.toBeInTheDocument();
   }, 10000);
 
   it("shows the thank-you shortcut for a previously published Keep opened through My Keeps' View Keep preview, without consuming the recipient's first watch", async () => {
@@ -102,11 +128,12 @@ describe("recipient thank you", () => {
     expect(prompt()).toHaveClass("keep-thank-you-link--first-watch");
     expect(localStorage.getItem(visitKey)).toBeNull();
     expect(localStorage.getItem(thankYouKey)).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name: "Experience it again"}));
+    fireEvent.click(screen.getByRole("button", {name: "Experience it in a new way"}));
     expect(prompt()).toBeEnabled();
     start();
     finish(preview.container);
-    expect(prompt()).not.toBeInTheDocument();
+    expect(prompt()).toHaveClass("keep-completion-replay--primary");
+    expect(prompt()).not.toHaveClass("keep-thank-you-link--first-watch");
     preview.unmount();
     const recipient = render(<KeepPublishedExperience project={project} experienceKey="private-keep" onFirstExperience={vi.fn()}/>);
     await act(async () => {});
