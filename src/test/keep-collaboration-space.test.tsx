@@ -83,7 +83,7 @@ describe("shared collaboration space",()=>{
   });
   it("shows the same group progress to the creator",async()=>{
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:false,people:people.map(p=>({...p,isYou:p.isCreator}))}});
-    render(<KeepOwnerCollaboration keepId="keep-id" recipientName="Grandma"/>);
+    render(<KeepOwnerCollaboration keepId="keep-id" recipientName="Grandma" variant="library"/>);
     fireEvent.click(screen.getByRole("button",{name:"Collaboration space"}));
     expect(await screen.findByRole("article",{name:"Alex (you)"})).toBeInTheDocument();
     expect(fetchOwnerCollaboration).toHaveBeenCalledWith("keep-id");
