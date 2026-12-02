@@ -1507,7 +1507,7 @@ function KeepApp() {
   const importContributorMoments = async (items:RemoteMediaItem[]):Promise<number> => {
     const current = mediaProject.current;
     if (mediaImportLock.current || current.restoreIncomplete) throw new Error("Finish restoring or adding your previous moments first.");
-    const existing=importedContributorMomentIds([...current.memories,...(current.selfieBaseMedia??[]),...(current.selfieVideos??[])]);
+    const existing=importedContributorMomentIds([...current.memories,...(current.selfieVideos??[])]);
     const newItems=items.filter((item,index)=>!existing.has(item.id)&&items.findIndex(other=>other.id===item.id)===index);
     if(!newItems.length)return 0;
     if(newItems.filter(item=>item.kind==="video"&&item.purpose!=="selfie").length>remainingKeepVideos(personalStoryMoments(current)))throw new Error(KEEP_VIDEO_LIMIT_MESSAGE+" Deselect some shared videos and try again.");
@@ -1542,10 +1542,11 @@ function KeepApp() {
       }
       if (mediaProject.current.publicationId !== current.publicationId) throw new Error("This Keep changed while downloading. Reopen the contributor photos.");
       flushSync(() => setProject(old=>{
-        const present=importedContributorMomentIds([...old.memories,...(old.selfieBaseMedia??[]),...(old.selfieVideos??[])]);
+        const present=importedContributorMomentIds([...old.memories,...(old.selfieVideos??[])]);
         const added=staged.filter(item=>!present.has(item.remoteMediaId));
         const selfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie)];
-        const ordinary=[...personalStoryMoments(old),...added.filter(item=>!item.isSelfie)];
+        const restored = importedContributorMomentIds(added);
+        const ordinary=[...personalStoryMoments(old).filter(item=>!item.remoteMediaId||!restored.has(item.remoteMediaId)),...added.filter(item=>!item.isSelfie)];
         return {...old,creationStyle:"memories",selfieVideos:selfies,selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)};
       }));
       if (!saveDraft(mediaProject.current)) toast.warning("Shared moments are in this session. Keep this editor open while the draft backs up.");
