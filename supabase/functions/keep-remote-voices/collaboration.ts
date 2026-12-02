@@ -18,6 +18,10 @@ export type CollaborationProgress = {
   filmStatus?: FilmStatus;
   /** The previous published copy can remain available during a new revision. */
   finishedAvailable?: boolean;
+  /** People who finished words + approval + recording, independently. */
+  completedCount?: number; totalCount?: number;
+  /** True once every person finished; unlocks "Bring our stories together". */
+  allContributionsComplete?: boolean;
 };
 type Part = {index:number;text:string};
 type Person = {id:string;name:string;story?:Story|null};
@@ -31,6 +35,7 @@ export type CollaborationDraft = {
 export type CollaborationInvite = {
   id:string; contributor_id:string; creative_story?:Story|null; script_parts:Part[];
   creative_base_parts?:Part[]|null; script_review_required?:boolean; script_approved_at?:string|null;
+  self_drafted_at?:string|null;
 };
 type Recording = {invite_id:string;paragraph_index:number;text_fingerprint:string};
 type Published = {voiceMode?:string;contributors?:Person[];messageParagraphs?:string[];paragraphSpeakers?:string[]};
@@ -81,8 +86,11 @@ export function collaborationProgress(
   if(!draft?.collaborativeCreative||people.length<2||viewerId&&!people.some(p=>p.id===viewerId))return null;
   const data=people.map((person,index)=>{
     const row=invites.find(invite=>invite.contributor_id===person.id);
-    const parts=currentParts(draft,person.id);
-    const current=!!row&&parts.length>0&&(matches(row.creative_base_parts,parts)||matches(row.script_parts,parts));
+    // Self-drafted words belong to that contributor alone and are current by
+    // definition; legacy creator-assigned words must still match the draft.
+    const selfDrafted=!!row?.self_drafted_at&&row.script_parts.length>0;
+    const parts=selfDrafted?row!.script_parts:currentParts(draft,person.id);
+    const current=!!row&&parts.length>0&&(selfDrafted||matches(row.creative_base_parts,parts)||matches(row.script_parts,parts));
     const approved=current&&!!row?.script_review_required&&!!row.script_approved_at;
     const story=index===0?person.story:row?.creative_story;
     const memories=memoryStatus(story,index>0&&!!row);
@@ -99,6 +107,7 @@ export function collaborationProgress(
       recordingsSaved:saved,recordingsTotal:parts.length};
   });
   const allApproved=data.every(p=>p.approval==="approved");
+  const done=data.map(p=>p.approval==="approved"&&p.memories==="submitted"&&p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal);
   const allRecorded=allApproved&&data.every(p=>p.memories==="submitted"&&p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal);
   // Match the exact locally saved narration signature used by the creator's
   // editor. A selective re-record or changed script must reopen this milestone.
@@ -112,7 +121,10 @@ export function collaborationProgress(
   const creatorStage:CreatorStage=combined
     ? ["card","finalizing","success"].includes(draft.stage??"")?"final-touches":"edit"
     : "combine";
-  return {published:false,creatorStage,...(canViewFinished?{finishedAvailable:true}:{}),people:data.map(p=>({
-    ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":allApproved?"pending":"locked",
+  return {published:false,creatorStage,...(canViewFinished?{finishedAvailable:true}:{}),
+    completedCount:done.filter(Boolean).length,totalCount:data.length,allContributionsComplete:done.every(Boolean),
+    // No global gate: a person may record as soon as their own words are approved.
+    people:data.map(p=>({
+    ...p,recording:p.recordingsTotal>0&&p.recordingsSaved===p.recordingsTotal?"complete":p.recordingsSaved>0?"in-progress":p.approval==="approved"?"pending":"locked",
   }))};
 }

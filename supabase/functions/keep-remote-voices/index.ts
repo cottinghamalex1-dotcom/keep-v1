@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 import { collaborationProgress, publishedMember, type CollaborationDraft, type FilmStatus } from "./collaboration.ts";
+import { ownRecordingUnlocked, parseSelfDraft, selfDraftDecision, personalLengthGuide } from "./independent.ts";
 import { reusableInviteToken, reusableInviteId, verifyReusableInviteToken } from "./invite-links.ts";
 
 const endpoint = Deno.env.get("SUPABASE_URL")!;
@@ -57,6 +58,7 @@ type Invite = {
   upload_attempts: number; expires_at: string; email_sent_at: string | null;
   pending_media?: Record<string,{path:string;mime:string;kind:"image"|"video";name:string;size:number;duration:number|null;purpose?:"moment"|"selfie";paragraphIndex?:number|null;framing?:Framing|null;createdAt:number}>;
   media_upload_attempts?: number; media_email_sent_at?:string|null;
+  self_drafted_at?: string|null;
 };
 type StoredPart = { invite_id: string; paragraph_index: number; text_fingerprint: string;
   file_path: string; content_type: string; size_bytes: number; duration_seconds: number };
@@ -93,18 +95,37 @@ function draftParts(draft:ReviewDraft, id:string):Part[] {
 function matchesDraft(invite:Invite, parts:Part[]) {
   return equalParts(invite.creative_base_parts,parts)||equalParts(invite.script_parts,parts);
 }
+// No global phase gate: each person's recording opens when THEY approve.
 async function recordingUnlocked(invite:Invite):Promise<boolean> {
   if(!invite.script_review_required)return true;
+  if(invite.self_drafted_at)return ownRecordingUnlocked(invite,[]);
   const keep=await ownedKeep(invite.keep_id,invite.owner_id);
   const draft=keep?.draft_project as ReviewDraft|null;
-  if(!draft?.contributors?.length)return false;
+  return ownRecordingUnlocked(invite,draft?draftParts(draft,invite.contributor_id):[]);
+}
+// One completion notice per Keep, only when every person has finished.
+// Claimed atomically first; released if delivery fails (never pretended).
+async function notifyCollaborationComplete(invite:Invite):Promise<boolean> {
+  const keep=await ownedKeep(invite.keep_id,invite.owner_id);
+  const draft=keep?.draft_project as CollaborationDraft|null;
+  if(!keep||!draft?.collaborativeCreative)return false;
   const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",invite.keep_id).eq("owner_id",invite.owner_id);
   if(issue)throw issue;
-  return draft.contributors.every(person=>{
-    const row=(data as Invite[]|null)?.find(i=>i.contributor_id===person.id);
-    const parts=draftParts(draft,person.id);
-    return !!row?.script_review_required&&!!row.script_approved_at&&parts.length>0&&matchesDraft(row,parts);
-  });
+  const rows=(data??[]) as Invite[];
+  const progress=collaborationProgress(draft,rows,await recordingsFor(rows.map(r=>r.id)),undefined);
+  if(!progress?.allContributionsComplete)return false;
+  const key=Deno.env.get("RESEND_API_KEY"), from=Deno.env.get("KEEP_EMAIL_FROM");
+  if(!key||!from)return false;
+  const {data:claimed}=await admin.from("keeps").update({collaboration_complete_notified_at:new Date().toISOString()}).eq("id",keep.id).is("collaboration_complete_notified_at",null).select("id").maybeSingle();
+  if(!claimed)return false;
+  const release=()=>admin.from("keeps").update({collaboration_complete_notified_at:null}).eq("id",keep.id);
+  const {data:{user}}=await admin.auth.admin.getUserById(invite.owner_id);
+  if(!user?.email){await release();return false;}
+  const response=await fetch("https://api.resend.com/emails",{method:"POST",headers:{"Authorization":`Bearer ${key}`,"Content-Type":"application/json"},
+    body:JSON.stringify({from,to:[user.email],subject:`Everyone has finished their part for ${invite.recipient_name} · Keep`,
+      text:`Everyone has recorded their words for your Keep for ${invite.recipient_name}.\n\nOpen Keep and choose "Bring our stories together": https://keep-v1.vercel.app/my-keeps\n\nSome things are worth keeping.`})});
+  if(!response.ok){console.error("Keep completion notification failed",response.status);await release();return false;}
+  return true;
 }
 async function ownerUser(req: Request) {
   const bearer=req.headers.get("Authorization");
@@ -264,7 +285,7 @@ Deno.serve(async req => {
         if(prior?.script_review_required&&!creative){
           if(!matchesDraft(prior,parts))return error("Your script has changed. Return to transcript review first.",409);
           if(release)return answer({released:true});
-          if(!await recordingUnlocked(prior))return error("Everyone needs to approve their own words before recording.",409);
+          if(!await recordingUnlocked(prior))return error("This person needs to approve their own words before recording.",409);
           if(new Date(prior.expires_at).getTime()<=Date.now()){
             const expiresAt=new Date(Date.now()+30*86400*1000).toISOString();
             const {error:renewError}=await admin.from("keep_remote_invites").update({expires_at:expiresAt}).eq("id",prior.id);
@@ -451,7 +472,7 @@ Deno.serve(async req => {
         totalWordCount:(allWords||fallbackWords).trim().match(/\S+/gu)?.length??0,
         creativeStory:invite.creative_story??null,
         ...(invite.creative_story ? {sharedIntent:small(draft?.intent,500),sharedFeelings:Array.isArray(draft?.recipientFeelings)?draft.recipientFeelings.filter(f=>typeof f==="string").slice(0,14).map(f=>small(f,40)):[],occasionDetail:small(draft?.occasionDetail,160)} : {}),
-        reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null, recordingUnlocked:await recordingUnlocked(invite),
+        reviewRequired:!!invite.script_review_required, approvedAt:invite.script_approved_at??null, recordingUnlocked:await recordingUnlocked(invite), selfDrafted:!!invite.self_drafted_at, lengthGuide:personalLengthGuide(Math.max(1,contributors.length)),
         parts:invite.script_parts.map(part=>({...part,completed:complete.includes(part.index)}))
       });
     }
@@ -463,6 +484,19 @@ Deno.serve(async req => {
       const {data,error:writeError}=await admin.from("keep_remote_invites").update({creative_story:story}).eq("id",invite.id).eq("token_hash",invite.token_hash).eq("script_parts","[]").eq("creative_story",JSON.stringify(invite.creative_story)).select("id").maybeSingle();
       if(writeError||!data)return error("Your words could not be saved. Refresh and try again.",409);
       return answer({story});
+    }
+    if(action==="self-draft"){
+      // A contributor's own polished transcript, generated in their sitting.
+      const parts=parseSelfDraft(body.parts);
+      if(!parts)return error("Your words couldn't be prepared. Please try again; your answers are saved.",422);
+      const decision=selfDraftDecision(invite,parts,recordings.length>0,Object.keys(invite.pending_uploads??{}).length>0);
+      if(decision==="unchanged")return answer({saved:true});
+      if(decision==="locked")return error("Your words are already approved or recorded. Refresh your invitation.",409);
+      const {data:changed,error:writeError}=await admin.from("keep_remote_invites").update({
+        script_parts:parts,creative_base_parts:parts,script_review_required:true,script_approved_at:null,self_drafted_at:new Date().toISOString(),
+      }).eq("id",invite.id).eq("token_hash",invite.token_hash).eq("script_parts",JSON.stringify(invite.script_parts)).is("script_approved_at",null).eq("pending_uploads","{}").select("id").maybeSingle();
+      if(writeError||!changed)return error("Your words changed on another device. Refresh and try again.",409);
+      return answer({saved:true});
     }
     if(action==="review-parts"){
       if(!invite.creative_base_parts||!invite.script_parts.length)return error("Your words are not ready for review.",409);
@@ -531,7 +565,7 @@ Deno.serve(async req => {
       return answer({saved:true,mediaId,count:guestMedia.length+1,emailSent});
     }
     if(action==="prepare-upload") {
-      if(!await recordingUnlocked(invite))return error("Everyone needs to approve their words before recording.",409);
+      if(!await recordingUnlocked(invite))return error("Approve your own words before recording.",409);
       const index=Number(body.paragraphIndex);
       const part=scriptPart(invite,index);
       const size=Number(body.size);
@@ -552,7 +586,7 @@ Deno.serve(async req => {
       return answer({signedUrl:signed.signedUrl,path:filePath});
     }
     if(action==="complete-upload") {
-      if(!await recordingUnlocked(invite))return error("Everyone needs to approve their words before recording.",409);
+      if(!await recordingUnlocked(invite))return error("Approve your own words before recording.",409);
       const index=Number(body.paragraphIndex);
       const expected=invite.pending_uploads?.[String(index)];
       const duration=Number(body.durationSec);
@@ -578,7 +612,7 @@ Deno.serve(async req => {
       const finished=completeNow.length===invite.script_parts.length;
       let emailSent=false;
       if(finished) {
-        try { emailSent=await notifyOwner(invite); } catch (problem) {console.error("Email delivery failed",problem);}
+        try { emailSent=await notifyCollaborationComplete(invite); } catch (problem) {console.error("Email delivery failed",problem);}
       }
       return answer({saved:true,allFinished:finished,completed:completeNow.length,total:invite.script_parts.length,emailSent});
     }
