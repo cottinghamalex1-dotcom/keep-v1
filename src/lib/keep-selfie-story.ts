@@ -17,7 +17,7 @@ export const selfieAssets=(items:readonly MediaItem[])=>[...items]
 export function composeSelfieStory(
   ordinary:readonly MediaItem[],selfies:readonly MediaItem[],totalSeconds:number,settings:SelfieSettings={}
 ):MediaItem[]{
-  const media=ordinary.filter(item=>!item.isSelfie);
+  const media=ordinary.filter(item=>!item.isSelfie&&!item.excludedFromAutoFilm);
   const available=selfieAssets(selfies);
   if(!available.length||settings.selfiePresentation==="off")return [...media];
   const presentation=settings.selfiePresentation==="auto"||!settings.selfiePresentation
