@@ -28,8 +28,8 @@ describe("Ask Keep AI options and review", () => {
   });
   it("shows estimated timing and requires a choice to apply or discard", () => {
     const props=modal({suggestion:{paragraphs:[paragraph(160),paragraph(160)],changedIndexes:[0,1],note:"Trimmed."}});
-    expect(screen.getByText("3:04")).toBeVisible();
-    expect(screen.getByText("1:50")).toBeVisible();
+    expect(screen.getByText("4:41")).toBeVisible();
+    expect(screen.getByText("2:46")).toBeVisible();
     expect(screen.getByText("Hannah · Paragraph 2 · updated")).toBeVisible();
     expect(props.onApply).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"Use this version"}));
