@@ -84,6 +84,7 @@ function fileRefs(project: KeepProject): string[] {
     ...(project.selfieBaseMedia??[]).filter(m=>m.source==="upload").map(m=>m.blobId??m.id),
     ...project.interviewAnswers.map(a=>a.audioId).filter((v):v is string=>!!v),
     ...(project.finalVoiceRecording?.audioId ? [project.finalVoiceRecording.audioId] : []),
+    ...(project.finalVoiceRecording?.originalAudioId ? [project.finalVoiceRecording.originalAudioId] : []),
     ...(project.voiceParts ?? []).map(part => part.audioId)
   ]));
 }
@@ -230,6 +231,7 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
   type Need = { id: string; url: string | undefined };
   const needs: Need[] = [
     ...(p.finalVoiceRecording?.audioId ? [{ id: p.finalVoiceRecording.audioId, url: p.finalVoiceRecording.audioUrl }] : []),
+    ...(p.finalVoiceRecording?.originalAudioId && p.finalVoiceRecording.originalAudioId !== p.finalVoiceRecording.audioId ? [{ id: p.finalVoiceRecording.originalAudioId, url: undefined }] : []),
     ...(p.voiceParts ?? []).map(part=>({id:part.audioId,url:part.audioUrl})), 
     ...p.memories.filter((m) => m.source === "upload").map((m) => ({id:m.blobId??m.id,url:m.url})),
     ...(p.selfieVideos??[]).filter(m=>m.source==="upload").map(m=>({id:m.blobId??m.id,url:m.url})),
@@ -302,6 +304,10 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
     const url = urls.get(part.audioId);
     return url ? {...rest,audioUrl:url} : rest;
   });
+  if (p.finalVoiceRecording?.originalAudioId && p.finalVoiceRecording.originalAudioId !== p.finalVoiceRecording.audioId) {
+    const originalUrl = urls.get(p.finalVoiceRecording.originalAudioId);
+    if (originalUrl?.startsWith("blob:")) URL.revokeObjectURL(originalUrl);
+  }
   return {...p,memories,selfieVideos,selfieBaseMedia,interviewAnswers,finalVoiceRecording,voiceParts,
     restoreIncomplete:missing.size>0,restoreMissingCount:missing.size};
 }

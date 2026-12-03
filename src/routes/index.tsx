@@ -81,6 +81,7 @@ import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimi
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
+import { enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, voiceSpansFromParts, type IndividualVoiceSettings } from "@/lib/keep-individual-voice";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings, storePendingMoments, loadPendingMoments, finishPendingMoments, type PendingMomentBatch } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
@@ -1188,7 +1189,8 @@ function KeepApp() {
       const updated = {...old,stage:"recorded",
         memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId:id,audioUrl:URL.createObjectURL(joined.blob),durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
-          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[])),
+          voiceSpans:voiceSpansFromParts(joined.partStarts,project.messageParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]),joined.durationSec)},groupVoiceSignature:groupSignature,captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       if (old.automaticContributorAlignment) Object.assign(updated, contributorStoryLayout(updated, personalStoryMoments(old)) ?? {});
       setVoiceSaveProgress({ stage: "savingDraft" });
       if (!saveDraft(updated)) toast.warning("The combined voice is saved in this session. Keep the editor open while backup completes.");
@@ -1265,7 +1267,8 @@ function KeepApp() {
         memories:(old.memories.length||old.selfieBaseMedia?.length)?composeSelfieStory(personalStoryMoments(old).length?personalStoryMoments(old):withoutSelfieScenes(old.memories),old.selfieVideos??[],joined.durationSec,old):old.memories,
         finalVoiceRecording:{audioId,audioUrl:URL.createObjectURL(joined.blob),
           durationSec:joined.durationSec,mimeType:"audio/wav",demo:false,
-          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]))},
+          speakerHandoffs:speakerHandoffsFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[])),
+          voiceSpans:voiceSpansFromParts(joined.partStarts,reviewedParagraphs.flatMap((p,i)=>p.trim()?[speakerFor(i)]:[]),joined.durationSec)},
         captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
       if (old.automaticContributorAlignment) Object.assign(updated, contributorStoryLayout(updated, personalStoryMoments(old)) ?? {});
       setVoiceSaveProgress({ stage: "savingDraft" });
@@ -1278,6 +1281,67 @@ function KeepApp() {
     }catch(issue){
       toast.error(issue instanceof Error?issue.message:"Couldn't combine the received audio. All recordings are still safely saved.");
     }finally{groupFinishInFlight.current = false;setGroupBusy(false);setVoiceFinalizing(false);}
+  };
+
+  // Individual voice edits always use the saved, unmodified master and exact
+  // paragraph boundaries. Older Keeps derive those boundaries from their
+  // original takes, not from caption or text-duration estimates.
+  const prepareIndividualVoice = async () => {
+    if (!rec?.audioId || rec.demo || !isTogether || !groupReady || project.groupVoiceSignature !== groupSignature)
+      throw new Error("The original speaker recordings must be restored before adjusting individual voices.");
+    if (project.restoreIncomplete) throw new Error("Finish restoring your saved voice recordings first.");
+    const sourceId = rec.originalAudioId ?? rec.audioId;
+    const original = await loadSavedVoiceForCaptionSync(sourceId);
+    const duration = await individualVoiceDuration(original);
+    let spans = rec.voiceSpans;
+    if (!spans?.length) {
+      const parts: Blob[] = [];
+      const speakerIds: string[] = [];
+      for (let i = 0; i < project.messageParagraphs.length; i++) {
+        if (!project.messageParagraphs[i]?.trim()) continue;
+        const part = readyPart(i);
+        if (!part) throw new Error("A saved contributor recording is missing.");
+        parts.push(await loadSavedVoiceForCaptionSync(part.audioId));
+        speakerIds.push(part.contributorId);
+      }
+      const joined = await joinKeepVoiceParts(parts);
+      const handoffs = speakerHandoffsFromParts(joined.partStarts, speakerIds);
+      if (Math.abs(joined.durationSec - duration) > 1 / 24000 ||
+          (rec.speakerHandoffs?.length && (rec.speakerHandoffs.length !== handoffs.length || rec.speakerHandoffs.some((t,i) => Math.abs(t - handoffs[i]!) > 1 / 24000)))) {
+        throw new Error("The exact speaker boundaries of this older recording could not be verified. Your original voice is unchanged.");
+      }
+      spans = voiceSpansFromParts(joined.partStarts, speakerIds, duration);
+    }
+    if (mediaProject.current.publicationId !== project.publicationId || mediaProject.current.finalVoiceRecording?.audioId !== rec.audioId)
+      throw new Error("This Keep changed. Reopen the voice adjustments and try again.");
+    return { original, sourceId, spans };
+  };
+  const applyIndividualVoice = async (contributorId: string, settings: IndividualVoiceSettings) => {
+    if (captionSyncing || publishingLock.current || !rec?.audioId) throw new Error("Wait until the current save or caption sync finishes.");
+    const { original, sourceId, spans } = await prepareIndividualVoice();
+    const current = sourceId === rec.audioId ? original : await loadSavedVoiceForCaptionSync(rec.audioId);
+    const normalized = normalizeIndividualVoice(settings);
+    const enhanced = await enhanceIndividualVoice(current, original, spans, contributorId, normalized);
+    if (!(await putBlob(sourceId, original))) throw new Error("The original voice could not be backed up. No edits were saved.");
+    const id = newId("voice-enhanced-" + project.publicationId);
+    if (!(await putBlob(id, enhanced))) throw new Error("Not enough device storage to save these adjustments. The original is safe.");
+    const latest = mediaProject.current;
+    if (!mediaMounted.current || latest.publicationId !== project.publicationId || latest.finalVoiceRecording?.audioId !== rec.audioId || publishingLock.current) {
+      void deleteBlobs([id]);
+      throw new Error("This Keep changed during the adjustment. No edits were saved.");
+    }
+    const updated = { ...latest, finalVoiceRecording: { ...latest.finalVoiceRecording,
+      audioId: id, audioUrl: URL.createObjectURL(enhanced), mimeType: "audio/wav",
+      originalAudioId: sourceId, voiceSpans: spans,
+      individualVoiceSettings: { ...latest.finalVoiceRecording.individualVoiceSettings, [contributorId]: normalized }
+    }};
+    // Never re-transcribe just because sound quality changed. Every PCM frame
+    // and all caption/scene timestamps are preserved; a new audio identity
+    // triggers the ordinary publish/render revision when the creator saves.
+    setProject(updated);
+    if (!saveDraft(updated)) toast.warning("Voice adjusted in this session. Keep the editor open until your draft is backed up.");
+    releaseUrls([latest.finalVoiceRecording.audioUrl]);
+    toast.success("Individual voice adjusted. The other voices and captions are unchanged.");
   };
 
   const retryCaptionSync = async (troubleshooting = false): Promise<boolean> => {
@@ -3251,6 +3315,14 @@ function KeepApp() {
         onTone={(tone) => { patchMix({ voiceTone: tone }); if (!editorPlaying && !!rec?.audioUrl && !rec.demo) startEditorPreview(); }}
         onVolume={(kind,value) => patch(kind === "voice" ? {voiceVolume:value} : {musicVolume:value})}
         onMix={patchMix}
+        individualVoices={isTogether && rec?.audioId && !rec.demo ? {
+          contributors: (project.contributors ?? []).filter(c => (project.voiceParts ?? []).some(p => p.contributorId === c.id)).map(({ id, name }) => ({ id, name })),
+          settings: rec.individualVoiceSettings ?? {},
+          disabled: captionSyncing || project.restoreIncomplete || !groupReady || project.groupVoiceSignature !== groupSignature,
+          onOpen: () => { setEditorPlaying(false); editorAudioRef.current?.pause(); void editorMixRef.current?.pause().catch(() => undefined); stopMusicSample(); stopVoiceSample(); setMusicSampling(""); },
+          onPreview: async (id, settings) => { const { original, spans } = await prepareIndividualVoice(); return previewIndividualVoice(original, spans, id, settings); },
+          onApply: applyIndividualVoice,
+        } : undefined}
         onRemoteManage={isTogether && project.voiceRecordingLocation==="remote" ? ()=>{
           setEditorPlaying(false);setEditorExpanded(false);setEditorPanel(null);
           setReturnToEditorAfterRecording(true);go("remoteInvite");
