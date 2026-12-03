@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Play, RotateCcw, Wrench, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, List, Search, Play, RotateCcw, Wrench, X } from "lucide-react";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { CaptionCue } from "@/lib/keep-project";
 import { CAPTION_SIZE_MIN, CAPTION_SIZE_MAX, CAPTION_SIZE_DEFAULT, normalizeCaptionSize, captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
 
 type Props = {
-  advanced?: boolean;
+  advanced?: boolean; playing?: boolean; onPause?: () => void;
   cues: CaptionCue[]; time: number; style: string; position: "top" | "middle" | "bottom";
   maxLines: number; captionSize?: number | undefined; wordsPerCue: number; syncing: boolean; syncError: boolean;
   timingEstimated: boolean; hasSplitPhraseTiming?: boolean; hasVoice: boolean; canRestore: boolean;
@@ -20,7 +21,7 @@ type Props = {
 };
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-export function KeepCaptionEditor({ advanced,
+export function KeepCaptionEditor({ advanced, playing = false, onPause,
   cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasSplitPhraseTiming, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
   onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync, onTroubleshoot, troubleshooting,
@@ -28,9 +29,30 @@ export function KeepCaptionEditor({ advanced,
   const size = normalizeCaptionSize(captionSize);
   const [moreStyles, setMoreStyles] = useState(false);
   const [confirmResync, setConfirmResync] = useState(false);
-  const current = cues.reduce((last, cue, index) => time + .01 >= cue.start ? index : last, 0);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<{ index: number; seek: number } | null>(null);
+  const currentRow = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const clockIndex = cues.reduce((last, cue, index) => time + .01 >= cue.start ? index : last, 0);
+  // An explicit section selection wins over overlapping or identical provider
+  // timestamps. While playing, follow the real narration clock instead.
+  const current = !playing && picked && cues[picked.index] && Math.abs(time - picked.seek) < .005 ? picked.index : clockIndex;
+  useEffect(() => {
+    if (playing || (picked && Math.abs(time - picked.seek) >= .005)) setPicked(null);
+  }, [time, playing, picked]);
   const selected = cues[current];
-  const choose = (index: number) => { const cue = cues[index]; if (cue) onSeek(cue.start + .02); };
+  const choose = (index: number) => {
+    const cue = cues[index];
+    if (!cue) return;
+    const seek = cue.start + Math.min(.02, Math.max(0, (cue.end - cue.start) / 2));
+    setPicked({ index, seek });
+    onSeek(seek);
+  };
+  const matches = useMemo(() => !pickerOpen ? [] : cues.map((cue, index) => ({ cue, index })).filter(({ cue, index }) => {
+    const term = query.trim().toLowerCase();
+    return !term || cue.text.toLowerCase().includes(term) || format(cue.start).includes(term) || String(index + 1) === term || `#${index + 1}` === term;
+  }), [cues, query, pickerOpen]);
   const changeGrouping = (words: number) => {
     if (words === wordsPerCue) return;
     if (cues.length && !window.confirm("Changing caption length will rebuild caption segments and replace manual text edits. Continue?")) return;
@@ -80,6 +102,40 @@ export function KeepCaptionEditor({ advanced,
       <div className="mb-2 flex items-center justify-between text-[12px] font-medium text-[#F5E5D1]">
         <label htmlFor="keep-current-caption">Edit spoken words</label><span className="tabular-nums text-[#D7C2A6]">{current + 1} / {cues.length}</span>
       </div>
+      <Dialog open={pickerOpen} onOpenChange={open => {
+        setPickerOpen(open); setQuery("");
+        if (open) onPause?.();
+      }}>
+        <DialogTrigger asChild>
+          <button type="button" disabled={syncing} className="mb-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[#A28C72] bg-[#3A3027] px-3 text-sm font-semibold text-[#F2E5D4] disabled:opacity-50">
+            <List className="size-4" aria-hidden="true" /> Browse all captions <ChevronRight className="size-4" aria-hidden="true" />
+          </button>
+        </DialogTrigger>
+        <DialogContent className="flex max-h-[85dvh] w-[calc(100%-24px)] max-w-md flex-col gap-3 rounded-2xl border-[#756554] bg-[#26231F] p-4 text-[#F7F3EB]"
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            const row = currentRow.current;
+            row?.focus({ preventScroll: true });
+            if (row && listRef.current) listRef.current.scrollTop = Math.max(0, row.offsetTop - 60);
+          }}>
+          <DialogTitle className="pr-9 font-display text-2xl">Find a caption</DialogTitle>
+          <DialogDescription className="text-xs text-[#D7C2A6]">Choose any of {cues.length} sections to jump straight to its words and preview.</DialogDescription>
+          <label className="flex min-h-12 shrink-0 items-center gap-2 rounded-xl border border-[#8E7C69] bg-[#1D1B19] px-3">
+            <Search className="size-4 shrink-0 text-[#D7C2A6]" aria-hidden="true" />
+            <input type="search" aria-label="Search captions" placeholder="Search words, time or section #" value={query} onChange={event => { setQuery(event.target.value); if (listRef.current) listRef.current.scrollTop = 0; }} className="min-w-0 flex-1 bg-transparent text-base text-[#F7F3EB] outline-none" />
+          </label>
+          <div ref={listRef} className="relative min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain" aria-label="All caption sections">
+            {matches.map(({cue,index}) => <button key={index} ref={index === current ? currentRow : undefined} type="button"
+              aria-current={index === current ? "true" : undefined} onClick={() => { choose(index); setPickerOpen(false); }}
+              className={`flex min-h-14 w-full items-start gap-3 rounded-lg border px-3 py-3 text-left ${index === current ? "border-[#D2BA99] bg-[#3C322A]" : "border-[#55493F] bg-[#201D1A]"}`}>
+              <span className="shrink-0 text-xs tabular-nums text-[#D7C2A6]">#{index + 1}<span className="mt-1 block">{format(cue.start)}</span></span>
+              <span className="min-w-0 flex-1 break-words text-sm leading-5">{cue.text.trim() || "(Empty caption)"}</span>
+              {index === current && <Check className="mt-0.5 size-4 shrink-0 text-[#D7C2A6]" aria-hidden="true" />}
+            </button>)}
+            {!matches.length && <p className="p-4 text-center text-sm text-[#D7C2A6]">No matching captions. Try a different word or section number.</p>}
+          </div>
+        </DialogContent>
+      </Dialog>
       <textarea id="keep-current-caption" aria-label={`Caption ${current + 1} text`} rows={Math.max(2, Math.ceil(selected.text.length / 28))} value={selected.text}
         onFocus={() => choose(current)} onChange={event => onChangeCaption(current, event.target.value)} className="[field-sizing:content] min-h-[76px] w-full resize-y rounded-lg border border-[#8E7C69] bg-[#1D1B19] px-3 py-2.5 text-base leading-6 text-[#F7F3EB] focus-visible:border-[#DDC29F] focus-visible:outline-1 focus-visible:outline-[#DDC29F]" />
       <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
@@ -121,9 +177,6 @@ export function KeepCaptionEditor({ advanced,
       </summary>
       <div className="space-y-3 border-t border-[#51463E] pt-3">
         {timingEstimated && <p className="text-[11px] leading-5 text-[#DFCCB5]">Caption timing is estimated. You can fine-tune it below.</p>}
-        {cues.length > 1 && <div><p className="mb-2 text-[11px] text-[#D2C2B2]">Jump to a phrase</p><div className="thin-scroll flex gap-2 overflow-x-auto pb-1" aria-label="Caption phrases">
-          {cues.map((cue, i) => <button key={i} type="button" onClick={() => choose(i)} aria-pressed={i === current}
-            className={`max-w-44 shrink-0 truncate rounded-lg border px-3 py-2 text-[11px] ${i === current ? "border-[#D2BA99] bg-[#3C322A]" : "border-[#595047]"}`}>{cue.text.trim() || `Caption ${i + 1}`}</button>)}</div></div>}
         <label className="block text-[11px]">Maximum caption lines
           <select value={maxLines} onChange={event => onChangeLines(Number(event.target.value))} aria-label="Maximum caption lines" className="mt-1.5 min-h-10 w-full rounded-lg border border-[#5D4F44] px-3">
             <option value={1}>1 line</option><option value={2}>2 lines</option><option value={3}>3 lines</option>

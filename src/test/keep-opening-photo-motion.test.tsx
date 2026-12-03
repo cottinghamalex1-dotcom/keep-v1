@@ -100,6 +100,55 @@ describe("opening photo camera continuity", () => {
     expect(container.querySelector('img[decoding="async"]')).toBe(photo);
   });
 
+  it("keeps captions and pre-decoded photos aligned across the first three boundaries of a 78-caption, 29-moment draft", async () => {
+    // Anonymized reproduction of real timing metadata, not the customer's words or media.
+    const duration = 98.6013125;
+    const firstScene = 3.478472896937636;
+    const media = Array.from({length:29}, (_,i) => ({kind:"image" as const,url:`/test-photo-${i}.jpg`,displayDurationSec:i<5?firstScene:(duration-5*firstScene)/24}));
+    const ranges = [[.62,1.68],[1.68,2.74],[3.18,3.9685714286],[3.9685714286,4.56],[4.56,5.46],[5.46,6.36],[6.47,8.28],[8.07,8.66],[9.16,10.090909],[10.090909,11.021818],[11.021818,11.72]];
+    const captions = Array.from({length:78}, (_,i) => {
+      const [start,end] = ranges[i] ?? [12+(i-11)*1.28,Math.min(duration,13.1+(i-11)*1.28)];
+      return {text:`Spoken phrase ${i+1}`,start,end};
+    });
+    const {container} = render(<KeepPlayer name="Friend" from="Creator" year="2026" onExit={()=>{}} audioUrl="blob:timing-repro" audioDuration={duration} media={media} captionCues={captions}/>);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice,"duration",{value:duration,configurable:true});
+    const photo = (i:number) => container.querySelector<HTMLImageElement>(`img[src="/test-photo-${i}.jpg"]`);
+    const currentCaption = () => container.querySelector(".keep-caption-visible")?.textContent;
+    const first = photo(0)!;
+    const second = photo(1)!;
+    expect(second).not.toBeNull(); // actual DOM layer is staged before narration
+    expect(second.parentElement?.style.opacity).toBe("0");
+    await act(async()=>{fireEvent.load(first);fireEvent.load(second);});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds(undefined,false)*1000+100);});
+    voice.currentTime = 3.45;
+    fireEvent.timeUpdate(voice);
+    expect(currentCaption()).toBe("Spoken phrase 3");
+    expect(second.parentElement?.style.opacity).toBe("0");
+    voice.currentTime = 4.05;
+    fireEvent.timeUpdate(voice);
+    expect(currentCaption()).toBe("Spoken phrase 4");
+    expect(photo(1)).toBe(second); // no remount or second decode at the first boundary
+    expect(second.parentElement?.style.opacity).toBe("1");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
+    const third = photo(2)!;
+    expect(third).not.toBeNull();
+    fireEvent.load(third);
+    voice.currentTime = 7.02;
+    fireEvent.timeUpdate(voice);
+    expect(currentCaption()).toBe("Spoken phrase 7");
+    expect(photo(2)).toBe(third);
+    expect(third.parentElement?.style.opacity).toBe("1");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1000);});
+    const fourth = photo(3)!;
+    fireEvent.load(fourth);
+    voice.currentTime = 10.45;
+    fireEvent.timeUpdate(voice);
+    expect(currentCaption()).toBe("Spoken phrase 10");
+    expect(photo(3)).toBe(fourth);
+    expect(fourth.parentElement?.style.opacity).toBe("1");
+  });
+
   it("holds the opening video until narration begins instead of seeking it backward", async () => {
     const {container} = render(<KeepPlayer name="Mom" from="Alex" year="2026" onExit={() => {}}
       recipient audioUrl="blob:video-voice" audioDuration={14} media={[{url:"/first.mp4",kind:"video"}]} />);

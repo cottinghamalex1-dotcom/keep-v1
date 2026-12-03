@@ -43,7 +43,7 @@ type Props = {
 export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = false, style = "Natural", captions = "Reel", subtitle, openingMessage, closingLine, media, audioUrl, audioDuration, lines, captionCues = [], musicMood = "Warm + Nostalgic", voiceMusicBalance = "Balanced", voiceVolume = 60, musicVolume = 60, captionPosition = "bottom", captionLines = 2, captionSize = 100, audioMix, onOpeningFrameReady, externalCinematicOpening = false, startRequested = true, unlockAudioRef, onOpeningProgress, onOpeningBlocked, onPlaybackError, onPlaybackStarted }: Props) {
   const cinematicOpening = !!recipient && !!audioUrl;
   const introSeconds = audioUrl ? keepOpeningLeadSeconds(openingMessage, cinematicOpening) : 0;
-  const [scene, setScene] = useState(0);
+  const [silentScene, setScene] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [muted, setMuted] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -78,6 +78,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // Keep image layers and decode warmups stable across those unrelated rerenders.
   const mediaFingerprint = JSON.stringify(media ?? []);
   const items: PlayerMedia[] = useMemo(() => media?.length ? media : memoryImages.map((url) => ({ url, kind: "image" as const })), [mediaFingerprint]);
+  // The narration sample is the only authored position. A separate scene state
+  // could advance one render ahead of the caption (especially at 4s boundaries).
+  const narrationDuration = masterDuration || audioDuration;
+  const scene = audioUrl ? sceneIndexAt(items, audioTime, narrationDuration) : silentScene;
   const words = lines?.length ? lines : defaultLines;
   // Older published Keeps may have provider timestamps that are in range but unusable.
   // Fix playback timing without changing their narration or caption text.
@@ -95,7 +99,8 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // decoded three large photos in addition to CinematicMedia's warmups, which
   // kept duplicate full-resolution frames in Safari memory for the entire film.
   // Wait for CinematicMedia to confirm the visible first frame instead.
-  useEffect(() => { setMediaReady(false); }, [items]);
+  // Once ready, an updated media manifest must not restart the opening clock
+  // or pause narration while another already-visible photo is being replaced.
 
   const showControls = () => {
     setControlsVisible(true);
@@ -203,28 +208,25 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // Poll the audio's playback position at animation-frame cadence. Never run
   // an independent slideshow timer over a buffered or stalled recording.
   useEffect(() => {
-    if (!startRequested || !audioUrl || !playing || !mediaReady || end || scene < 0) return;
+    if (!startRequested || !audioUrl || !playing || !mediaReady || end) return;
     let raf = 0;
     let lastPublished = -1;
     const tick = () => {
       const element = audio.current;
-      if (element && voiceStartedRef.current && !element.paused) {
+      if (element && voiceStartedRef.current && !element.paused && !element.seeking) {
         const time = element.currentTime;
-        const duration = Number.isFinite(element.duration) && element.duration > 0 ? element.duration : (audioDuration || 1);
         // Sample the actual narration clock with sub-frame caption precision.
         // React updates only when the audio position advances, never on slideshow timers.
         if (lastPublished < 0 || Math.abs(time - lastPublished) >= 0.055) {
           lastPublished = time;
           setAudioTime(time);
         }
-        const index = sceneIndexAt(items, time, masterDuration || duration);
-        setScene((current) => current === index ? current : index);
       }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [startRequested, audioUrl, playing, mediaReady, end, scene < 0, items, masterDuration]);
+  }, [startRequested, audioUrl, playing, mediaReady, end]);
 
   useLayoutEffect(() => {
     const a = audio.current;
@@ -320,7 +322,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         voiceStartedRef.current = true;
         controller.releaseNarration?.();
         setVoiceStarted(true);
-        setScene((current) => current < 0 ? 0 : current);
         void a.play().then(() => { if (!cancelled) setBlocked(false); }).catch(() => {
           // iOS may reject delayed audio.play(). Freeze the soundtrack's
           // envelope so it cannot run ahead of narration while we request a tap.
@@ -371,7 +372,6 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       // An older browser without Web Audio must still be able to hear its Keep.
       voiceStartedRef.current = true;
       setVoiceStarted(true);
-      setScene((current) => current < 0 ? 0 : current);
       void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
       return;
     }
@@ -414,7 +414,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (preparingNarration()) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
-      onPlaying={() => {if (preparingNarration()) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration()) return; const a = e.currentTarget; const d = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : audioDuration || 1; setAudioTime(a.currentTime); setScene((current) => { const index = sceneIndexAt(items, a.currentTime, d); return current < 0 || current === index ? current : index; }); }} />}
+      onPlaying={() => {if (preparingNarration()) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration() || !voiceStartedRef.current || !playing || e.currentTarget.seeking) return; setAudioTime(e.currentTarget.currentTime); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}
