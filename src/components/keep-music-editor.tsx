@@ -59,7 +59,7 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, sampleLo
         {!!otherTracks.length && <div className="grid grid-cols-2 gap-2">
           {otherTracks.map(track => <div key={track.name} className={`flex items-center gap-1.5 rounded-lg border p-2 ${selected === track.name ? "border-[#D2BA99]" : "border-[#554A40]"}`}>
             <button type="button" onClick={() => onSelect(track.name)} className="min-w-0 flex-1 truncate text-left text-[11px]">{track.name}</button>
-            <button type="button" onClick={() => onSample(track.name)} aria-label={`${sampleLoading === track.name ? "Cancel loading" : sampling === track.name ? "Stop" : "Listen to"} ${track.name}`} aria-busy={sampleLoading === track.name} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]">{sampleLoading === track.name ? <Loader2 className="size-3 animate-spin" /> : sampling === track.name ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" />}</button>
+            <button type="button" onClick={() => onSample(track.name)} aria-label={`${sampleLoading === track.name ? "Cancel loading" : sampling === track.name ? "Stop" : "Listen to"} ${track.name}`} aria-busy={sampleLoading === track.name} aria-pressed={sampling === track.name} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]">{sampleLoading === track.name ? <Loader2 className="size-3 animate-spin" /> : sampling === track.name ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" />}</button>
           </div>)}
         </div>}
         {advanced!==false && <>{slider("Voice volume", voiceVolume, "voice")}

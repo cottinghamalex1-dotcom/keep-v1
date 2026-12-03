@@ -78,6 +78,8 @@ export type KeepProject = {
   returnToEditorAfterRecording?: boolean;
   remoteInviteStep?: 0 | 1 | 2;
   remoteReviewFinished?: boolean;
+  /** Only set after the creator explicitly reviewed or declined the shared media. */
+  remoteMediaReviewConfirmed?: boolean;
   /** Short personalized note shown when the NFC card is opened, before playback. */
   openingMessage?: string;
   /** Optional personal final words on the dark film fadeout. */

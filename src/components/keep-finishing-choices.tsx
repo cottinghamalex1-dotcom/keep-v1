@@ -15,11 +15,19 @@ type Props = {
   tracks: Track[];
   looks: Look[];
   previewMedia?: MediaItem | undefined;
+  previewMoments?: readonly MediaItem[];
+  previewPending?: boolean;
+  hasMissingMoments?: boolean;
+  sharedMomentsNotice?: string | undefined;
+  onReviewSharedMoments?: (() => void) | undefined;
+  onReviewPersonalMoments?: () => void;
+  sharedMomentsActionLabel?: string | undefined;
+  onSkipSharedMoments?: (() => void) | undefined;
   musicSampling: string;
   musicSampleLoading?: string;
   voiceSampling: VoiceTone | null;
   hasVoice: boolean;
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   onCaption: (value: string) => void;
   onMusic: (value: string) => void;
   onSample: (value: string) => void;
@@ -57,12 +65,19 @@ function CaptionChoice({ name, note, chosen, onSelect }: { name: string; note: s
   </button>;
 }
 
-export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, musicSampling, musicSampleLoading, voiceSampling, hasVoice, disabled, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
+export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, previewMoments, previewPending, hasMissingMoments, sharedMomentsNotice, onReviewSharedMoments, onReviewPersonalMoments, sharedMomentsActionLabel, onSkipSharedMoments, musicSampling, musicSampleLoading, voiceSampling, hasVoice, disabled, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
   const [moreCaptions, setMoreCaptions] = useState(false);
   const [moreTracks, setMoreTracks] = useState(false);
   const [moreLooks, setMoreLooks] = useState(false);
-  const [failedPreviewUrl, setFailedPreviewUrl] = useState<string | null>(null);
-  const personalPreview = previewMedia?.url && previewMedia.url !== failedPreviewUrl ? previewMedia : undefined;
+  const [failedPreviewUrls, setFailedPreviewUrls] = useState<ReadonlySet<string>>(() => new Set());
+  const moments = (previewMoments ?? (previewMedia ? [previewMedia] : [])).filter(item => item.source === "upload");
+  // Compare every look against the same real image; if one URL cannot decode,
+  // try another personal moment before considering the deliberately photo-free case.
+  const usable = moments.filter(item => item.url && !failedPreviewUrls.has(item.url));
+  const personalPreview = usable.find(item => item.kind === "image") ?? usable[0];
+  const showExample = !moments.length && !previewPending && !hasMissingMoments && !sharedMomentsNotice;
+  const failPreview = (url: string) => setFailedPreviewUrls(previous =>
+    previous.has(url) ? previous : new Set([...previous, url]));
   const featuredTracks = tracks.slice(0, 4);
   const extraTracks = tracks.slice(4);
   const featuredLooks = looks.slice(0, 4);
@@ -110,14 +125,23 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
           <div aria-hidden="true" className="h-2 shrink-0 bg-white" />
           <div className="relative h-24 shrink-0 overflow-hidden bg-gradient-to-br from-[#867769] to-[#DAC8AE]">
             {personalPreview?.kind === "video"
-              ? <video key={personalPreview.url} src={personalPreview.url} muted playsInline preload="metadata" onError={() => setFailedPreviewUrl(personalPreview.url)} className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
-              : <img key={personalPreview?.url ?? examplePhoto} src={personalPreview?.url ?? examplePhoto} alt="" onError={personalPreview ? () => setFailedPreviewUrl(personalPreview.url) : undefined} className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />}
+              ? <video key={personalPreview.url} src={personalPreview.url} muted playsInline preload="metadata" onError={() => failPreview(personalPreview.url)} className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
+              : personalPreview || showExample
+                ? <img key={personalPreview?.url ?? examplePhoto} src={personalPreview?.url ?? examplePhoto} alt="" onError={personalPreview ? () => failPreview(personalPreview.url) : undefined} referrerPolicy="no-referrer" className={`h-full w-full object-cover editor-image-${slug(look.name)}`} />
+                : <div className="flex h-full items-center justify-center px-4 text-center text-xs text-[#F8F3EC]">{previewPending ? "Loading your moments…" : "Preview unavailable"}</div>}
             {chosen && <span className="keep-choice-check absolute right-2 top-2"><Check className="!size-3.5" /></span>}
           </div>
           <div className="px-3 py-3"><span className="block text-[13px] font-medium">{look.name}</span><span className="mt-1 block text-[11px] leading-4 text-muted-foreground">{look.note}</span></div>
         </button>;
       })}</div>
-      {!personalPreview && <p className="mt-2 text-xs text-muted-foreground">Showing an example photo. Your own moments will appear here when available.</p>}
+      {showExample && <p className="mt-2 text-xs text-muted-foreground">Showing an example photo because this Keep has no personal moments.</p>}
+      {previewPending && <p role="status" className="mt-2 text-xs text-muted-foreground">Checking your shared photos and videos…</p>}
+      {!personalPreview && !showExample && !previewPending && !sharedMomentsNotice && <p role="status" className="mt-2 text-xs text-muted-foreground">Your saved moments could not be previewed. Your original uploads have not been replaced. {onReviewPersonalMoments && <button type="button" className="min-h-10 font-semibold underline" onClick={onReviewPersonalMoments}>Review your photos &amp; videos</button>}</p>}
+      {sharedMomentsNotice && <div role="status" className="mt-3 space-y-2 rounded-xl border border-[#D8C5AC] bg-[#FFF9F1] p-3 text-xs leading-5">
+        <p>{sharedMomentsNotice}</p>
+        {onReviewSharedMoments && <button type="button" onClick={onReviewSharedMoments} className="min-h-10 font-semibold underline">{sharedMomentsActionLabel ?? "Review shared moments"}</button>}
+        {onSkipSharedMoments && <button type="button" onClick={onSkipSharedMoments} className="block min-h-10 text-muted-foreground underline">Continue without shared moments</button>}
+      </div>}
       {!!extraLooks.length && <button type="button" onClick={() => setMoreLooks(!moreLooks)} className="mt-3 flex min-h-11 items-center gap-2 text-xs font-medium text-[#6A5849]">{moreLooks ? "Show fewer styles" : "Explore more styles"} <ChevronDown className={`size-4 transition-transform ${moreLooks ? "rotate-180" : ""}`} /></button>}
     </section>
 

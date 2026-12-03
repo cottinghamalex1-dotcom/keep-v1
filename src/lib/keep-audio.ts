@@ -1,10 +1,10 @@
 import { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope, musicBalanceLevel, musicUnderLevel, musicGainPoints, KEEP_VOICE_ATTACK_SECONDS } from "../../supabase/functions/keep-render/composition";
 export { KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, musicEnvelope };
 import type { AudioMix, VoiceTone } from "./keep-project";
-import { normalizeSoundtrack } from "../../supabase/functions/keep-render/soundtrack";
+import { normalizeSoundtrack, soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
 export { MUSIC_FILES } from "../../supabase/functions/keep-render/soundtrack";
 import { claimSoundtrackFocus, releaseSoundtrackFocus, lockOriginalAudioRate } from "./keep-audio-rate";
-import { createSoundtrackTransport, createStandaloneSoundtrack } from "./keep-soundtrack-transport";
+import { createSoundtrackTransport } from "./keep-soundtrack-transport";
 import { createVoiceTreatment } from "./keep-voice-profiles";
 
 export type MusicBalance = "Soft" | "Balanced" | "Full";
@@ -384,62 +384,85 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   };
 }
 
+/** Music auditions are independent of the full-film PCM mixer. Play the exact
+ * bundled original through a native media element on the actual tap: iOS can
+ * otherwise run a Web Audio clock silently, and downloading/decoding a whole
+ * 3–5 minute track before a 12-second audition is unnecessarily fragile. */
 type MusicSampleState = "loading" | "playing" | "idle";
 type MusicSample = {
-  player: ReturnType<typeof createStandaloneSoundtrack>;
-  owner: object;
+  audio: HTMLAudioElement;
   timer: number | null;
+  unlockRate: () => void;
   cancelStartup?: (() => void) | undefined;
-  onState?: ((state: MusicSampleState) => void) | undefined;
+  onState?: ((state: MusicSampleState, error?: string) => void) | undefined;
+  detach: () => void;
 };
 let activeSample: MusicSample | null = null;
-export async function playMusicSample(mood: string, seconds = 9, onState?: (state: MusicSampleState) => void) {
+
+export async function playMusicSample(mood: string, seconds = 9, onState?: (state: MusicSampleState, error?: string) => void) {
   stopMusicSample();
-  const owner = {};
-  // An audition is intentional media playback too. On iOS Web Audio can
-  // report "running" while Silent Mode suppresses its ambient output.
-  // Set the playback category synchronously on the original sample tap.
-  acquirePlaybackSession(owner);
-  let sample: MusicSample;
-  try {
-    const player = createStandaloneSoundtrack(mood, .65, () => {
-      if (activeSample === sample) stopMusicSample();
-    }, seconds);
-    sample = { player, owner, timer: null, onState };
-  } catch (error) {
-    releasePlaybackSession(owner);
-    throw error;
-  }
+  const path = soundtrackPath(mood);
+  if (!path) throw new Error("This music sample is unavailable.");
+  const audio = new Audio(path);
+  audio.preload = "metadata";
+  audio.muted = false;
+  audio.volume = .65;
+  audio.loop = false;
+  const sample: MusicSample = { audio, timer: null, onState, unlockRate: lockOriginalAudioRate(audio), detach: () => {} };
   activeSample = sample;
+  const finish = (error?: string) => {
+    if (activeSample === sample) stopMusicSample(error);
+  };
+  const ended = () => finish();
+  const failed = () => finish("Couldn't load that music sample. Tap play to try again.");
+  const hidden = () => { if (document.hidden) finish(); };
+  audio.addEventListener("ended", ended);
+  audio.addEventListener("pause", ended);
+  audio.addEventListener("error", failed);
+  document.addEventListener("visibilitychange", hidden);
+  sample.detach = () => {
+    audio.removeEventListener("ended", ended);
+    audio.removeEventListener("pause", ended);
+    audio.removeEventListener("error", failed);
+    document.removeEventListener("visibilitychange", hidden);
+  };
+  claimSoundtrackFocus(sample, ended);
+  acquirePlaybackSession(sample);
   sample.onState?.("loading");
+  // Invoke play synchronously, before any await, while Safari has permission.
+  // The timeout and cancellation settle even a stalled native play() promise.
   try {
-    // Resume itself can hang on interrupted mobile audio hardware, before
-    // the transport's existing download/decode deadline even starts.
     const startupDeadline = new Promise<void>((resolve, reject) => {
       sample.cancelStartup = resolve;
-      sample.timer = window.setTimeout(() => reject(new Error("Music preview took too long to start.")), 20000);
+      sample.timer = window.setTimeout(() => reject(new Error("Music is taking too long to load. Tap play to retry.")), 15000);
     });
-    await Promise.race([sample.player.play(), startupDeadline]);
+    await Promise.race([audio.play(), startupDeadline]);
     if (activeSample !== sample) return;
     if (sample.timer !== null) window.clearTimeout(sample.timer);
     sample.cancelStartup = undefined;
     sample.onState?.("playing");
-    sample.timer = window.setTimeout(() => { if (activeSample === sample) stopMusicSample(); }, seconds * 1000);
+    sample.timer = window.setTimeout(ended, Math.max(1, seconds) * 1000);
   } catch (error) {
-    if (activeSample !== sample) return;
-    stopMusicSample();
-    throw error;
+    finish(error instanceof Error && error.message.includes("too long") ? error.message : "Couldn't play that music sample. Tap play to try again.");
   }
 }
-export function stopMusicSample() {
+
+export function stopMusicSample(error?: string) {
   const sample = activeSample;
   if (!sample) return;
   activeSample = null;
   if (sample.timer !== null) window.clearTimeout(sample.timer);
   sample.cancelStartup?.();
-  try { sample.player.stop(); }
-  finally {
-    releasePlaybackSession(sample.owner);
-    sample.onState?.("idle");
+  sample.detach();
+  sample.unlockRate();
+  releaseSoundtrackFocus(sample);
+  try {
+    sample.audio.pause();
+    sample.audio.removeAttribute("src");
+    sample.audio.load();
+  } finally {
+    releasePlaybackSession(sample);
+    if (error) sample.onState?.("idle", error);
+    else sample.onState?.("idle");
   }
 }
