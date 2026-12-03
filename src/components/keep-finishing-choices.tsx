@@ -1,6 +1,6 @@
 import { useState } from "react";
 import examplePhoto from "@/assets/memory-travel.jpg";
-import { ArrowRight, Check, ChevronDown, Pause, Play, Sparkles } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Loader2, Pause, Play, Sparkles } from "lucide-react";
 import { KEEP_VOICE_CHOICES, KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { MediaItem, VoiceTone } from "@/lib/keep-project";
 import { captionLayout, visibleCaptionChoices, isRetiredVisualStyle } from "../../supabase/functions/keep-render/composition";
@@ -16,6 +16,7 @@ type Props = {
   looks: Look[];
   previewMedia?: MediaItem | undefined;
   musicSampling: string;
+  musicSampleLoading?: string;
   voiceSampling: VoiceTone | null;
   hasVoice: boolean;
   disabled?: boolean;
@@ -56,7 +57,7 @@ function CaptionChoice({ name, note, chosen, onSelect }: { name: string; note: s
   </button>;
 }
 
-export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, musicSampling, voiceSampling, hasVoice, disabled, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
+export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voiceTone, tracks, looks, previewMedia, musicSampling, musicSampleLoading, voiceSampling, hasVoice, disabled, onCaption, onMusic, onSample, onStyle, onVoice, onVoiceSample, onCreate }: Props) {
   const [moreCaptions, setMoreCaptions] = useState(false);
   const [moreTracks, setMoreTracks] = useState(false);
   const [moreLooks, setMoreLooks] = useState(false);
@@ -86,13 +87,14 @@ export function KeepFinishingChoices({ captionStyle, musicMood, visualStyle, voi
       <div className="grid grid-cols-2 gap-2.5">{visibleTracks.map((track) => {
         const chosen = track.name === musicMood;
         const sampling = musicSampling === track.name;
+        const loading = musicSampleLoading === track.name;
         return <div key={track.name} className={`keep-choice-bubble keep-finish-music min-w-0 !p-0 ${chosen ? "keep-choice-bubble--selected" : ""}`}>
           <button type="button" className="flex min-h-[92px] min-w-0 flex-1 flex-col items-start justify-center px-3 py-3 text-left" aria-pressed={chosen} onClick={() => onMusic(track.name)}>
             <span className="flex w-full items-start justify-between gap-1"><span className="text-[13px] font-medium leading-5">{track.name}</span>{chosen && <span className="keep-choice-check !size-5 shrink-0"><Check className="!size-3" /></span>}</span>
             <span className="mt-1 text-[11px] leading-4 text-muted-foreground">{track.note.split(" · ").at(-1)}</span>
           </button>
-          <button type="button" aria-label={`${sampling ? "Stop" : "Play"} sample of ${track.name}`} aria-pressed={sampling} onClick={() => onSample(track.name)} className={`mr-3 flex size-10 shrink-0 self-center items-center justify-center rounded-full border ${sampling ? "border-[#6A5849] bg-[#E6DED3]" : "border-border bg-white/60"}`}>
-            {sampling ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
+          <button type="button" aria-label={`${loading ? "Cancel loading" : sampling ? "Stop" : "Play"} sample of ${track.name}`} aria-pressed={sampling} aria-busy={loading} onClick={() => onSample(track.name)} className={`mr-3 flex size-10 shrink-0 self-center items-center justify-center rounded-full border ${sampling ? "border-[#6A5849] bg-[#E6DED3]" : "border-border bg-white/60"}`}>
+            {loading ? <Loader2 className="size-4 animate-spin" /> : sampling ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
           </button>
         </div>;
       })}</div>

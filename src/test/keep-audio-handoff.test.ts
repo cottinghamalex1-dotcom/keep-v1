@@ -519,3 +519,90 @@ it("keeps the narration gate closed on a failed priming attempt and allows a new
   expect(vi.mocked(narration.play)).toHaveBeenCalledTimes(2);
   await mix.stop();
 });
+
+it("auditions music as audible iOS media, not ambient sound, and restores the previous category", async () => {
+  const { FakeAudioContext, sources } = harness();
+  const session = { type: "ambient" };
+  vi.stubGlobal("navigator", { audioSession: session });
+  class PlaybackContext extends FakeAudioContext {
+    constructor(options?: AudioContextOptions) {
+      expect(session.type).toBe("playback");
+      super(options);
+    }
+  }
+  vi.stubGlobal("AudioContext", PlaybackContext);
+  const onState = vi.fn();
+  const preview = playMusicSample("Joyful", 12, onState);
+  expect(session.type).toBe("playback");
+  expect(onState.mock.calls).toEqual([["loading"]]);
+  await preview;
+  expect(sources).toHaveLength(1);
+  expect(onState.mock.calls).toEqual([["loading"], ["playing"]]);
+  stopMusicSample();
+  expect(session.type).toBe("ambient");
+  expect(onState.mock.calls).toEqual([["loading"], ["playing"], ["idle"]]);
+});
+
+it("releases the playback category after a preview expires and resets the UI", async () => {
+  harness();
+  vi.useFakeTimers();
+  try {
+    const session = { type: "auto" }, onState = vi.fn();
+    vi.stubGlobal("navigator", { audioSession: session });
+    await playMusicSample("Piano", 12, onState);
+    await vi.advanceTimersByTimeAsync(12000);
+    expect(session.type).toBe("auto");
+    expect(onState.mock.calls).toEqual([["loading"], ["playing"], ["idle"]]);
+  } finally { vi.useRealTimers(); }
+});
+
+it("times out an iPhone audio context that never resumes and enables retry", async () => {
+  const { FakeAudioContext } = harness();
+  vi.useFakeTimers();
+  try {
+    const session = { type: "auto" }, onState = vi.fn();
+    vi.stubGlobal("navigator", { audioSession: session });
+    class StalledContext extends FakeAudioContext {
+      override resume = vi.fn(() => new Promise<void>(() => {}));
+    }
+    vi.stubGlobal("AudioContext", StalledContext);
+    const preview = playMusicSample("Piano", 12, onState);
+    const rejection = expect(preview).rejects.toThrow("too long");
+    await vi.advanceTimersByTimeAsync(20000);
+    await rejection;
+    expect(session.type).toBe("auto");
+    expect(onState.mock.calls).toEqual([["loading"], ["idle"]]);
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    await playMusicSample("Piano", 12, onState);
+    expect(onState).toHaveBeenLastCalledWith("playing");
+  } finally { stopMusicSample(); vi.useRealTimers(); }
+});
+
+it("a cancelled loading preview never overwrites the newer track's UI or audio session", async () => {
+  const { decode, sources } = harness();
+  const session = { type: "auto" }, first = vi.fn(), second = vi.fn();
+  vi.stubGlobal("navigator", { audioSession: session });
+  let finish!: (value: ReturnType<typeof pcm>) => void;
+  decode.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const preview = playMusicSample("Piano", 12, first);
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  await playMusicSample("Joyful", 12, second);
+  finish(pcm());
+  await preview;
+  expect(sources).toHaveLength(1);
+  expect(first.mock.calls).toEqual([["loading"], ["idle"]]);
+  expect(second.mock.calls).toEqual([["loading"], ["playing"]]);
+  expect(session.type).toBe("playback");
+  stopMusicSample();
+  expect(session.type).toBe("auto");
+});
+
+it("resets the audition state and releases iOS media routing when the selected file fails", async () => {
+  const { fetcher } = harness();
+  const session = { type: "auto" }, onState = vi.fn();
+  vi.stubGlobal("navigator", { audioSession: session });
+  fetcher.mockRejectedValueOnce(new Error("Offline"));
+  await expect(playMusicSample("Cinematic", 12, onState)).rejects.toThrow("Offline");
+  expect(onState.mock.calls).toEqual([["loading"], ["idle"]]);
+  expect(session.type).toBe("auto");
+});
