@@ -283,6 +283,34 @@ function KeepApp() {
   const [recordRestartNonce,setRecordRestartNonce]=useState(0);
   const [selfieBackupOpen, setSelfieBackupOpen] = useState(false);
   const personalMedia = personalStoryMoments(project);
+  const personalPreviewMoments = [...personalMedia, ...(project.selfieVideos ?? [])].filter(item => item.source === "upload");
+  const checkSharedPhotos = hydrated && !viewingDemo && screen === "storyStyle" && usesRemoteRecording(project)
+    && !project.remoteMediaReviewConfirmed && !personalPreviewMoments.some(item => !!item.url) && !!project.publicationId;
+  const [sharedPreview, setSharedPreview] = useState<{ keepId: string; items?: RemoteMediaItem[]; error?: boolean } | null>(null);
+  const [sharedPreviewRetry, setSharedPreviewRetry] = useState(0);
+  useEffect(() => {
+    if (!checkSharedPhotos || !project.publicationId) { setSharedPreview(null); return; }
+    const keepId = project.publicationId;
+    let cancelled = false;
+    setSharedPreview(null);
+    void listRemoteMedia(keepId).then(({ media }) => {
+      if (!cancelled) setSharedPreview({ keepId, items: media.filter(item => item.purpose !== "selfie") });
+    }).catch(() => {
+      if (!cancelled) setSharedPreview({ keepId, error: true });
+    });
+    return () => { cancelled = true; };
+  }, [checkSharedPhotos, project.publicationId, sharedPreviewRetry]);
+  const sharedPreviewResult = checkSharedPhotos && sharedPreview?.keepId === project.publicationId ? sharedPreview : null;
+  const sharedPreviewPending = checkSharedPhotos && !sharedPreviewResult;
+  const sharedPreviewItems = sharedPreviewResult?.items ?? [];
+  const sharedPreviewNotice = sharedPreviewResult?.error
+    ? "We couldn't check your shared moments. Retry before building your Keep."
+    : sharedPreviewItems.length
+      ? `${sharedPreviewItems.length} shared photos or videos are waiting to be added. Review them before building your Keep.`
+      : undefined;
+  // Signed URLs are only shown in the temporary sample, never written into a draft.
+  const finishingPreviewMoments: MediaItem[] = [...personalPreviewMoments,
+    ...sharedPreviewItems.map(item => ({ id: item.id, kind: item.kind, source: "upload" as const, url: item.signedUrl }))];
   const selfieSelected = project.recordingVisualMode === "selfie" && personalMedia.length === 0;
   const [groupBusy, setGroupBusy] = useState(false);
   const [frame, setFrame] = useState(0);
@@ -1389,6 +1417,7 @@ function KeepApp() {
     if (align) void realignContributorPhotos(true);
   };
   const createStory = async () => {
+    if (sharedPreviewPending || sharedPreviewNotice) return;
     const latest = mediaProject.current;
     let moments = personalStoryMoments(latest);
     if (latest.restoreIncomplete || missingReviewedMoments(latest, moments).length || moments.some(item => !item.url)) {
@@ -1886,9 +1915,10 @@ function KeepApp() {
       return;
     }
     try {
-      await playMusicSample(trackName, 12, (state) => {
+      await playMusicSample(trackName, 12, (state, error) => {
         setMusicSampleLoading(state === "loading" ? trackName : "");
         setMusicSampling(state === "playing" ? trackName : "");
+        if (error) toast.error(error);
       });
     } catch {
       toast.error("Music preview could not start. Please tap play again.");
@@ -2757,7 +2787,7 @@ function KeepApp() {
       onBack={()=>{setRemoteFinishHandoff(false);if(project.independentContributions){setScreen("collaboration");return;}setRemoteReviewFinished(false);patch({remoteInviteStep:0});setHistory(h=>[...h,"remoteInvite"]);setScreen("message");}}
       onArrange={order=>{if(!project.independentContributions||project.finalVoiceRecording||project.voiceParts?.length||project.selfieVideos?.length||order.length<2||new Set(order).size!==order.length||order.some(i=>!Number.isInteger(i)||i<0||i>=project.messageParagraphs.length))return;const indexes=project.contributionSourceIndexes??[];if(indexes.length!==project.messageParagraphs.length)return;patch({messageParagraphs:order.map(i=>project.messageParagraphs[i]!),paragraphSpeakers:order.map(i=>speakerFor(i)),contributionSourceIndexes:order.map(i=>indexes[i]!)});}}
       onContinue={()=>{if (personalMedia.length) beginFramingReview("remoteInvite"); else if(returnToEditorAfterRecording || project.memories.length) go("editor"); else go("memories");}}
-      onCombine={combineRemoteVoices} onImportMedia={importContributorMoments} combining={groupBusy}/>}</>}
+      onCombine={combineRemoteVoices} onImportMedia={importContributorMoments} onMediaReviewConfirmed={()=>patch({remoteMediaReviewConfirmed:true})} combining={groupBusy}/>}</>}
     {screen === "recordPrep" && <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#111113]/65 px-4 pb-[max(16px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))] backdrop-blur-[5px]">
       <section role="dialog" aria-modal="true" aria-labelledby="record-tips-title" aria-describedby="record-tips-intro" className="flex max-h-[calc(100dvh-32px)] w-full max-w-[440px] flex-col overflow-hidden rounded-[22px] border border-[#E6DED3] bg-[#F7F5F2] text-[#0B0B0B] shadow-[0_24px_80px_rgba(0,0,0,.35)]">
         <div className="min-h-0 overflow-y-auto px-7 pt-7 sm:px-9 sm:pt-9">
@@ -2979,12 +3009,19 @@ function KeepApp() {
       voiceTone={mix.voiceTone ?? "natural"}
       tracks={tracks}
       looks={styles}
-      previewMedia={personalMedia.find((moment) => !!moment.url)}
+      previewMoments={finishingPreviewMoments}
+      previewPending={sharedPreviewPending}
+      hasMissingMoments={missingReviewedMoments(project, personalMedia).length > 0}
+      sharedMomentsNotice={sharedPreviewNotice}
+      sharedMomentsActionLabel={sharedPreviewResult?.error ? "Retry checking photos" : undefined}
+      onReviewPersonalMoments={() => personalMedia.length ? beginFramingReview("memories") : go("memories")}
+      onReviewSharedMoments={sharedPreviewResult?.error ? () => setSharedPreviewRetry(value => value + 1) : sharedPreviewItems.length ? () => { stopMusicSample(); stopVoiceSample(); setContributorMomentsOpen(true); } : undefined}
+      onSkipSharedMoments={sharedPreviewItems.length && !missingReviewedMoments(project, personalMedia).length ? () => patch({ remoteMediaReviewConfirmed: true }) : undefined}
       musicSampling={musicSampling}
       musicSampleLoading={musicSampleLoading}
       voiceSampling={voiceSampling}
       hasVoice={!!rec?.audioUrl && !rec.demo}
-      disabled={busy || !!project.restoreIncomplete}
+      disabled={busy || !!project.restoreIncomplete || sharedPreviewPending || !!sharedPreviewNotice}
       onCaption={(captionStyle) => patch({ captionStyle })}
       onMusic={(musicMood) => patch({ musicMood })}
       onSample={(track) => { void toggleMusicSample(track); }}
@@ -2992,7 +3029,12 @@ function KeepApp() {
       onVoice={(voiceTone) => patchMix({ voiceTone })}
       onVoiceSample={(tone) => { void toggleVoiceSample(tone); }}
       onCreate={() => { stopVoiceSample(); stopMusicSample(); setMusicSampling(""); createStory(); }}
-    /></>}
+    />
+      {contributorMomentsOpen && project.publicationId && <KeepContributorMoments key={project.publicationId} keepId={project.publicationId}
+        moments={[...personalMedia,...(project.selfieVideos??[])]} selectAllOnOpen
+        onImport={importContributorMoments} onClose={() => setContributorMomentsOpen(false)}
+        onReview={() => { setContributorMomentsOpen(false); beginFramingReview("memories"); }} />}
+    </>}
     {screen === "generating" && <div className="flex keep-h-screen flex-col items-center justify-center px-8 text-center"><div className="relative mb-14 flex size-30 items-center justify-center"><div className="pulse-ring absolute inset-0 rounded-full border border-accent" /><Sparkles className="size-8 text-accent" /></div><h1 key={generation} className="display min-h-32 text-5xl page-enter">{["Gathering your moments…", "Bringing your voice and music together…", "Building your Keep…", "Your film is almost ready…"][generation]}</h1><p className="mt-8 max-w-xs text-xs leading-6 text-muted-foreground">Your words and moments are coming together into one personal film.</p></div>}
     {screen === "editor" && selected && <div className={`keep-studio ${editorExpanded ? "keep-studio--expanded" : "keep-studio--immersive"}`} style={{ "--keep-studio-stage-size": `${studioPreviewSize}%` } as CSSProperties}>
       {project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#AD8F66] bg-[#30281F] px-3 py-3 text-white">

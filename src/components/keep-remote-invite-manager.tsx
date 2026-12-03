@@ -11,9 +11,9 @@ export { getSpeakerParts } from "./keep-remote-script-approval";
 type Props = {
   project: KeepProject; onContinue: () => void; onCombine: () => Promise<void>;
   onImportMedia: (media:RemoteMediaItem[]) => Promise<number>;
-  onBack: () => void; onArrange?: (order:number[])=>void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
+  onBack: () => void; onMediaReviewConfirmed?: () => void; onArrange?: (order:number[])=>void; combining: boolean; initialStep?: 0|1|2; onStepChange?: (step:0|1|2)=>void;
 };
-export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,onArrange,combining,initialStep=0,onStepChange }:Props) {
+export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportMedia,onBack,onMediaReviewConfirmed,onArrange,combining,initialStep=0,onStepChange }:Props) {
   const independent=!!project.independentContributions;
   const [step,setStep]=useState<number>(independent?Math.max(1,initialStep):initialStep);
   const [statuses,setStatuses]=useState<RemoteInviteStatus[]>([]);
@@ -28,6 +28,8 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
   const [mediaImporting,setMediaImporting]=useState(false);
   const [sharedMedia,setSharedMedia]=useState<RemoteMediaItem[]>([]);
   const [selectedMedia,setSelectedMedia]=useState<string[]>([]);
+  const [reviewConfirmed,setReviewConfirmed]=useState(!!project.remoteMediaReviewConfirmed);
+  const confirmMediaReview=()=>{setReviewConfirmed(true);onMediaReviewConfirmed?.();};
   const keepId=project.publicationId||"";
   const people=useMemo(()=> (project.contributors??[]).filter(person=>getSpeakerParts(project,person.id).length>0),
     [project.contributors,project.messageParagraphs,project.paragraphSpeakers]);
@@ -100,7 +102,8 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
     }catch(e){setMessage(e instanceof Error?e.message:"Couldn't share the script. Please try again.");}finally{setBusyId("");}
   };
   const totalMoments=statuses.reduce((sum,status)=>sum+(status.mediaCount??0),0);
-  const importedIds=new Set([...project.memories,...(project.selfieVideos??[])].map(moment=>moment.remoteMediaId).filter(Boolean));
+  const importedIds=new Set([...project.memories,...(project.selfieBaseMedia??[]),...(project.selfieVideos??[])].map(moment=>moment.remoteMediaId).filter(Boolean));
+  const needsMediaReview=totalMoments>importedIds.size && !reviewConfirmed && !project.remoteMediaReviewConfirmed;
   const openMediaReview=async()=>{
     if(!keepId)return;
     setMediaLoading(true);setMessage("");
@@ -123,6 +126,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       const fresh=latest.media.filter(item=>choices.some(choice=>choice.id===item.id));
       if(fresh.length!==choices.length)throw new Error("A shared moment is no longer available. Refresh and try again.");
       const count=await onImportMedia(fresh);
+      confirmMediaReview();
       setSelectedMedia([]);
       setMessage(`${count} shared ${count===1?"moment":"moments"} added to your Keep. You can arrange them in Photos.`);
       await refresh();
@@ -144,8 +148,13 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       ?[{id:person.id,name:person.name,url:status.url}]:[];
   }):[];
   const navigationBusy=combining||mediaImporting||!!busyId;
-  const goToStep=(next:number)=>{
+  const goToStep=(next:number, explicitlyDeclined=false)=>{
     if(next===step||navigationBusy||(independent&&next===0))return;
+    if(next===2 && needsMediaReview && !explicitlyDeclined){
+      setStep(1);onStepChange?.(1);
+      void openMediaReview();
+      return;
+    }
     setStep(next);
     onStepChange?.(next as 0|1|2);
     window.requestAnimationFrame(()=>window.scrollTo({top:0,left:0,behavior:"auto"}));
@@ -291,7 +300,9 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
         </button>
       </div>}
       </div>
-      <div className="border-t border-border pt-5">{nextButton("Continue to finish",2)}</div>
+      <div className="border-t border-border pt-5">{nextButton(needsMediaReview ? "Add shared moments before finishing" : "Continue to finish",2)}
+        {needsMediaReview && <button type="button" disabled={navigationBusy||mediaLoading} className="mt-3 min-h-11 w-full text-xs underline text-[#6A5849]" onClick={()=>{confirmMediaReview();goToStep(2,true);}}>Continue without shared moments</button>}
+      </div>
       <button type="button" onClick={independent?onBack:()=>goToStep(0)} disabled={navigationBusy} className="mx-auto flex min-h-11 items-center gap-2 text-xs text-[#6A5849]"><ArrowLeft className="size-4"/> {independent?"Back to contributions":"Back to voices"}</button>
     </section>}
     {step===2 && <section aria-label="Finish" className="space-y-4">
@@ -322,7 +333,7 @@ export function KeepRemoteInviteManager({ project,onContinue,onCombine,onImportM
       </div>
       {!allReady&&<p className="text-[13px] leading-6 text-muted-foreground">You can work on your photos while everyone finishes recording.</p>}
       <div className="border-t border-border pt-5">
-        <button type="button" disabled={combining||(independent&&!allReady)} aria-busy={combining} onClick={allReady?()=>void onCombine():onContinue} className="keep-message-actions__primary w-full">
+        <button type="button" disabled={combining||(independent&&!allReady)} aria-busy={combining} onClick={()=>{if(needsMediaReview){goToStep(1);void openMediaReview();return;}if(allReady)void onCombine();else onContinue();}} className="keep-message-actions__primary w-full">
           <span>{combining?"Preparing all voices…":allReady?"Bring every voice together":"Continue with photos"}</span>
           <span className="keep-message-actions__arrow" aria-hidden="true">{allReady?<Check size={19} strokeWidth={1.6}/>:<ArrowRight size={19} strokeWidth={1.6}/>}</span>
         </button>

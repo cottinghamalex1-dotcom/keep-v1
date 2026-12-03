@@ -9,6 +9,9 @@ import ts from "typescript";
 const repo = process.cwd();
 const paths = [
   "src/lib/keep-soundtrack-transport.ts",
+  "src/lib/keep-audio.ts",
+  "src/lib/keep-voice-profiles.ts",
+  "supabase/functions/keep-render/composition.ts",
   "src/lib/keep-audio-rate.ts",
   "supabase/functions/keep-render/soundtrack.ts",
 ];
@@ -22,8 +25,18 @@ const modules = new Map(
       .outputText.replace(/from "(\.[^"]+)"/g, 'from "$1.js"'),
   ]),
 );
-const html = `<html><body><script type="module">
+const html = `<html><body><button id="audition" style="position:fixed;left:8px;top:8px;width:100px;height:40px">Play sample</button><script type="module">
 import {createSoundtrackTransport} from '/src/lib/keep-soundtrack-transport.js';
+import {playMusicSample,stopMusicSample} from '/src/lib/keep-audio.js';
+const nativePlay=HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play=function(){window.auditionElement=this;return nativePlay.call(this);};
+window.stopAudition=stopMusicSample;
+document.getElementById('audition').addEventListener('click',()=>{
+  window.auditionError=null;
+  void playMusicSample(window.auditionMood,12,(_state,error)=>{if(error)window.auditionError=error;})
+    .catch(error=>{window.auditionError=String(error);});
+});
+window.auditionMoods=Object.keys(MUSIC_FILES);
 import {MUSIC_FILES,soundtrackIntegrity,soundtrackDurationMatches} from '/supabase/functions/keep-render/soundtrack.js';
 const results=[];
 async function verify(mood,rate) {
@@ -184,12 +197,44 @@ try {
         }),
       );
     });
+  const command = (method, params) => new Promise((resolve, reject) => {
+    const n = ++id;
+    const receive = event => {
+      const response = JSON.parse(event.data);
+      if (response.id !== n) return;
+      ws.removeEventListener("message", receive);
+      if (response.error) reject(response.error); else resolve(response.result);
+    };
+    ws.addEventListener("message", receive);
+    ws.send(JSON.stringify({ id: n, method, params }));
+  });
+  // Verify the exact native audition implementation using a true pointer click,
+  // not a programmatic play() with autoplay policies disabled.
+  async function verifyAuditions() {
+    const moods = await evaluate("window.auditionMoods");
+    for (const mood of moods) {
+      await evaluate("window.auditionMood=" + JSON.stringify(mood));
+      await command("Input.dispatchMouseEvent", {type:"mousePressed",x:45,y:25,button:"left",clickCount:1});
+      await command("Input.dispatchMouseEvent", {type:"mouseReleased",x:45,y:25,button:"left",clickCount:1});
+      let verified = false;
+      for (let attempt=0;attempt<60;attempt++) {
+        const state=await evaluate("({error:window.auditionError,position:window.auditionElement?.currentTime,paused:window.auditionElement?.paused,muted:window.auditionElement?.muted,rate:window.auditionElement?.playbackRate,src:window.auditionElement?.getAttribute('src')})");
+        if(state.error)throw Error(mood+": "+state.error);
+        if(state.position>.15 && !state.paused && !state.muted && state.rate===1 && state.src?.startsWith("/audio/")) {verified=true;break;}
+        await new Promise(r=>setTimeout(r,100));
+      }
+      if(!verified)throw Error("Native audition never played: "+mood);
+      await evaluate("window.stopAudition()");
+      console.log("Verified native tap audition: "+mood);
+    }
+  }
   let last = -1;
   for (let i = 0; i < 150; i++) {
     const done = await evaluate("window.done");
     if (done) {
       console.log(JSON.stringify(done, null, 2));
       if (done.error) process.exitCode = 1;
+      else await verifyAuditions();
       break;
     }
     const p = await evaluate("window.progress || 0");

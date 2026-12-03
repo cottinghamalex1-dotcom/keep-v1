@@ -13,9 +13,10 @@ type Props = {
   onImport: (media: RemoteMediaItem[]) => Promise<number>;
   onClose: () => void;
   onReview: () => void;
+  selectAllOnOpen?: boolean;
 };
 
-export function KeepContributorMoments({ keepId, moments, onImport, onClose, onReview }: Props) {
+export function KeepContributorMoments({ keepId, moments, onImport, onClose, onReview, selectAllOnOpen = false }: Props) {
   const [media, setMedia] = useState<RemoteMediaItem[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,13 +31,14 @@ export function KeepContributorMoments({ keepId, moments, onImport, onClose, onR
     setLoading(true); setError("");
     void listRemoteMedia(keepId).then(result => {
       if (!active) return;
-      setMedia(result.media.filter(item => item.purpose !== "selfie"));
-      setSelected([]);
+      const shared = result.media.filter(item => item.purpose !== "selfie");
+      setMedia(shared);
+      setSelected(selectAllOnOpen ? shared.filter(item => !imported.has(item.id)).map(item => item.id) : []);
     }).catch(issue => {
       if (active) setError(issue instanceof Error ? issue.message : "Couldn't load shared photos. Try again.");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [keepId, refresh]);
+  }, [keepId, refresh, selectAllOnOpen]);
   const available = media.filter(item => !imported.has(item.id));
   const choices = available.filter(item => selected.includes(item.id));
   const people = Array.from(new Set(media.map(item => item.contributorId)));

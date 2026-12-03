@@ -99,6 +99,26 @@ const groupProject={...newProject(),publicationId:"keep-id",recipientName:"Mom",
 const readyInvite=(id:string,name:string)=>({id:`invite-${id}`,contributorId:id,contributorName:name,total:1,completed:1,
   expiresAt:"2099-12-15T00:00:00Z",emailSent:false,mediaCount:0});
 
+it("does not silently skip photos when a creator jumps straight to Finish", async () => {
+  vi.mocked(listRemoteInvites).mockResolvedValue({invites:[{...readyInvite("a","Alex"),mediaCount:1},readyInvite("b","Kristen")]});
+  vi.mocked(listRemoteMedia).mockResolvedValue({media:[{
+    id:"photo-1",kind:"image",contributorName:"Alex",contributorId:"a",name:"family.jpg",mimeType:"image/jpeg",bytes:500,
+    durationSec:null,signedUrl:"https://example.com/photo",uploadedAt:"2026-12-03T00:00:00Z"
+  }]});
+  const onCombine=vi.fn().mockResolvedValue(undefined), onImportMedia=vi.fn().mockResolvedValue(1), onMediaReviewConfirmed=vi.fn();
+  render(<KeepRemoteInviteManager project={groupProject} initialStep={2} onContinue={vi.fn()} onCombine={onCombine}
+    onImportMedia={onImportMedia} onMediaReviewConfirmed={onMediaReviewConfirmed} onBack={vi.fn()} combining={false}/>);
+  await waitFor(()=>expect(screen.getByText("2 of 2 voices ready")).toBeTruthy());
+  fireEvent.click(screen.getByRole("button",{name:"Bring every voice together"}));
+  expect(onCombine).not.toHaveBeenCalled();
+  await screen.findByText("family.jpg");
+  fireEvent.click(screen.getByRole("button",{name:"Add 1 selected moment"}));
+  await waitFor(()=>expect(onMediaReviewConfirmed).toHaveBeenCalledOnce());
+  await waitFor(()=>expect(screen.getByRole("button",{name:"Continue to finish"})).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button",{name:"Continue to finish"}));
+  fireEvent.click(screen.getByRole("button",{name:"Bring every voice together"}));
+  expect(onCombine).toHaveBeenCalledOnce();
+});
 it("prompts the creator to text each guest when all words are approved and recording unlocks",async()=>{
   const recorded={...readyInvite("a","Alex"),reviewRequired:true,approvedAt:"2026-12-01",creativeBaseParts:[{index:0,text:"Happy birthday"}],parts:[{index:0,text:"Happy birthday"}]};
   const guest={...readyInvite("b","Kristen"),completed:0,reviewRequired:true,approvedAt:"2026-12-01",creativeBaseParts:[{index:1,text:"You are loved"}],parts:[{index:1,text:"You are loved"}],url:"https://example.com/original-private"};

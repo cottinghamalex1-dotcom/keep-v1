@@ -20,7 +20,7 @@ function Finishes({ initial, onBuild }: { initial: KeepProject; onBuild: (projec
   return <KeepFinishingChoices
     captionStyle={project.captionStyle} musicMood={project.musicMood}
     visualStyle={project.visualStyle} voiceTone={project.audioMix?.voiceTone ?? "natural"}
-    tracks={tracks} looks={VISUAL_STYLE_CHOICES} previewMedia={project.memories[0]}
+    tracks={tracks} looks={VISUAL_STYLE_CHOICES} previewMoments={personalStoryMoments(project)}
     musicSampling="" voiceSampling={null} hasVoice={true} disabled={project.restoreIncomplete}
     onCaption={captionStyle => patch({ captionStyle })} onMusic={musicMood => patch({ musicMood })}
     onStyle={visualStyle => patch({ visualStyle })} onVoice={voiceTone => patch({ audioMix: { ...defaultAudioMix, ...project.audioMix, voiceTone } })}
@@ -102,6 +102,29 @@ describe("reviewed media safety", () => {
   it("still allows a deliberately photo-free Keep", () => {
     const draft = { ...newProject(), messageParagraphs: ["Thank you."] };
     expect(prepareKeepStory(draft, [], "words").memories?.every(item => item.source === "text")).toBe(true);
+  });
+  it("prefers a real photo over video and retries the next real photo on a failed preview URL", () => {
+    const video: MediaItem = { ...photo, id: "video", kind: "video", url: "/clip.mp4" };
+    const first = {...photo, id: "first", url: "/unavailable.jpg"};
+    const second = {...photo, id: "second", url: "/family.jpg"};
+    render(<Finishes initial={{...newProject(), memories: [video, first], selfieBaseMedia: [second]}} onBuild={vi.fn()} />);
+    const region = screen.getByRole("region", {name:"Film style"});
+    // The editable source order is preferred; after an error a different saved photo takes its place.
+    expect(region.querySelector("img")?.getAttribute("src")).toBe("/family.jpg");
+    fireEvent.error(region.querySelector("img")!);
+    expect(region.querySelector("img")?.getAttribute("src")).toBe("/unavailable.jpg");
+    fireEvent.error(region.querySelector("img")!);
+    expect(region.querySelector("video")?.getAttribute("src")).toBe("/clip.mp4");
+    fireEvent.error(region.querySelector("video")!);
+    expect(region.querySelector("img")).toBeNull();
+    expect(within(region).getByText(/original uploads have not been replaced/)).toBeInTheDocument();
+    expect(within(region).queryByText(/Showing an example photo/)).toBeNull();
+  });
+  it("never silently shows a stock photo while a saved personal photo is unavailable", () => {
+    render(<Finishes initial={{...newProject(), memories:[{...photo, url:""}]}} onBuild={vi.fn()} />);
+    const region = screen.getByRole("region", {name:"Film style"});
+    expect(region.querySelector("img")).toBeNull();
+    expect(within(region).getByText(/original uploads have not been replaced/)).toBeInTheDocument();
   });
   it("shows an explicitly labeled example image for every style when no photo is available", () => {
     render(<Finishes initial={newProject()} onBuild={vi.fn()} />);
