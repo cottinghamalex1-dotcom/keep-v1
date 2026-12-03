@@ -26,8 +26,8 @@ type Props = {
   completeLabel?: string;
 };
 
-function FramingSurface({ moment, number, onFocus, onTrim }: {
-  moment: MediaItem; number: number; onFocus: (focus: MomentFraming) => void; onTrim?: ((trim: MomentTrim) => void) | undefined;
+function FramingSurface({ moment, number, onFocus, onTrim, inDialog = false }: {
+  moment: MediaItem; number: number; onFocus: (focus: MomentFraming) => void; onTrim?: ((trim: MomentTrim) => void) | undefined; inDialog?: boolean;
 }) {
   const [source, setSource] = useState({ width: 0, height: 0 });
   const [failed, setFailed] = useState(false);
@@ -84,9 +84,10 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   const style = { objectPosition: position, transformOrigin: position, transform: `scale(${scale})` };
   const label = moment.kind === "video" ? "video" : "photo";
   const update = (next: MomentFocus) => onFocus(momentFocus(next));
-  return <div className="mx-auto" style={{ width: "min(100%, 320px, max(164px, calc(56.25dvh - 186px)))" }}>
+  return <div className="mx-auto" style={{ width: inDialog ? "min(100%, 320px)" : "min(100%, 320px, max(164px, calc(56.25dvh - 186px)))" }}>
     <div role="group" aria-label={`Reposition ${label} ${number}`} tabIndex={0}
-      className="relative aspect-[9/16] w-full cursor-grab touch-none select-none overflow-hidden rounded-[18px] bg-[#171311] shadow-[0_12px_32px_rgba(32,24,18,.18)] active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A58A70]"
+      style={inDialog ? { width: "min(100%, max(128px, calc(50.625dvh - 164px)))" } : undefined}
+      className="relative mx-auto aspect-[9/16] w-full cursor-grab touch-none select-none overflow-hidden rounded-[18px] bg-[#171311] shadow-[0_12px_32px_rgba(32,24,18,.18)] active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A58A70]"
       onPointerDown={event => {
         if (event.button > 0 || failed || !source.width || !source.height) return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -224,7 +225,7 @@ export function KeepMomentFramingDialog({ moment, number, onOpen, onConfirm }: {
           <Dialog.Description className="mt-1 text-xs leading-5 text-[#746E67]">Drag and zoom this {draft.moment.kind === "video" ? "video" : "photo"} to keep the important details in view.</Dialog.Description>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2 pt-3">
-          <FramingSurface key={draft.moment.id} moment={{ ...draft.moment, ...draft.focus }} number={draft.number}
+          <FramingSurface inDialog key={draft.moment.id} moment={{ ...draft.moment, ...draft.focus }} number={draft.number}
             onFocus={focus => setDraft(current => current ? { ...current, focus: { ...current.focus, ...focus } } : null)} />
         </div>
         <footer className="flex shrink-0 gap-2 border-t border-[#E6DED3] px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
