@@ -282,6 +282,42 @@ describe("long Keep caption transcription", () => {
       expect(captionTimingIsBroken(result.words,cues,120)).toBe(false);
     }
   });
+  it("refines an oversized opening phrase with measured words from only its own audio window", async () => {
+    const {blob} = fakeVoice(12);
+    const text = "I hope you know how much we love you.";
+    const tail = {word:"Always.",start:9,end:10};
+    const terms = text.split(" ");
+    const measured = terms.map((word,i)=>({word,start:1.1+i*.4,end:1.35+i*.4}));
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      if (name === "keep-voice-caption-phrase-1.wav") return response(measured);
+      return new Response(JSON.stringify({transcript:text+" "+tail.word,words:bad(),
+        segments:[{text,start:0.5,end:5},{text:tail.word,start:tail.start,end:tail.end}]}));
+    });
+    vi.stubGlobal("fetch",fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(result.words.slice(0,-1)).toEqual(measured.map(w=>({word:w.word,start:Number((w.start-.5).toFixed(3)),end:Number((w.end-.5).toFixed(3))})));
+    expect(result.words.at(-1)).toEqual({...tail,phrase:true});
+    expect(groupTimedWords(result.words).every(c=>c.text.split(/\s+/).length<=5)).toBe(true);
+  });
+  it("retains measured phrase bounds if a refinement changes any words", async () => {
+    const {blob} = fakeVoice(8);
+    const text = "I hope you know how much we love you.";
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      if (name.includes("caption-phrase")) return response(valid("different"));
+      return new Response(JSON.stringify({transcript:text,words:bad(),segments:[{text,start:0.5,end:5}]}));
+    });
+    vi.stubGlobal("fetch",fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(result.words).toEqual([{word:text,start:.5,end:5,phrase:true}]);
+    const cues = groupTimedWords(result.words);
+    expect(cues.map(c=>c.text).join(" ")).toBe(text);
+    expect(cues[0]!.start).toBe(.5);
+    expect(cues.at(-1)!.end).toBe(5);
+  });
   it("prefers usable individual word timestamps over a phrase", async () => {
     const {blob} = fakeVoice(6);
     const fetch = vi.fn(async () => new Response(JSON.stringify({

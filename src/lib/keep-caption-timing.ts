@@ -1,6 +1,43 @@
 import type { CaptionCue, CaptionWord } from "./keep-project";
 
-/** Regroup words without splitting a measured provider phrase into invented word times. */
+/** Keep source timestamps intact. Long provider phrases (and legacy oversized
+ * display cues) are divided into short, balanced display-only sections. Their
+ * internal boundaries are estimated by word count within the measured cue,
+ * not stored as measured individual word timings. Good neighboring cues,
+ * including later contributors' timing, must never move. */
+export function splitOversizedCaptionCues(cues: CaptionCue[], limit = 5): CaptionCue[] {
+  // Preserve already-short measured phrases even in Short mode.
+  const max = Math.max(5, Number.isFinite(limit) ? Math.floor(limit) : 5);
+  let changed = false;
+  const result = cues.flatMap((cue, index) => {
+    const tokens = cue.text.trim().split(/\s+/u).filter(Boolean);
+    if (tokens.length <= max || !Number.isFinite(cue.start) || !Number.isFinite(cue.end) || cue.start < 0 || cue.end <= cue.start) return [cue];
+    // Don't extend into the next caption even if the older source overlaps it.
+    const nextStart = cues[index + 1]?.start;
+    const end = nextStart !== undefined && nextStart > cue.start ? Math.min(cue.end, nextStart) : cue.end;
+    const span = end - cue.start;
+    const sections: CaptionCue[] = [];
+    let offset = 0;
+    // Keep sentence boundaries where the recognizer provided punctuation,
+    // then balance each sentence so a long sentence doesn't end in an orphan.
+    const sentenceEnds = tokens.flatMap((token, i) => /[.!?]["'”’)]*$/u.test(token) || i === tokens.length - 1 ? [i + 1] : []);
+    for (const sentenceEnd of sentenceEnds) {
+      const count = Math.ceil((sentenceEnd - offset) / max);
+      for (let i = 0; i < count; i++) {
+        const length = Math.ceil((sentenceEnd - offset) / (count - i));
+        const start = cue.start + span * offset / tokens.length;
+        const text = tokens.slice(offset, offset + length).join(" ");
+        offset += length;
+        sections.push({ text, start, end: offset === tokens.length ? end : cue.start + span * offset / tokens.length });
+      }
+    }
+    changed = true;
+    return sections;
+  });
+  return changed ? result : cues;
+}
+
+/** Regroup measured words; keep phrase-level metadata intact. */
 export const groupTimedWords = (words: CaptionWord[], limit = 5): CaptionCue[] => {
   const cues: CaptionCue[] = [];
   let group: CaptionWord[] = [];
@@ -24,7 +61,7 @@ export const groupTimedWords = (words: CaptionWord[], limit = 5): CaptionCue[] =
     if (group.length >= limit || (limit > 2 && /[.!?]$/.test(word.word))) flush();
   }
   flush();
-  return cues;
+  return splitOversizedCaptionCues(cues, limit);
 };
 
 /**
@@ -120,6 +157,19 @@ export function recoverCaptionTiming(
     return { ...w, start, end };
   });
   return { words: correctedWords, cues: correctedCues, repaired: true };
+}
+
+/** Upgrade an editable saved Keep without replacing manually corrected text
+ * or bypassing the existing caption recovery safeguards. */
+export function normalizeSavedCaptionLength<T extends {
+  captionCues: CaptionCue[]; captionWords?: CaptionWord[]; captionWordsPerCue?: number;
+  finalVoiceRecording: { durationSec: number } | null;
+}>(project: T): T {
+  const duration = project.finalVoiceRecording?.durationSec ?? 0;
+  if (captionTimingIsBroken(project.captionWords ?? [], project.captionCues, duration)) return project;
+  const cues = splitOversizedCaptionCues(project.captionCues, project.captionWordsPerCue);
+  if (cues === project.captionCues || captionTimingIsBroken(project.captionWords ?? [], cues, duration)) return project;
+  return { ...project, captionCues: cues };
 }
 
 export { captionAtTime } from "../../supabase/functions/keep-render/composition";

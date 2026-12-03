@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { captionAtTime, captionTimingIsBroken, recoverCaptionTiming } from "@/lib/keep-caption-timing";
+import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming, splitOversizedCaptionCues } from "@/lib/keep-caption-timing";
 import type { CaptionCue, CaptionWord } from "@/lib/keep-project";
 
 it("repairs a 55-second recording whose word timestamps collapse near 30 seconds", () => {
@@ -107,4 +107,45 @@ it("holds the previous spoken phrase across a short breath without anticipating 
   expect(captionAtTime(cues,6,15)?.text).toBe("And one more thought");
   expect(captionAtTime(cues,7,15)).toBeUndefined();
   expect(captionAtTime(cues,9.8,15)).toBeUndefined();
+});
+
+it("splits oversized opening fallback phrases into balanced caption sections without changing measured source words or later timing", () => {
+  const opening: CaptionWord = {word: "On your birthday I want you to know you are my best friend. I love you.", start: 0.2, end: 7.8, phrase: true};
+  const later: CaptionWord = {word: "You mean the world.", start: 9, end: 11, phrase: true};
+  const words = [opening, later];
+  const cues = groupTimedWords(words, 5);
+  expect(cues.length).toBe(5);
+  expect(cues.every(cue => cue.text.split(/\s+/).length <= 5)).toBe(true);
+  expect(cues.slice(0,-1).map(cue => cue.text).join(" ")).toBe(opening.word);
+  expect(cues[0]!.start).toBe(opening.start);
+  expect(cues.at(-2)!.end).toBe(opening.end);
+  expect(cues.at(-1)).toEqual({text:later.word,start:later.start,end:later.end});
+  expect(words).toEqual([opening,later]);
+  expect(words[0]!.phrase).toBe(true);
+  expect(captionTimingIsBroken(words,cues,12)).toBe(false);
+  for (let i = 1; i < cues.length - 1; i++) {
+    expect(cues[i]!.start).toBe(cues[i-1]!.end);
+    expect(captionAtTime(cues,cues[i]!.start + .02)?.text).toBe(cues[i]!.text);
+  }
+  expect(splitOversizedCaptionCues(cues,5)).toBe(cues);
+});
+
+it("normalizes saved oversized captions without restoring old recognized text over creator corrections", () => {
+  const original = {word: "This is the original recognized phrase with a transcription mistake.", start:0, end:5, phrase:true as const};
+  const later = {text:"Later words stay unchanged.",start:6,end:8};
+  const corrected = "This is the edited phrase and it preserves every word.";
+  const project = { captionCues: [{text:corrected,start:0,end:5},later], captionWords:[original],
+    captionWordsPerCue:5, finalVoiceRecording:{durationSec:10,audioId:"voice"} };
+  const result = normalizeSavedCaptionLength(project);
+  expect(result.captionCues.slice(0,-1).map(c=>c.text).join(" ")).toBe(corrected);
+  expect(result.captionCues.at(-1)).toBe(later);
+  expect(result.captionWords).toBe(project.captionWords);
+  expect(result.finalVoiceRecording).toBe(project.finalVoiceRecording);
+  expect(normalizeSavedCaptionLength(result)).toBe(result);
+});
+
+it("leaves actually broken saved caption timings for the existing recovery flow", () => {
+  const project = {captionCues:[{text:"An oversized phrase should not mask a broken timestamp.",start:4,end:3}],
+    finalVoiceRecording:{durationSec:10}};
+  expect(normalizeSavedCaptionLength(project)).toBe(project);
 });

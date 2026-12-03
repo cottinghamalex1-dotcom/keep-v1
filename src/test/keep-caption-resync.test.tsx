@@ -64,6 +64,28 @@ describe("caption-to-voice synchronization controls", () => {
     expect(largerSize).toBeCloseTo(originalSize * 1.5);
     expect(larger.replace(/font-size:[\d.]+cqw/, "font-size:SIZE")).toBe(original.replace(/font-size:[\d.]+cqw/, "font-size:SIZE"));
   });
+  it("prioritizes style, size, position and readable editing before recovery", () => {
+    const cb = callbacks();
+    const first = {text:"This is a longer opening caption. All of its words should remain visible and editable.",start:0,end:5};
+    const next = {text:"Next spoken words",start:6,end:8};
+    render(editor(cb,{cues:[first,next]}));
+    const textarea = screen.getByRole("textbox",{name:"Caption 1 text"});
+    const recovery = screen.getByLabelText("Caption voice synchronization");
+    for (const control of [screen.getByLabelText("Caption styles"),screen.getByRole("slider",{name:"Caption size"}),
+      screen.getByLabelText("Caption position"),textarea]) {
+      expect(control.compareDocumentPosition(recovery) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    expect(Number(textarea.getAttribute("rows"))).toBeGreaterThan(1);
+    expect(textarea).toHaveValue(first.text);
+    expect(textarea).toHaveClass("text-base");
+    fireEvent.change(textarea,{target:{value:"Corrected opening caption."}});
+    expect(cb.onChangeCaption).toHaveBeenCalledWith(0,"Corrected opening caption.");
+    fireEvent.click(screen.getByRole("button",{name:"Next"}));
+    expect(cb.onSeek).toHaveBeenLastCalledWith(6.02);
+    fireEvent.click(screen.getByRole("button",{name:"top"}));
+    expect(cb.onChangePosition).toHaveBeenCalledWith("top");
+    expect(cb.onResync).not.toHaveBeenCalled();
+  });
   it("always offers a true re-sync and a preview for a completed recording", () => {
     const cb = callbacks();
     render(editor(cb));
