@@ -3048,8 +3048,8 @@ function KeepApp() {
         <div className="keep-studio-header__actions flex items-center gap-1">
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
-          <Button variant="bare" size="sm" className="keep-studio-header__preview text-muted-foreground" aria-label="Preview" disabled={busy || publishing} onClick={openCreatorPreview}><Play className="size-4" /> <span>Preview</span></Button>
-          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}</Button>
+          <Button variant="bare" size="sm" className="keep-studio-header__preview" aria-label="Preview" disabled={busy || publishing} onClick={openCreatorPreview}>Preview</Button>
+          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : null}</Button>
         </div>
       </div>
 
@@ -3207,7 +3207,6 @@ function KeepApp() {
           seekEditor(sceneSeekTime(moments,index,editorDuration), true);
           setFrame(index);
         }}
-        onPosition={(focusX) => updateSelectedMoment({focusX})}
         moments={shown}
         selectedIndex={frame % shown.length}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}

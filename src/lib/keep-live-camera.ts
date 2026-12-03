@@ -12,7 +12,11 @@ export function livePhotoTarget(elapsed: number, duration: number, firstPhoto: b
   const time = Math.max(0, elapsed - hold);
   // A soft acceleration avoids starting the camera at full speed immediately.
   const eased = time < 1 ? time * time / 2 : time - 0.5;
-  return Math.min(1, eased / Math.max(MIN_PHOTO_MOVE_SECONDS, duration - hold));
+  // Normalize the eased travel to the actual (possibly re-timed) photo
+  // window, not a fixed animation preset. Short legacy scenes still use the
+  // gentle speed limit instead of rushing to the endpoint.
+  const travel = Math.max(MIN_PHOTO_MOVE_SECONDS, duration - hold - 0.5);
+  return Math.min(1, eased / travel);
 }
 
 export function advanceLivePhoto(current: number, target: number, frameSeconds: number) {
