@@ -384,19 +384,51 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   };
 }
 
-let activeSample: { player: ReturnType<typeof createStandaloneSoundtrack>; timer: number | null } | null = null;
-export async function playMusicSample(mood: string, seconds = 9) {
+type MusicSampleState = "loading" | "playing" | "idle";
+type MusicSample = {
+  player: ReturnType<typeof createStandaloneSoundtrack>;
+  owner: object;
+  timer: number | null;
+  cancelStartup?: (() => void) | undefined;
+  onState?: ((state: MusicSampleState) => void) | undefined;
+};
+let activeSample: MusicSample | null = null;
+export async function playMusicSample(mood: string, seconds = 9, onState?: (state: MusicSampleState) => void) {
   stopMusicSample();
-  const player = createStandaloneSoundtrack(mood, .65, () => { if (activeSample === sample) stopMusicSample(); }, seconds);
-  const sample = { player, timer: null as number | null };
-  activeSample = sample;
+  const owner = {};
+  // An audition is intentional media playback too. On iOS Web Audio can
+  // report "running" while Silent Mode suppresses its ambient output.
+  // Set the playback category synchronously on the original sample tap.
+  acquirePlaybackSession(owner);
+  let sample: MusicSample;
   try {
-    await player.play();
+    const player = createStandaloneSoundtrack(mood, .65, () => {
+      if (activeSample === sample) stopMusicSample();
+    }, seconds);
+    sample = { player, owner, timer: null, onState };
+  } catch (error) {
+    releasePlaybackSession(owner);
+    throw error;
+  }
+  activeSample = sample;
+  sample.onState?.("loading");
+  try {
+    // Resume itself can hang on interrupted mobile audio hardware, before
+    // the transport's existing download/decode deadline even starts.
+    const startupDeadline = new Promise<void>((resolve, reject) => {
+      sample.cancelStartup = resolve;
+      sample.timer = window.setTimeout(() => reject(new Error("Music preview took too long to start.")), 20000);
+    });
+    await Promise.race([sample.player.play(), startupDeadline]);
     if (activeSample !== sample) return;
+    if (sample.timer !== null) window.clearTimeout(sample.timer);
+    sample.cancelStartup = undefined;
+    sample.onState?.("playing");
     sample.timer = window.setTimeout(() => { if (activeSample === sample) stopMusicSample(); }, seconds * 1000);
   } catch (error) {
     if (activeSample !== sample) return;
-    stopMusicSample(); throw error;
+    stopMusicSample();
+    throw error;
   }
 }
 export function stopMusicSample() {
@@ -404,5 +436,10 @@ export function stopMusicSample() {
   if (!sample) return;
   activeSample = null;
   if (sample.timer !== null) window.clearTimeout(sample.timer);
-  sample.player.stop();
+  sample.cancelStartup?.();
+  try { sample.player.stop(); }
+  finally {
+    releasePlaybackSession(sample.owner);
+    sample.onState?.("idle");
+  }
 }

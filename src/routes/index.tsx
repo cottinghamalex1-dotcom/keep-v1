@@ -340,7 +340,7 @@ function KeepApp() {
   const captionCheckpoint = useRef<{ recording: string; sections: CaptionSyncCheckpoint } | null>(null);
   const [captionTroubleshooting, setCaptionTroubleshooting] = useState(false);
   const [musicSampling, setMusicSampling] = useState("");
-  const musicSampleTimer = useRef<number | null>(null);
+  const [musicSampleLoading, setMusicSampleLoading] = useState("");
   const [busy, setBusy] = useState(false);
   const mediaImportLock = useRef(false);
   const [contributorMomentsOpen, setContributorMomentsOpen] = useState(false);
@@ -561,12 +561,9 @@ function KeepApp() {
     if (screen === "editor" || screen === "storyStyle") return;
     stopMusicSample();
     setMusicSampling("");
-    if (musicSampleTimer.current) window.clearTimeout(musicSampleTimer.current);
-    musicSampleTimer.current = null;
   }, [screen]);
   useEffect(() => () => {
     stopMusicSample();
-    if (musicSampleTimer.current) window.clearTimeout(musicSampleTimer.current);
   }, []);
 
   const retryMissingRestore = async () => {
@@ -1836,8 +1833,6 @@ function KeepApp() {
     }
     stopMusicSample();
     setMusicSampling("");
-    if (musicSampleTimer.current) window.clearTimeout(musicSampleTimer.current);
-    musicSampleTimer.current = null;
     const audio = new Audio(rec.audioUrl);
     audio.preload = "auto";
     const mixer = createKeepVoiceMix(audio, project.musicMood, "Soft", Math.max(rec.durationSec, 10), 0, { voiceTone: tone, voiceMuted: false, musicMuted: true }, true);
@@ -1886,24 +1881,17 @@ function KeepApp() {
       void editorMixRef.current?.pause();
     }
     stopVoiceSample();
-    if (musicSampleTimer.current) window.clearTimeout(musicSampleTimer.current);
-    musicSampleTimer.current = null;
-    if (musicSampling === trackName) {
+    if (musicSampling === trackName || musicSampleLoading === trackName) {
       stopMusicSample();
-      setMusicSampling("");
       return;
     }
-    stopMusicSample();
-    setMusicSampling(trackName);
     try {
-      await playMusicSample(trackName, 12);
-      musicSampleTimer.current = window.setTimeout(() => {
-        setMusicSampling("");
-        musicSampleTimer.current = null;
-      }, 12000);
+      await playMusicSample(trackName, 12, (state) => {
+        setMusicSampleLoading(state === "loading" ? trackName : "");
+        setMusicSampling(state === "playing" ? trackName : "");
+      });
     } catch {
-      setMusicSampling("");
-      toast.error("Music preview isn't available in this browser.");
+      toast.error("Music preview could not start. Please tap play again.");
     }
   };
 
@@ -2993,6 +2981,7 @@ function KeepApp() {
       looks={styles}
       previewMedia={personalMedia.find((moment) => !!moment.url)}
       musicSampling={musicSampling}
+      musicSampleLoading={musicSampleLoading}
       voiceSampling={voiceSampling}
       hasVoice={!!rec?.audioUrl && !rec.demo}
       disabled={busy || !!project.restoreIncomplete}
@@ -3085,6 +3074,7 @@ function KeepApp() {
           tracks={tracks}
           selected={project.musicMood === "Worth Keeping" ? "Intentional" : project.musicMood}
           sampling={musicSampling}
+          sampleLoading={musicSampleLoading}
           voiceVolume={project.voiceVolume ?? 60}
           musicVolume={project.musicVolume ?? 60}
           mix={mix}

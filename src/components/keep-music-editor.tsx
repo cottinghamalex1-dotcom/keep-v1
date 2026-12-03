@@ -1,10 +1,10 @@
-import { Check, ChevronDown, Music2, Play, Square, Volume2, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Music2, Play, Square, Volume2, X } from "lucide-react";
 import type { AudioMix } from "@/lib/keep-project";
 
 type Track = { name: string; note: string; group: string };
 type Props = {
   advanced?: boolean;
-  tracks: Track[]; selected: string; sampling: string;
+  tracks: Track[]; selected: string; sampling: string; sampleLoading?: string;
   voiceVolume: number; musicVolume: number; mix: AudioMix;
   onClose: () => void; onSample: (name: string) => void;
   onSelect: (name: string) => void;
@@ -13,7 +13,7 @@ type Props = {
   onHearWithVoice: () => void;
 };
 
-export function KeepMusicEditor({ advanced, tracks, selected, sampling, voiceVolume, musicVolume, mix, onClose, onSample, onSelect,
+export function KeepMusicEditor({ advanced, tracks, selected, sampling, sampleLoading, voiceVolume, musicVolume, mix, onClose, onSample, onSelect,
   onSetVolume, onSetMix, onHearWithVoice }: Props) {
   const selectedTrack = tracks.find(track => track.name === selected);
   const featured = [...(selectedTrack ? [selectedTrack] : []), ...tracks.filter(track => track.name !== selected)].slice(0, 3);
@@ -33,16 +33,17 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, voiceVol
       {featured.map(track => {
         const isSelected = selected === track.name;
         const playing = sampling === track.name;
+        const loading = sampleLoading === track.name;
         return <div key={track.name} className={`keep-studio-choice relative min-w-0 p-2 ${isSelected ? "keep-studio-choice--selected" : ""}`}>
           <button type="button" aria-label={`Use ${track.name}`} aria-pressed={isSelected} onClick={() => onSelect(track.name)}
             className="flex min-h-10 w-full flex-col justify-center text-left">
             <span className="flex items-center gap-1 text-[11px] font-semibold leading-tight">{track.name}{isSelected && <Check className="size-3.5 shrink-0 text-[#DCC5A8]" />}</span>
             <span className="mt-1 line-clamp-1 text-[10px] text-[#BDB3AA]">{track.note}</span>
           </button>
-          <button type="button" onClick={() => onSample(track.name)} aria-label={`${playing ? "Stop" : "Listen to"} ${track.name}`}
+          <button type="button" onClick={() => onSample(track.name)} aria-label={`${loading ? "Cancel loading" : playing ? "Stop" : "Listen to"} ${track.name}`} aria-busy={loading}
             className="mt-2 flex min-h-8 w-full items-center justify-center gap-1 rounded-lg border border-[#7A6855] bg-[#30291F] text-[10px] text-[#F7EBDB]">
-            {playing ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" fill="currentColor" />}
-            {playing ? "Stop" : "Listen"}
+            {loading ? <Loader2 className="size-3 animate-spin" /> : playing ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" fill="currentColor" />}
+            {loading ? "Loading" : playing ? "Stop" : "Listen"}
           </button>
         </div>;
       })}
@@ -58,7 +59,7 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, voiceVol
         {!!otherTracks.length && <div className="grid grid-cols-2 gap-2">
           {otherTracks.map(track => <div key={track.name} className={`flex items-center gap-1.5 rounded-lg border p-2 ${selected === track.name ? "border-[#D2BA99]" : "border-[#554A40]"}`}>
             <button type="button" onClick={() => onSelect(track.name)} className="min-w-0 flex-1 truncate text-left text-[11px]">{track.name}</button>
-            <button type="button" onClick={() => onSample(track.name)} aria-label={`Listen to ${track.name}`} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]"><Play className="size-3" /></button>
+            <button type="button" onClick={() => onSample(track.name)} aria-label={`${sampleLoading === track.name ? "Cancel loading" : sampling === track.name ? "Stop" : "Listen to"} ${track.name}`} aria-busy={sampleLoading === track.name} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]">{sampleLoading === track.name ? <Loader2 className="size-3 animate-spin" /> : sampling === track.name ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" />}</button>
           </div>)}
         </div>}
         {advanced!==false && <>{slider("Voice volume", voiceVolume, "voice")}
