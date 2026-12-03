@@ -3111,12 +3111,14 @@ label.keep-message-paragraph__head {
 }
 .keep-studio-header__done, .keep-studio-header__preview { flex-shrink: 0; }
 @media (max-width: 480px) {
-  .keep-studio-header { padding-inline: 8px; gap: 4px; }
+  .keep-studio-header { padding-inline: 8px; gap: 4px; flex-wrap: wrap; }
   .keep-studio-header__leading, .keep-studio-header__actions { gap: 2px; flex-shrink: 0; }
   .keep-studio-header button[aria-label="Back"],
   .keep-studio-header button[aria-label="Undo"],
   .keep-studio-header button[aria-label="Redo"],
-  .keep-studio-header button[aria-label="Collaboration space"] { width: 32px; flex-shrink: 0; }
+  .keep-studio-header button[aria-label="Collaboration space"],
+  .keep-studio-header button[aria-label="Contributors"] { width: 30px; flex-shrink: 0; }
+  .keep-creative-help-direct { width: 36px; }
   .keep-studio-header__preview, .keep-studio-header__done { padding-inline: 8px; }
 }
 @media (max-width: 360px) {
@@ -3124,7 +3126,8 @@ label.keep-message-paragraph__head {
   .keep-studio-header button[aria-label="Back"],
   .keep-studio-header button[aria-label="Undo"],
   .keep-studio-header button[aria-label="Redo"],
-  .keep-studio-header button[aria-label="Collaboration space"] { width: 30px; }
+  .keep-studio-header button[aria-label="Collaboration space"],
+  .keep-studio-header button[aria-label="Contributors"] { width: 30px; }
   .keep-creative-help-direct { width: 32px; }
   .keep-studio-header__preview, .keep-studio-header__done { padding-inline: 6px; }
 }
