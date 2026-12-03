@@ -89,6 +89,19 @@ describe("editor to MP4 composition parity",()=>{
     expect(clip.filters).toContainEqual({type:"contrast",value:1.06});
     expect(edit.timeline.tracks.some(t=>t.clips.some(c=>String(c.asset.src).endsWith("keep-film-shade.png")))).toBe(true);
   });
+  it.each([4,8,16])("spans the full authored %is photo in saved film renders", duration => {
+    const project=p();
+    project.memories = [
+      {...project.memories[0]!,displayDurationSec:4},
+      {...project.memories[1]!,displayDurationSec:duration},
+      {...project.memories[2]!,displayDurationSec:4},
+    ];
+    project.voiceDuration=duration+8;
+    const clip=buildShotstackEdit(project,s()).timeline.tracks.flatMap(t=>t.clips).find(c=>c.asset.src===s().memoryUrls.two)!;
+    const tweens=clip.scale as Array<{from:number;to:number;length:number}>;
+    expect(tweens[0]!.length).toBeCloseTo(duration,3);
+    expect(tweens[0]!.from).not.toBe(tweens[0]!.to);
+  });
   it("holds the outgoing scene over the actual dissolve then cuts on the next boundary",()=>{
     const project=p(),edit=buildShotstackEdit(project,s()),clips=edit.timeline.tracks.flatMap(t=>t.clips);
     const first=clips.find(c=>c.asset.src===s().memoryUrls.one)!;

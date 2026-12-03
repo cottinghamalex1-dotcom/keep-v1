@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ChevronLeft, ChevronRight, Images, Move, Play, Plus, Trash2, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Images, Move, Play, Plus, Trash2, X, AudioLines } from "lucide-react";
 import { KeepMomentAssignment, MomentContributorSelect } from "@/components/keep-moment-assignment";
 import type { MediaItem } from "@/lib/keep-project";
 import { MIN_CONTRIBUTOR_PHOTO_SECONDS } from "@/lib/keep-story-layout";
@@ -10,7 +10,6 @@ type Props = {
   timing?: number | undefined;
   timingBounds?: {min:number;max:number} | undefined;
   onTiming?: (seconds: number) => void;
-  onPosition?: (position: number) => void;
   moments: MediaItem[];
   selectedIndex: number;
   onClose: () => void;
@@ -29,7 +28,7 @@ type Props = {
   onPreviewTransition: () => void;
   onRemove: () => void;
 };
-export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onPosition, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
+export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
   onMove, onContributorMoments, onAlignContributors, unusedCount, contributors, allMoments, onAssignContributor, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
@@ -55,18 +54,25 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
           {item.kind==="video" && <Play className="absolute bottom-1 left-1 size-3 text-white" fill="currentColor" />}
         </button>)}
     </div>
-    {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action mt-2 w-full justify-center" >Align photos to voices</button>}
-    {onAlignContributors && <p className="mt-1 text-[11px] text-[#BDB3AA]">Automatic timing: at least {MIN_CONTRIBUTOR_PHOTO_SECONDS} seconds per photo.</p>}
-    {!!unusedCount && <p className="mt-1 text-[11px] text-[#BDB3AA]">{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Use Assign photos & videos or Review framing to see them.</p>}
-    {!!contributors?.length && onAssignContributor && selected && !selected.isSelfie && selected.source !== "text" &&
-      <div className="mt-2"><MomentContributorSelect moment={selected} contributors={contributors} onAssign={id => onAssignContributor([selected.id], id)} dark /></div>}
-    {contributors && onAssignContributor && <KeepMomentAssignment moments={allMoments ?? moments} contributors={contributors} onAssign={onAssignContributor} />}
-    {onReviewFraming && <button type="button" onClick={onReviewFraming} className="keep-studio-secondary-action mt-2 w-full justify-center"><Move className="size-4"/> Review photo &amp; video framing</button>}
-    <div className="mt-2 grid grid-cols-2 gap-2">
-      <button type="button" onClick={onAdd} className="keep-studio-secondary-action justify-center"><Plus className="size-4"/> Add moments</button>
-      <button type="button" onClick={onReplace} disabled={!!selected?.isSelfie} className="keep-studio-secondary-action justify-center disabled:opacity-40"><Images className="size-4"/> Replace</button>
+    <div className="mt-3">
+      <h3 className="mb-2 text-[10px] font-medium uppercase tracking-[.12em] text-[#C7B8A7]">Photo tools</h3>
+      <div className="keep-photo-tools" role="group" aria-label="Photo tools">
+        <button type="button" onClick={onAdd} className="keep-studio-secondary-action"><Plus className="size-4"/> Add moments</button>
+        <button type="button" onClick={onReplace} disabled={!selected || !!selected.isSelfie} className="keep-studio-secondary-action"><Images className="size-4"/> Replace</button>
+        {onReviewFraming && <button type="button" onClick={onReviewFraming} className="keep-studio-secondary-action" aria-label="Review photo & video framing"><Move className="size-4"/> Review framing</button>}
+        {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action"><AudioLines className="size-4"/> Align photos to voices</button>}
+        {contributors && onAssignContributor && <KeepMomentAssignment moments={allMoments ?? moments} contributors={contributors} onAssign={onAssignContributor} />}
+        {onContributorMoments && <button type="button" onClick={onContributorMoments} className="keep-studio-secondary-action"><Images className="size-4"/> Contributor photos &amp; videos</button>}
+        <button type="button" disabled={!canTransition} onClick={onPreviewTransition} className="keep-studio-secondary-action"><Play className="size-4"/> Preview transition</button>
+        <button type="button" disabled={moments.length<=1 || !!selected?.isSelfie} onClick={onRemove} className="keep-studio-secondary-action keep-photo-tools__remove"><Trash2 className="size-4"/> Remove moment</button>
+      </div>
+      {(onAlignContributors || !!unusedCount) && <div className="mt-2 space-y-1 text-[10px] leading-4 text-[#BDB3AA]">
+        {onAlignContributors && <p>Automatic timing: at least {MIN_CONTRIBUTOR_PHOTO_SECONDS} seconds per photo.</p>}
+        {!!unusedCount && <p>{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Find them in Assign photos &amp; videos or Review framing.</p>}
+      </div>}
     </div>
-    {onContributorMoments && <button type="button" onClick={onContributorMoments} className="keep-studio-secondary-action mt-2 w-full justify-center"><Images className="size-4"/> Contributor photos &amp; videos</button>}
+    {!!contributors?.length && onAssignContributor && selected && !selected.isSelfie && selected.source !== "text" &&
+      <div className="mt-3 rounded-lg border border-[#51463E] px-2.5 py-1"><MomentContributorSelect moment={selected} contributors={contributors} onAssign={id => onAssignContributor([selected.id], id)} dark /></div>}
     <div className="mt-2 flex items-center gap-2">
       <span className="shrink-0 text-[10px] text-[#D1C0AC]">Transition</span>
       {([{key:"fade",label:"Fade"},{key:"dissolve",label:"Dissolve"},{key:"cut",label:"Cut"}] as const).map(option=>
@@ -79,9 +85,6 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
         More photo tools <ChevronRight className="size-4" />
       </summary>
       <div className="space-y-3 border-t border-[#51463E] pt-3">
-        {advanced && selected && !selected.isSelfie && selected.source!=="text" && onPosition && <label className="block text-[12px]">Photo position <span className="float-right text-[#D7C2A6]">{Math.round(selected.focusX??50)}%</span>
-          <input aria-label="Photo position" className="w-full mt-2" type="range" min={0} max={100} value={selected.focusX??50} onChange={e=>onPosition(Number(e.target.value))}/>
-        </label>}
         {timing!==undefined && timingBounds && onTiming && <div className="block text-[12px]">Time on screen <span className="float-right text-[#D7C2A6]">{timing.toFixed(1)} seconds</span>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button type="button" aria-label="Shorten photo time" disabled={timing<=timingBounds.min+.001} onClick={()=>onTiming(timing-0.5)} className="keep-studio-secondary-action justify-center disabled:opacity-40">− 0.5 sec</button>
@@ -94,8 +97,6 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, onP
           <button type="button" disabled={!canMoveEarlier} onClick={()=>onMove(selectedIndex,selectedIndex-1)} className="keep-studio-secondary-action justify-center disabled:opacity-40"><ChevronLeft className="size-4"/> Earlier</button>
           <button type="button" disabled={!canMoveLater} onClick={()=>onMove(selectedIndex,selectedIndex+1)} className="keep-studio-secondary-action justify-center disabled:opacity-40">Later <ChevronRight className="size-4"/></button>
         </div>
-        <button type="button" disabled={!canTransition} onClick={onPreviewTransition} className="keep-studio-secondary-action w-full justify-center disabled:opacity-40"><Play className="size-4"/>Preview transition</button>
-        <button type="button" disabled={moments.length<=1 || !!selected?.isSelfie} onClick={onRemove} className="keep-studio-secondary-action text-[#E2B9AE] disabled:opacity-40"><Trash2 className="size-4"/> Remove moment</button>
       </div>
     </details>
   </section>;

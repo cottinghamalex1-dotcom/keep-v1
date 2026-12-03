@@ -46,7 +46,7 @@ export function KeepMomentAssignment({ moments, contributors, onAssign }: {
     setTarget(CHOOSE);
   };
   return <Dialog.Root open={open} onOpenChange={changeOpen}>
-    <Dialog.Trigger asChild><button type="button" className="keep-studio-secondary-action mt-2 w-full justify-center">
+    <Dialog.Trigger asChild><button type="button" className="keep-studio-secondary-action">
       <UserRound className="size-4" /> Assign photos &amp; videos
     </button></Dialog.Trigger>
     <Dialog.Portal>

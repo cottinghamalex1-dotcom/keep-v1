@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
 import { KeepTranscriptOrder } from "@/components/keep-transcript-order";
@@ -47,16 +47,14 @@ describe("detailed editing and older drafts", () => {
     expect(resizePhotoTiming(selfie, 0, 10, 24)).toBe(selfie);
     expect(resizePhotoTiming(moments, 0, 100, 24)[0]!.displayDurationSec).toBeCloseTo(15.4);
   });
-  it("supports photo positioning and time adjustment in the detailed editor", () => {
-    const onTiming = vi.fn(),
-      onPosition = vi.fn();
+  it("keeps photo timing controls without the redundant position slider", () => {
+    const onTiming = vi.fn();
     render(
       <KeepPhotosEditor
         advanced
         timing={8}
         timingBounds={{ min: 0.6, max: 22.8 }}
         onTiming={onTiming}
-        onPosition={onPosition}
         moments={photos}
         selectedIndex={0}
         onClose={vi.fn()}
@@ -71,10 +69,28 @@ describe("detailed editing and older drafts", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Lengthen photo time" }));
     expect(onTiming).toHaveBeenCalledWith(8.5);
-    fireEvent.change(screen.getByRole("slider", { name: "Photo position" }), {
-      target: { value: "30" },
-    });
-    expect(onPosition).toHaveBeenCalledWith(30);
+    expect(screen.queryByRole("slider", { name: "Photo position" })).not.toBeInTheDocument();
+  });
+  it("prioritizes and consolidates photo controls without losing contributor tools", () => {
+    const callbacks = { add: vi.fn(), replace: vi.fn(), framing: vi.fn(), align: vi.fn(), contributor: vi.fn(), preview: vi.fn(), remove: vi.fn() };
+    render(<KeepPhotosEditor moments={photos} selectedIndex={0} onClose={vi.fn()} onSelect={vi.fn()}
+      onAdd={callbacks.add} onReplace={callbacks.replace} onMove={vi.fn()} onReviewFraming={callbacks.framing}
+      onAlignContributors={callbacks.align} onContributorMoments={callbacks.contributor}
+      contributors={[{id:"a",name:"Alex"},{id:"b",name:"Hannah"}]} onAssignContributor={vi.fn()}
+      onTransition={vi.fn()} onPreviewTransition={callbacks.preview} onRemove={callbacks.remove} />);
+    const tools = within(screen.getByRole("group", {name:"Photo tools"}));
+    expect(tools.getAllByRole("button").map(b => b.getAttribute("aria-label") || b.textContent?.trim())).toEqual([
+      "Add moments", "Replace", "Review photo & video framing", "Align photos to voices",
+      "Assign photos & videos", "Contributor photos & videos", "Preview transition", "Remove moment"
+    ]);
+    for (const [label, callback] of [
+      ["Add moments", callbacks.add], ["Replace", callbacks.replace], ["Review photo & video framing", callbacks.framing],
+      ["Align photos to voices", callbacks.align], ["Contributor photos & videos", callbacks.contributor],
+      ["Preview transition", callbacks.preview], ["Remove moment", callbacks.remove],
+    ] as const) {
+      fireEvent.click(tools.getByRole("button", {name:label}));
+      expect(callback).toHaveBeenCalledOnce();
+    }
   });
   it("supports solo paragraph ordering before recording while protecting recorded narration", async () => {
     const project = { ...newProject(), messageParagraphs: ["First paragraph", "Second paragraph"] };

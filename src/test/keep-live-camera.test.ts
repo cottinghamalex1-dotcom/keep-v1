@@ -11,6 +11,15 @@ describe("live camera continuity", () => {
     expect(livePhotoTarget(4, 4, false)).toBe(.5);
   });
 
+  it.each([4, 8, 15, 30])("keeps camera motion advancing until the end of a %is photo, including the closing second", duration => {
+    for (const first of [false, true]) {
+      const fractions = [1, 2, duration / 2, duration - 1, duration - .25, duration]
+        .filter((time, i, times) => i === 0 || time > times[i-1]!)
+        .map(time => livePhotoTarget(time, duration, first));
+      for (let i=1;i<fractions.length;i++) expect(fractions[i]).toBeGreaterThan(fractions[i-1]!);
+      expect(fractions.at(-1)).toBeLessThanOrEqual(1);
+    }
+  });
   it("never catches up in one frame after a long stall or reverses on a stale audio sample", () => {
     const next = advanceLivePhoto(.2, 1, 4);
     expect(next-.2).toBeLessThan(.005);

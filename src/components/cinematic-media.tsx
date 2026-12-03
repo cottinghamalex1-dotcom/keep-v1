@@ -6,6 +6,7 @@ import { cameraMotion, transitionSeconds } from "../../supabase/functions/keep-r
 export type CinematicMoment = {
   url: string;
   kind: "image" | "video";
+  displayDurationSec?: number | undefined;
   videoEndSec?: number | undefined;
   videoStartSec?: number | undefined; // selfie closing scene begins near the end of the filmed take
   isSelfie?: boolean | undefined;
@@ -36,7 +37,7 @@ type Props = {
   onMediaError?: (() => void) | undefined;
 };
 
-type Scene = { key: string; item: CinematicMoment; duration: number; imageClassName: string; index: number };
+type Scene = { key: string; item: CinematicMoment; duration: number; motionDuration: number; imageClassName: string; index: number };
 type Slot = 0 | 1;
 type Layers = [Scene | null, Scene | null];
 type State = { slots: Layers; active: Slot; pending: Slot | null; revealed: boolean };
@@ -51,16 +52,22 @@ const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
  * as the active layer (no remount/black flashes on Safari).
  */
 export function CinematicMedia({
-  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration = 7, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady, onMediaError,
+  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration: suppliedDuration, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady, onMediaError,
 }: Props) {
   const key = String(sceneKey ?? item.url);
+  const authoredDuration = suppliedDuration ?? item.displayDurationSec;
+  const duration = typeof authoredDuration === "number" && Number.isFinite(authoredDuration) && authoredDuration > 0 ? authoredDuration : 7;
+  // A still is visible during its outgoing transition as well as its allotted
+  // narration window. Reserve that time for the camera rather than ending the
+  // move early and leaving a frozen photograph under the dissolve.
+  const motionDuration = duration + (item.kind === "image" && nextItem ? transitionSeconds(item.transition) : 0);
   const [failedScenes,setFailedScenes]=useState<Set<string>>(()=>new Set());
   // Keep the last decoded photo available if Safari briefly paints black
   // while buffering a video. Never replace it with an undecoded image.
   const [lastReadyStill, setLastReadyStill] = useState<string | null>(item.kind === "image" && item.url ? item.url : null);
   const [bufferingVideos, setBufferingVideos] = useState<Set<string>>(() => new Set());
   const [state, setState] = useState<State>(() => ({
-    slots: [{ key, item, duration, imageClassName, index: motionIndex }, null], active: 0, pending: null, revealed: false,
+    slots: [{ key, item, duration, motionDuration, imageClassName, index: motionIndex }, null], active: 0, pending: null, revealed: false,
   }));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readyRef = useRef<string | null>(null);
@@ -83,7 +90,7 @@ export function CinematicMedia({
   useLayoutEffect(() => {
     state.slots.forEach((scene, slot) => {
       const node = photos.current[slot];
-      if (!liveMotion || !scene || scene.item.kind !== "image" || !node) {
+      if (!timed || !scene || scene.item.kind !== "image" || !node) {
         livePhotos.current[slot] = null;
         return;
       }
@@ -95,8 +102,17 @@ export function CinematicMedia({
       camera.scene = scene;
       const isCurrent = scene.key === key;
       const visible = slot === state.active || (state.pending === slot && state.revealed);
-      camera.running = playing && isCurrent && visible;
-      if (isCurrent) camera.target = Math.max(camera.target, livePhotoTarget(sceneElapsed!, scene.duration, scene.index === 0));
+      const dissolvingOut = !isCurrent && slot === state.active && state.pending !== null && state.revealed;
+      camera.running = playing && ((isCurrent && visible) || dissolvingOut);
+      if (isCurrent) {
+        const target = livePhotoTarget(sceneElapsed!, motionDuration, scene.index === 0);
+        if (liveMotion) camera.target = Math.max(camera.target, target);
+        else camera.fraction = camera.target = target; // editor scrubbing is immediate
+      } else if (dissolvingOut) {
+        // Continue gently from the real painted pose once the next photo is
+        // ready. Never snap to the outgoing image's final zoom when it decodes.
+        camera.target = Math.max(camera.target, livePhotoTarget(scene.motionDuration, scene.motionDuration, scene.index === 0));
+      }
       // A freshly mounted or outgoing photo retains its actual pose, rather
       // than being sent to 100% of the zoom while the next photo loads.
       const transform = livePhotoTransform(scene.item, scene.index, camera.fraction);
@@ -104,7 +120,7 @@ export function CinematicMedia({
     });
   });
   useEffect(() => {
-    if (!liveMotion || !playing || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!timed || !playing || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     let raf = 0;
     let last: number | undefined;
     const tick = (now: number) => {
@@ -119,13 +135,13 @@ export function CinematicMedia({
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [liveMotion, playing]);
+  }, [timed, playing]);
   const activeScene = state.slots[state.active];
   const transition = activeScene?.item.transition ?? "dissolve";
   const fadeMs = Math.round(transitionSeconds(transition)*1000);
 
   useLayoutEffect(() => {
-    const next: Scene = { key, item, duration, imageClassName, index: motionIndex };
+    const next: Scene = { key, item, duration, motionDuration, imageClassName, index: motionIndex };
     setState((previous) => {
       const current = previous.slots[previous.active];
       const incoming = previous.pending !== null ? previous.slots[previous.pending] : null;
@@ -137,7 +153,7 @@ export function CinematicMedia({
         if (old.url === item.url && old.kind === item.kind &&
           old.focusX === item.focusX && old.focusY === item.focusY &&
           old.zoom === item.zoom && old.motion === item.motion &&
-          old.transition === item.transition && old.videoStartSec === item.videoStartSec && old.videoEndSec === item.videoEndSec && current.duration === duration &&
+          old.transition === item.transition && old.videoStartSec === item.videoStartSec && old.videoEndSec === item.videoEndSec && current.duration === duration && current.motionDuration === motionDuration &&
           current.imageClassName === imageClassName && current.index === motionIndex) return previous;
         const slots = [...previous.slots] as Layers;
         slots[previous.active] = next;
@@ -154,7 +170,7 @@ export function CinematicMedia({
       slots[pending] = next;
       return { ...previous, slots, pending, revealed: false };
     });
-  }, [key, item, duration, imageClassName, motionIndex]);
+  }, [key, item, duration, motionDuration, imageClassName, motionIndex]);
 
   // Start downloading the following two photographs, but decode only the
   // imminent NEXT image. Decoding three 8–11 MB originals in parallel (plus
@@ -282,11 +298,11 @@ export function CinematicMedia({
     const motionStyle = {
       objectPosition: `${x}% ${y}%`,
       transformOrigin: `${x}% ${y}%`,
-      animation: fraction === null ? `keep-cinematic-move ${Math.max(1, scene.duration)}s linear both` : "none",
+      animation: fraction === null ? `keep-cinematic-move ${Math.max(0.1, scene.motionDuration)}s linear both` : "none",
       animationPlayState: playing && (!isPending || state.revealed) ? "running" as const : "paused" as const,
       // Live photos are painted by the bounded camera loop above; CSS
       // transitions continually retargeted by React used to stall then snap.
-      ...(fraction !== null && !(liveMotion && moment.kind === "image") ? { transform: `translateX(${translate}%) scale(${scale})` } : {}),
+      ...(fraction !== null && moment.kind !== "image" ? { transform: `translateX(${translate}%) scale(${scale})` } : {}),
       ["--keep-from" as string]: `translateX(${shift[0]}%) scale(${from})`,
       ["--keep-to" as string]: `translateX(${shift[1]}%) scale(${to})`,
     };
