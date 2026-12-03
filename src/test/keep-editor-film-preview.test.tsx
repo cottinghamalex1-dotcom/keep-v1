@@ -49,6 +49,42 @@ describe("shared creator film preview", () => {
     ["Remote", "together", "remote"],
   ] as const;
 
+  it("reviews just the current photo in place and preserves the editor workspace and playhead", async () => {
+    const project: KeepProject = {
+      ...newProject(), active: true, draftOwnerId: "creator", publicationId: "test-keep",
+      stage: "editor", recipientName: "Mom", voiceMode: "solo", creativePrepared: true,
+      messageParagraphs: ["Thank you."], finalVoiceRecording: { durationSec: 16, demo: true },
+      memories: [
+        { id: "one", kind: "image", source: "upload", url: "/first.jpg", displayDurationSec: 8 },
+        { id: "two", kind: "image", source: "upload", url: "/second.jpg", displayDurationSec: 8, zoom: 1.1 },
+      ],
+    };
+    loadEditableKeep.mockResolvedValue(project);
+    const Creator = Route.options.component!;
+    render(<Creator />);
+    fireEvent.click(within(await screen.findByRole("navigation", {name:"Editing tools"})).getByRole("button", {name:"Photos"}));
+    const selected = screen.getByRole("button", {name:"Select photo 2 of 2"});
+    fireEvent.click(selected);
+    const workspace = selected.closest(".keep-studio-workspace")!;
+    workspace.scrollTop = 110;
+    const location = window.location.href;
+    fireEvent.click(screen.getByRole("button", {name:"Review photo & video framing"}));
+    const dialog = screen.getByRole("dialog", {name:"Review framing"});
+    expect(within(dialog).getByRole("img", {name:"Photo 2 framing preview"})).toHaveAttribute("src","/second.jpg");
+    fireEvent.click(within(dialog).getByRole("button", {name:"Zoom in"}));
+    fireEvent.click(within(dialog).getByRole("button", {name:"Confirm"}));
+    expect(window.location.href).toBe(location);
+    expect(screen.queryByRole("heading", {name:"Frame your moments."})).not.toBeInTheDocument();
+    expect(screen.getByRole("button", {name:"Select photo 2 of 2"})).toBe(selected);
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(workspace.scrollTop).toBe(110);
+    fireEvent.click(screen.getByRole("button", {name:"Review photo & video framing"}));
+    expect(screen.getByRole("slider", {name:"Zoom"})).toHaveValue("115");
+    fireEvent.click(screen.getByRole("button", {name:"Confirm"}));
+    fireEvent.click(screen.getByRole("button", {name:"Close Photos"}));
+    expect(Number((screen.getByRole("slider", {name:"Seek through your Keep"}) as HTMLInputElement).value)).toBeGreaterThanOrEqual(8);
+  });
+
   it.each(modes)("%s published Keep opens editing tools before final touches and can navigate back", async (_, voiceMode, voiceRecordingLocation) => {
     const together = voiceMode === "together";
     const project: KeepProject = {

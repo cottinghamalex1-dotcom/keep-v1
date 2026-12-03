@@ -1,6 +1,8 @@
 import { useRef } from "react";
-import { ChevronLeft, ChevronRight, Images, Move, Play, Plus, Trash2, X, AudioLines } from "lucide-react";
-import { KeepMomentAssignment, MomentContributorSelect } from "@/components/keep-moment-assignment";
+import { ChevronLeft, ChevronRight, Images, Play, Plus, Trash2, X } from "lucide-react";
+import { KeepMomentAssignment } from "@/components/keep-moment-assignment";
+import { KeepMomentFramingDialog } from "@/components/keep-framing-review";
+import type { MomentFraming } from "@/lib/keep-framing";
 import type { MediaItem } from "@/lib/keep-project";
 import { MIN_CONTRIBUTOR_PHOTO_SECONDS } from "@/lib/keep-story-layout";
 
@@ -18,18 +20,17 @@ type Props = {
   onReplace: () => void;
   onMove: (from: number, to: number) => void;
   onContributorMoments?: (() => void) | undefined;
-  onAlignContributors?: (() => void) | undefined;
   unusedCount?: number | undefined;
   contributors?: {id:string;name:string}[] | undefined;
   allMoments?: MediaItem[] | undefined;
   onAssignContributor?: ((momentIds: string[], id: string) => void) | undefined;
-  onReviewFraming?: (() => void) | undefined;
+  onReviewFraming?: ((id: string, focus: MomentFraming) => void) | undefined;
+  onOpenFraming?: (() => void) | undefined;
   onTransition: (transition: Transition) => void;
-  onPreviewTransition: () => void;
   onRemove: () => void;
 };
 export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
-  onMove, onContributorMoments, onAlignContributors, unusedCount, contributors, allMoments, onAssignContributor, onReviewFraming, onTransition, onPreviewTransition, onRemove }: Props) {
+  onMove, onContributorMoments, unusedCount, contributors, allMoments, onAssignContributor, onReviewFraming, onOpenFraming, onTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
   const canTransition = selectedIndex < moments.length - 1;
@@ -54,31 +55,27 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, mom
           {item.kind==="video" && <Play className="absolute bottom-1 left-1 size-3 text-white" fill="currentColor" />}
         </button>)}
     </div>
-    <div className="mt-3">
-      <h3 className="mb-2 text-[10px] font-medium uppercase tracking-[.12em] text-[#C7B8A7]">Photo tools</h3>
-      <div className="keep-photo-tools" role="group" aria-label="Photo tools">
-        <button type="button" onClick={onAdd} className="keep-studio-secondary-action"><Plus className="size-4"/> Add moments</button>
-        <button type="button" onClick={onReplace} disabled={!selected || !!selected.isSelfie} className="keep-studio-secondary-action"><Images className="size-4"/> Replace</button>
-        {onReviewFraming && <button type="button" onClick={onReviewFraming} className="keep-studio-secondary-action" aria-label="Review photo & video framing"><Move className="size-4"/> Review framing</button>}
-        {onAlignContributors && <button type="button" onClick={onAlignContributors} className="keep-studio-secondary-action"><AudioLines className="size-4"/> Align photos to voices</button>}
-        {contributors && onAssignContributor && <KeepMomentAssignment moments={allMoments ?? moments} contributors={contributors} onAssign={onAssignContributor} />}
-        {onContributorMoments && <button type="button" onClick={onContributorMoments} className="keep-studio-secondary-action"><Images className="size-4"/> Contributor photos &amp; videos</button>}
-        <button type="button" disabled={!canTransition} onClick={onPreviewTransition} className="keep-studio-secondary-action"><Play className="size-4"/> Preview transition</button>
-        <button type="button" disabled={moments.length<=1 || !!selected?.isSelfie} onClick={onRemove} className="keep-studio-secondary-action keep-photo-tools__remove"><Trash2 className="size-4"/> Remove moment</button>
-      </div>
-      {(onAlignContributors || !!unusedCount) && <div className="mt-2 space-y-1 text-[10px] leading-4 text-[#BDB3AA]">
-        {onAlignContributors && <p>Automatic timing: at least {MIN_CONTRIBUTOR_PHOTO_SECONDS} seconds per photo.</p>}
-        {!!unusedCount && <p>{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Find them in Assign photos &amp; videos or Review framing.</p>}
-      </div>}
-    </div>
-    {!!contributors?.length && onAssignContributor && selected && !selected.isSelfie && selected.source !== "text" &&
-      <div className="mt-3 rounded-lg border border-[#51463E] px-2.5 py-1"><MomentContributorSelect moment={selected} contributors={contributors} onAssign={id => onAssignContributor([selected.id], id)} dark /></div>}
-    <div className="mt-2 flex items-center gap-2">
+    <div className="mt-2 flex items-center gap-2" role="group" aria-label="Transition">
       <span className="shrink-0 text-[10px] text-[#D1C0AC]">Transition</span>
       {([{key:"fade",label:"Fade"},{key:"dissolve",label:"Dissolve"},{key:"cut",label:"Cut"}] as const).map(option=>
         <button type="button" key={option.key} disabled={!canTransition || !!selected?.isSelfie} aria-pressed={(selected?.transition??"dissolve")===option.key}
           onClick={()=>onTransition(option.key)}
           className={`keep-studio-choice min-h-9 min-w-0 flex-1 px-1 text-[10px] disabled:opacity-30 ${(selected?.transition??"dissolve")===option.key?"keep-studio-choice--selected":""}`}>{option.label}</button>)}
+    </div>
+    <div className="mt-3">
+      <h3 className="mb-2 text-[10px] font-medium uppercase tracking-[.12em] text-[#C7B8A7]">Photo tools</h3>
+      <div className="keep-photo-tools" role="group" aria-label="Photo tools">
+        <button type="button" onClick={onAdd} className="keep-studio-secondary-action"><Plus className="size-4"/> Add moments</button>
+        <button type="button" onClick={onReplace} disabled={!selected || !!selected.isSelfie} className="keep-studio-secondary-action"><Images className="size-4"/> Replace</button>
+        {onReviewFraming && <KeepMomentFramingDialog moment={selected} number={selectedIndex + 1} onOpen={onOpenFraming} onConfirm={onReviewFraming} />}
+        {contributors && onAssignContributor && <KeepMomentAssignment moments={allMoments ?? moments} contributors={contributors} onAssign={onAssignContributor} />}
+        {onContributorMoments && <button type="button" onClick={onContributorMoments} className="keep-studio-secondary-action"><Images className="size-4"/> Contributor photos &amp; videos</button>}
+        <button type="button" disabled={moments.length<=1 || !!selected?.isSelfie} onClick={onRemove} className="keep-studio-secondary-action keep-photo-tools__remove"><Trash2 className="size-4"/> Remove moment</button>
+      </div>
+      {(onAssignContributor || !!unusedCount) && <div className="mt-2 space-y-1 text-[10px] leading-4 text-[#BDB3AA]">
+        {onAssignContributor && <p>Automatic timing: at least {MIN_CONTRIBUTOR_PHOTO_SECONDS} seconds per photo.</p>}
+        {!!unusedCount && <p>{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Find them in Assign photos &amp; videos.</p>}
+      </div>}
     </div>
     <details open={advanced || undefined} className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] text-[#D7C2A6]">
