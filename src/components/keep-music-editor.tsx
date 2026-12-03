@@ -29,6 +29,17 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, sampleLo
         <p className="mt-1 text-[11px] text-[#BDB3AA]">Find the feeling behind your story.</p></div>
       <button type="button" aria-label="Close music" onClick={onClose} className="keep-studio-icon-button"><X className="size-4" /></button>
     </div>
+    {advanced!==false && <div className="mt-3 space-y-3" role="group" aria-label="Audio balance">
+      {slider("Voice volume", voiceVolume, "voice")}
+      {slider("Music volume", musicVolume, "music")}
+      <label className="flex items-center justify-between gap-3 text-[11px]">
+        Automatically lower music while speaking
+        <input type="checkbox" checked={mix.ducking} onChange={e => onSetMix({ ducking: e.target.checked })} className="size-4 accent-[#D2BA99]" />
+      </label>
+    </div>}
+    <div className="mt-4 border-t border-[#51463E] pt-3">
+      <h3 className="text-[11px] font-semibold text-[#D7C2A6]">Choose music</h3>
+    </div>
     <div className="mt-3 grid grid-cols-3 gap-2" aria-label="Featured soundtracks">
       {featured.map(track => {
         const isSelected = selected === track.name;
@@ -62,12 +73,7 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, sampleLo
             <button type="button" onClick={() => onSample(track.name)} aria-label={`${sampleLoading === track.name ? "Cancel loading" : sampling === track.name ? "Stop" : "Listen to"} ${track.name}`} aria-busy={sampleLoading === track.name} aria-pressed={sampling === track.name} className="flex size-8 shrink-0 items-center justify-center rounded-full border border-[#78634E]">{sampleLoading === track.name ? <Loader2 className="size-3 animate-spin" /> : sampling === track.name ? <Square className="size-3" fill="currentColor" /> : <Play className="size-3" />}</button>
           </div>)}
         </div>}
-        {advanced!==false && <>{slider("Voice volume", voiceVolume, "voice")}
-        {slider("Music volume", musicVolume, "music")}
-        <label className="flex items-center justify-between gap-3 text-[11px]">
-          Automatically lower music while speaking
-          <input type="checkbox" checked={mix.ducking} onChange={e => onSetMix({ ducking: e.target.checked })} className="size-4 accent-[#D2BA99]" />
-        </label>
+        {advanced!==false && <>
         <div className="grid grid-cols-2 gap-2">
           <button type="button" aria-pressed={mix.voiceMuted} onClick={() => onSetMix({ voiceMuted: !mix.voiceMuted })} className="keep-studio-secondary-action justify-center">{mix.voiceMuted ? "Unmute voice" : "Mute voice"}</button>
           <button type="button" aria-pressed={mix.musicMuted} onClick={() => onSetMix({ musicMuted: !mix.musicMuted })} className="keep-studio-secondary-action justify-center">{mix.musicMuted ? "Unmute music" : "Mute music"}</button>
