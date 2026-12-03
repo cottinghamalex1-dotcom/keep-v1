@@ -133,7 +133,7 @@ describe("progressive studio effects", () => {
       {id:"a",kind:"image",source:"upload",url:"/a.jpg"},
       {id:"b",kind:"image",source:"upload",url:"/b.jpg"},
     ]} selectedIndex={0} onClose={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onReplace={vi.fn()}
-      onMove={vi.fn()} onTransition={onTransition} onPreviewTransition={vi.fn()} onRemove={vi.fn()}/>);
+      onMove={vi.fn()} onTransition={onTransition} onRemove={vi.fn()}/>);
     expect(screen.getByRole("button",{name:"Add moments"})).toBeTruthy();
     fireEvent.click(screen.getByRole("button",{name:"Fade"}));
     expect(onTransition).toHaveBeenCalledWith("fade");

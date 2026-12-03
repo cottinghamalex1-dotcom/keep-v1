@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, Check, ChevronLeft, Minus, Move, Plus, RotateCcw, Scissors, Play, ChevronDown, Trash2 } from "lucide-react";
 import { KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_RECOMMENDED_SECONDS, needsKeepVideoTrim } from "@/lib/keep-video-upload";
 import { videoWindow } from "../../supabase/functions/keep-render/video-window";
@@ -25,8 +26,8 @@ type Props = {
   completeLabel?: string;
 };
 
-function FramingSurface({ moment, number, onFocus, onTrim }: {
-  moment: MediaItem; number: number; onFocus: (focus: MomentFraming) => void; onTrim?: ((trim: MomentTrim) => void) | undefined;
+function FramingSurface({ moment, number, onFocus, onTrim, inDialog = false }: {
+  moment: MediaItem; number: number; onFocus: (focus: MomentFraming) => void; onTrim?: ((trim: MomentTrim) => void) | undefined; inDialog?: boolean;
 }) {
   const [source, setSource] = useState({ width: 0, height: 0 });
   const [failed, setFailed] = useState(false);
@@ -83,9 +84,10 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   const style = { objectPosition: position, transformOrigin: position, transform: `scale(${scale})` };
   const label = moment.kind === "video" ? "video" : "photo";
   const update = (next: MomentFocus) => onFocus(momentFocus(next));
-  return <div className="mx-auto" style={{ width: "min(100%, 320px, max(164px, calc(56.25dvh - 186px)))" }}>
+  return <div className="mx-auto" style={{ width: inDialog ? "min(100%, 320px)" : "min(100%, 320px, max(164px, calc(56.25dvh - 186px)))" }}>
     <div role="group" aria-label={`Reposition ${label} ${number}`} tabIndex={0}
-      className="relative aspect-[9/16] w-full cursor-grab touch-none select-none overflow-hidden rounded-[18px] bg-[#171311] shadow-[0_12px_32px_rgba(32,24,18,.18)] active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A58A70]"
+      style={inDialog ? { width: "min(100%, max(128px, calc(50.625dvh - 164px)))" } : undefined}
+      className="relative mx-auto aspect-[9/16] w-full cursor-grab touch-none select-none overflow-hidden rounded-[18px] bg-[#171311] shadow-[0_12px_32px_rgba(32,24,18,.18)] active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#A58A70]"
       onPointerDown={event => {
         if (event.button > 0 || failed || !source.width || !source.height) return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -128,7 +130,7 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
               }
             }}
             onTimeUpdate={event => keepInRange(event.currentTarget)}
-            onEnded={() => { if (trimAvailable) preview(); }}
+            onEnded={() => { if (trimAvailable || moment.videoEndSec !== undefined) preview(); }}
             onError={() => setFailed(true)} style={style} className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
         : <img src={moment.url} alt={`Photo ${number} framing preview`} draggable={false}
             onLoad={event => setSource({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
@@ -196,6 +198,46 @@ function FramingSurface({ moment, number, onFocus, onTrim }: {
   </div>;
 }
 
+/** Inspect a single film moment without navigating away or starting the guided review.
+ * Edits remain local until Confirm; the stable ID protects all other moments. */
+export function KeepMomentFramingDialog({ moment, number, onOpen, onConfirm }: {
+  moment: MediaItem | undefined; number: number; onOpen?: (() => void) | undefined;
+  onConfirm: (id: string, focus: MomentFraming) => void;
+}) {
+  const [draft, setDraft] = useState<{ moment: MediaItem; number: number; focus?: MomentFraming } | null>(null);
+  const available = !!moment?.url && !moment.isSelfie && moment.source !== "text";
+  const changeOpen = (open: boolean) => {
+    if (!open) { setDraft(null); return; }
+    if (moment && available) {
+      onOpen?.();
+      setDraft({ moment, number });
+    }
+  };
+  return <Dialog.Root open={draft !== null} onOpenChange={changeOpen}>
+    <Dialog.Trigger asChild>
+      <button type="button" disabled={!available} className="keep-studio-secondary-action" aria-label="Review photo & video framing"><Move className="size-4" /> Review framing</button>
+    </Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[200] bg-black/65 backdrop-blur-sm" />
+      {draft && <Dialog.Content className="fixed left-1/2 top-1/2 z-[201] flex max-h-[90dvh] w-[calc(100%-2rem)] max-w-[420px] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[22px] border border-[#D8CCBF] bg-[#F7F5F2] text-[#30271F] shadow-2xl">
+        <header className="shrink-0 border-b border-[#E6DED3] px-5 pb-3 pt-4">
+          <Dialog.Title className="font-display text-[26px] leading-tight">Review framing</Dialog.Title>
+          <Dialog.Description className="mt-1 text-xs leading-5 text-[#746E67]">Drag and zoom this {draft.moment.kind === "video" ? "video" : "photo"} to keep the important details in view.</Dialog.Description>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2 pt-3">
+          <FramingSurface inDialog key={draft.moment.id} moment={{ ...draft.moment, ...draft.focus }} number={draft.number}
+            onFocus={focus => setDraft(current => current ? { ...current, focus: { ...current.focus, ...focus } } : null)} />
+        </div>
+        <footer className="flex shrink-0 gap-2 border-t border-[#E6DED3] px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <Dialog.Close asChild><button type="button" className="min-h-12 flex-1 rounded-xl border border-[#D8CCBF] text-sm font-medium">Cancel</button></Dialog.Close>
+          <button type="button" className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#211D19] px-4 text-sm font-medium text-white"
+            onClick={() => { if (draft.focus) onConfirm(draft.moment.id, draft.focus); changeOpen(false); }}><Check className="size-4" /> Confirm</button>
+        </footer>
+      </Dialog.Content>}
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
 /** One quick, deliberate confirmation per uploaded moment. No duplicate uploads
  * or separate save actions; focus edits are written directly to the draft. */
 export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, contributors, onAssignContributor, onRemove, onComplete, completeLabel = "Finish review" }: Props) {
@@ -234,7 +276,7 @@ export function KeepFramingReview({ moments, index, onIndex, onFocus, onTrim, co
       </div>
       {!!contributors?.length && onAssignContributor && !moment.isSelfie && moment.source !== "text" && <div className="mx-auto mb-3 max-w-[320px] rounded-xl border border-[#D8CCBF] bg-[#FFFCF8] p-3">
         <MomentContributorSelect moment={moment} contributors={contributors} onAssign={id => onAssignContributor(moment.id, id)} />
-        <p className="mt-1 text-[10px] leading-4 text-[#746E67]">Saved automatically. Use Align photos to voices in the editor to update the film.</p>
+        <p className="mt-1 text-[10px] leading-4 text-[#746E67]">Saved automatically. Use Assign photos &amp; videos in the editor to update the film.</p>
       </div>}
       {onTrim && needsKeepVideoTrim(moment) && <p role="status" className="mb-2 text-center text-xs font-medium text-[#79654F]">{moment.videoDurationSec ? "Select your favorite short clip and tap Use this clip before continuing." : "Loading the video length so you can choose your favorite clip."}</p>}
       <div className="flex items-stretch gap-2">

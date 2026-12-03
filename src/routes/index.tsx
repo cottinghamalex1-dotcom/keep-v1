@@ -56,7 +56,7 @@ import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
 import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
-import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
+import { filmTotal, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
@@ -1400,7 +1400,7 @@ function KeepApp() {
     setEditorPlaying(false); editorAudioRef.current?.pause();
     try {
       const moments = await recoverMomentContributors(latest, personalStoryMoments(latest));
-      if (mediaProject.current !== latest) { toast.info(assignmentSaved ? "Assignment saved. The Keep changed; try aligning again." : "The Keep changed. Try aligning again."); return; }
+      if (mediaProject.current !== latest) { toast.info(assignmentSaved ? "Assignment saved. The Keep changed; reopen Assign photos & videos to align again." : "The Keep changed. Reopen Assign photos & videos to align again."); return; }
       const layout = contributorStoryLayout(latest, moments);
       if (!layout) { toast.info(assignmentSaved ? "Assignment saved. Speaker timing is unavailable, so your order is unchanged." : "Couldn't find reliable speaker timing for these moments. Your order is unchanged."); return; }
       patch({...layout,creativePrepared:true});
@@ -1428,7 +1428,7 @@ function KeepApp() {
     }
     if (latest.voiceMode === "together") {
       try { moments = await recoverMomentContributors(latest, moments); }
-      catch { toast.info("Contributor details are unavailable. You can align photos later in the editor."); }
+      catch { toast.info("Contributor details are unavailable. Use Assign photos & videos later in the editor."); }
       if (mediaProject.current !== latest) return;
     }
     const story = prepareKeepStory(latest, moments, chosenStyle);
@@ -2010,17 +2010,6 @@ function KeepApp() {
   };
   const markEditorInspection = () => {
     if (!editorPlaying) editorInspectionRef.current = true;
-  };
-  const previewCurrentTransition = () => {
-    const index = frame % Math.max(1, shown.length);
-    if (index >= shown.length - 1) {
-      toast.info("The last photo has no next transition.");
-      return;
-    }
-    const boundary = sceneBoundary(shown, index, editorDuration);
-    setEditorPlaying(false);
-    seekEditor(Math.max(0, boundary - 0.9));
-    window.requestAnimationFrame(() => setEditorPlaying(true));
   };
   // The editor and recipient player use the same voice-processing and music-mixing engine.
   // Keep one AudioContext per editor audio element; changing moods updates its backing track.
@@ -3216,14 +3205,13 @@ function KeepApp() {
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
         unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm).length}
-        onAlignContributors={isTogether && personalMedia.length ? () => void realignContributorPhotos() : undefined}
         contributors={isTogether ? project.contributors : undefined}
         allMoments={personalMedia}
         onAssignContributor={isTogether ? (ids, contributorId) => assignContributorPhotos(ids, contributorId, true) : undefined}
         onContributorMoments={isTogether && project.publicationId ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); setContributorMomentsOpen(true); } : undefined}
-        onReviewFraming={personalMedia.length ? () => beginFramingReview("editor") : undefined}
+        onReviewFraming={frames.length ? (id, focus) => setProject(previous => updateMomentFraming(previous, id, focus)) : undefined}
+        onOpenFraming={() => { setEditorPlaying(false); editorAudioRef.current?.pause(); }}
         onTransition={(transition) => updateSelectedMoment({transition})}
-        onPreviewTransition={previewCurrentTransition}
         onRemove={() => removeMemory(frame % shown.length)}
       />}
 

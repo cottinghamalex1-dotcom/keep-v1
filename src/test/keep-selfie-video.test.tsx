@@ -65,7 +65,7 @@ describe("saved selfie footage remains usable without a separate editor",()=>{
   it("preserves synced recordings and allows adding ordinary moments",()=>{
     render(<KeepPhotosEditor moments={[take("saved"),photo("family")]} selectedIndex={0}
       onClose={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()} onReplace={vi.fn()} onMove={vi.fn()}
-      onTransition={vi.fn()} onPreviewTransition={vi.fn()} onRemove={vi.fn()}/>);
+      onTransition={vi.fn()} onRemove={vi.fn()}/>);
     expect(screen.getByRole("button",{name:/add moments/i})).toBeEnabled();
     expect(screen.getByRole("button",{name:"Replace"})).toBeDisabled();
     expect(screen.getByRole("button",{name:"Remove moment"})).toBeDisabled();

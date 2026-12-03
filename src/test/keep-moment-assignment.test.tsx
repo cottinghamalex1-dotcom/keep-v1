@@ -16,7 +16,7 @@ describe("assign photo library moments to contributors",()=>{
     const assign=vi.fn();
     render(<KeepPhotosEditor moments={[neutral,active]} allMoments={[active,extra,selfie,neutral]} selectedIndex={0}
       contributors={contributors} onAssignContributor={assign} onClose={vi.fn()} onSelect={vi.fn()} onAdd={vi.fn()}
-      onReplace={vi.fn()} onMove={vi.fn()} onTransition={vi.fn()} onPreviewTransition={vi.fn()} onRemove={vi.fn()} />);
+      onReplace={vi.fn()} onMove={vi.fn()} onTransition={vi.fn()} onRemove={vi.fn()} />);
     fireEvent.click(screen.getByRole("button",{name:"Assign photos & videos"}));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
