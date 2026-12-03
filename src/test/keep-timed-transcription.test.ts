@@ -318,6 +318,35 @@ describe("long Keep caption transcription", () => {
     expect(cues[0]!.start).toBe(.5);
     expect(cues.at(-1)!.end).toBe(5);
   });
+  it("refines phrases beyond the first eight, including the final contributor", async () => {
+    const {blob} = fakeVoice(58);
+    const text = "This is a very special memory.";
+    const sections = [{offset:0,length:18}, {offset:18,length:18}, {offset:36,length:22}];
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      if (name.includes("caption-phrase")) {
+        return response(text.split(" ").map((word,i)=>({word,start:1.1+i*.35,end:1.3+i*.35})));
+      }
+      const {length} = sections[Number(name.match(/(\d+)\.wav$/)![1])-1]!;
+      const segments = Array.from({length:Math.floor(length/4)},(_,i)=>({text,start:i*4+.2,end:i*4+3}));
+      return new Response(JSON.stringify({transcript:segments.map(s=>s.text).join(" "),words:bad(),segments}));
+    });
+    vi.stubGlobal("fetch",fetch);
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(fetch.mock.calls.some(([,init])=>((init.body as FormData).get("file") as File).name==="keep-voice-caption-phrase-10.wav")).toBe(true);
+    expect(result.words.every(w=>!w.phrase)).toBe(true);
+    expect(result.words.at(-1)!.start).toBeGreaterThan(50);
+  });
+
+  it("splits collaborative recordings at measured speaker handoffs", async () => {
+    const {blob} = fakeVoice(40);
+    const fetch = vi.fn(async (_url:string,init:RequestInit)=>response(valid(((init.body as FormData).get("file") as File).name)));
+    vi.stubGlobal("fetch",fetch);
+    const result=await transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{speakerHandoffs:[11.25,24.5]});
+    expect(result.words.filter(w=>w.word.startsWith("keep-voice")).map(w=>w.start)).toEqual([0.4,11.65,24.9]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
   it("prefers usable individual word timestamps over a phrase", async () => {
     const {blob} = fakeVoice(6);
     const fetch = vi.fn(async () => new Response(JSON.stringify({

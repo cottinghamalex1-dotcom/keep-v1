@@ -6,7 +6,7 @@ import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
 import { ArrowLeft, Volume2, VolumeX, Pause, Play } from "lucide-react";
 import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
 import { Button } from "@/components/ui/button";
-import { createKeepVoiceMix, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
+import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { captionAtTime, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { filmTotal, sceneDuration, sceneElapsed as filmSceneElapsed, sceneIndexAt } from "@/lib/keep-film-timing";
@@ -297,6 +297,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         await Promise.resolve();
         if (cancelled) return;
         if (narrationPrime.current && !(await narrationPrime.current)) throw new Error("Narration was not authorized");
+        if (!voiceStartedRef.current && !(await settleNarrationPosition(a, 0))) throw new Error("Narration rewind did not complete");
         if (cancelled) return;
         await controller.play();
       } catch {
@@ -321,11 +322,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         introTimerRef.current = null;
         voiceStartedRef.current = true;
         controller.releaseNarration?.();
-        setVoiceStarted(true);
-        void a.play().then(() => { if (!cancelled) setBlocked(false); }).catch(() => {
+        void a.play().then(() => { if (!cancelled) { setVoiceStarted(true); setBlocked(false); } }).catch(() => {
           // iOS may reject delayed audio.play(). Freeze the soundtrack's
           // envelope so it cannot run ahead of narration while we request a tap.
-          if (!cancelled) { void controller.pause(); setBlocked(true); }
+          if (!cancelled) { voiceStartedRef.current = false; a.pause(); void controller.pause(); setBlocked(true); }
         });
       }, 25);
     };
@@ -414,7 +414,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (preparingNarration()) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
-      onPlaying={() => {if (preparingNarration()) return;setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration() || !voiceStartedRef.current || !playing || e.currentTarget.seeking) return; setAudioTime(e.currentTarget.currentTime); }} />}
+      onPlaying={() => {if (preparingNarration()) return;if(voiceStartedRef.current)setVoiceStarted(true);setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration() || !voiceStartedRef.current || !playing || e.currentTarget.seeking) return; setAudioTime(e.currentTarget.currentTime); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}

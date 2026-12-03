@@ -638,3 +638,33 @@ it("resets the audition state and releases iOS media routing when the selected f
   expect(onState.mock.calls).toEqual([["loading"], ["idle", expect.stringContaining("try again")]]);
   expect(session.type).toBe("auto");
 });
+
+it("waits for the asynchronous decoder rewind before allowing music or opening the narration gate", async () => {
+  const { gains } = harness();
+  const narration = new Audio();
+  let position = 0.26;
+  let seeking = false;
+  Object.defineProperties(narration, {
+    currentTime: { configurable:true, get:()=>position, set:(value:number)=>{position=value;seeking=true;} },
+    seeking: { configurable:true, get:()=>seeking },
+  });
+  const mix = createKeepVoiceMix(narration, "Piano", "Balanced", 100, 9, {}, false, undefined, true)!;
+  const complete = vi.fn();
+  const prime = mix.primeNarration().then(complete);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(position).toBe(0);
+  expect(seeking).toBe(true);
+  expect(complete).not.toHaveBeenCalled();
+  narration.dispatchEvent(new Event("playing"));
+  expect(gains[2]!.gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+  seeking = false;
+  narration.dispatchEvent(new Event("seeked"));
+  await prime;
+  expect(complete).toHaveBeenCalledWith(true);
+  mix.releaseNarration();
+  // Release must open before the real native playing event, not after
+  // audio frames are already being consumed.
+  expect(gains[2]!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, KEEP_VOICE_ATTACK_SECONDS);
+  await mix.stop();
+});

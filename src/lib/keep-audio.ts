@@ -111,6 +111,34 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   };
 }
 
+/** Await the decoder, not just the media element's optimistic currentTime.
+ * On a rejected/failed seek the silent authorization must fail closed. */
+export function settleNarrationPosition(audio: HTMLMediaElement, position: number): Promise<boolean> {
+  const target = Math.max(0, Number.isFinite(position) ? position : 0);
+  return new Promise(resolve => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (ok: boolean) => {
+      if (timer !== undefined) clearTimeout(timer);
+      audio.removeEventListener("seeked", check);
+      audio.removeEventListener("error", fail);
+      audio.removeEventListener("emptied", fail);
+      resolve(ok);
+    };
+    const check = () => {
+      if (!audio.seeking && Math.abs(audio.currentTime - target) <= 0.015) finish(true);
+    };
+    const fail = () => finish(false);
+    audio.addEventListener("seeked", check);
+    audio.addEventListener("error", fail);
+    audio.addEventListener("emptied", fail);
+    timer = setTimeout(fail, 8000);
+    try {
+      if (Math.abs(audio.currentTime - target) > 0.001) audio.currentTime = target;
+      check();
+    } catch { fail(); }
+  });
+}
+
 export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds = 3.2, initialOptions: MixOptions = {}, voiceOnly = false, onInterrupted?: () => void, fixedVoiceProfile = false) {
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
   if (!AudioCtx) return null;
@@ -146,11 +174,13 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   let narrationHeld = false;
   const openVoice = () => { if (!narrationHeld) setVoiceGate(1); };
   const closeVoice = () => setVoiceGate(0);
+  const onVoicePlay = () => { if (!audio.seeking && audio.readyState >= 2) openVoice(); };
+  audio.addEventListener("play", onVoicePlay);
   audio.addEventListener("playing", openVoice);
   audio.addEventListener("pause", closeVoice);
   audio.addEventListener("waiting", closeVoice);
   audio.addEventListener("seeking", closeVoice);
-  const onVoiceSeeked = () => { if (!audio.paused && audio.readyState >= 3) openVoice(); };
+  const onVoiceSeeked = () => { if (!audio.paused && audio.readyState >= 2) openVoice(); };
   audio.addEventListener("seeked", onVoiceSeeked);
   const voiceMute = ctx.createGain();
   const musicMute = ctx.createGain();
@@ -222,7 +252,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
    * The Web Audio narration gate stays at zero for all priming events.
    * Reuse this exact element and rewind it before the soundtrack starts.
    */
-  const primeNarration = () => {
+  const primeNarration = (position = 0) => {
     if (disposed) return Promise.resolve(false);
     if (narrationPrimed) return Promise.resolve(true);
     if (pendingPrime) return pendingPrime;
@@ -230,10 +260,12 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     closeVoice();
     let nativePlay: Promise<void>;
     try { nativePlay = audio.play(); } catch { return Promise.resolve(false); }
-    const prime = Promise.resolve(nativePlay).then(() => {
+    const prime = Promise.resolve(nativePlay).then(async () => {
       if (disposed) return false;
       audio.pause();
-      if (audio.currentTime !== 0) audio.currentTime = 0;
+      // currentTime is only the requested position during an asynchronous
+      // WebKit seek, not evidence that the decoder has actually rewound.
+      if (!(await settleNarrationPosition(audio, position)) || disposed) return false;
       narrationPrimed = true;
       return true;
     }).catch(() => false).finally(() => {
@@ -242,7 +274,13 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     pendingPrime = prime;
     return prime;
   };
-  const releaseNarration = () => { narrationHeld = false; };
+  const releaseNarration = () => {
+    narrationHeld = false;
+    // The media element is paused here. Opening its gain before play() is
+    // safe, and prevents the first words being lost if Safari delays the
+    // playing event after the real audio samples have begun.
+    if (!audio.seeking) openVoice();
+  };
   const sessionOwner = {};
   const unlock = () => {
     if (disposed) return Promise.resolve();
@@ -370,6 +408,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       pendingStart = null;
       ctx.removeEventListener?.("statechange", onContextState);
       unlockVoiceRate();
+      audio.removeEventListener("play", onVoicePlay);
       audio.removeEventListener("playing", openVoice);
       audio.removeEventListener("pause", closeVoice);
       audio.removeEventListener("waiting", closeVoice);

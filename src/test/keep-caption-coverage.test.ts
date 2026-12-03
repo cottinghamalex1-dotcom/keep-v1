@@ -24,6 +24,15 @@ describe("caption coverage audit", () => {
   it("supports indivisible phrase timestamps", () => {
     expect(captionCoverageGaps(script,[{word:before,start:0,end:5.75},{word:after,start:15,end:19}])).toEqual([{start:5.75,end:15,missingWords:11}]);
   });
+  it("detects missing opening speech before the first timestamp", () => {
+    const opening = "You always showed me how to care";
+    const later = [...before.split(" "),...after.split(" ")].map((word,i)=>({word,start:3+i*.5,end:3+i*.5+.25}));
+    expect(captionCoverageGaps(opening+" "+before+" "+after,later,20)).toEqual([{start:0,end:3,missingWords:7}]);
+  });
+  it("detects a missing final passage using the original audio duration", () => {
+    const spoken = [...before.split(" "),...after.split(" ")].map((word,i)=>({word,start:i*.5,end:i*.5+.25}));
+    expect(captionCoverageGaps(before+" "+after+" we will always be here for you",spoken,15)).toEqual([{start:10.75,end:15,missingWords:7}]);
+  });
   it("does not flag a heavily improvised recording solely because its script differs", () => {
     expect(captionCoverageGaps("completely different words never spoken",words)).toEqual([]);
   });
