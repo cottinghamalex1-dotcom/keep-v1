@@ -7,7 +7,7 @@ type Props = {
   advanced?: boolean;
   cues: CaptionCue[]; time: number; style: string; position: "top" | "middle" | "bottom";
   maxLines: number; captionSize?: number | undefined; wordsPerCue: number; syncing: boolean; syncError: boolean;
-  timingEstimated: boolean; hasVoice: boolean; canRestore: boolean;
+  timingEstimated: boolean; hasSplitPhraseTiming?: boolean; hasVoice: boolean; canRestore: boolean;
   syncProgress?: { completed: number; total: number } | null;
   syncErrorMessage?: string;
   onClose: () => void; onSeek: (seconds: number) => void;
@@ -21,7 +21,7 @@ type Props = {
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
 export function KeepCaptionEditor({ advanced,
-  cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasVoice, canRestore, syncProgress, syncErrorMessage,
+  cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasSplitPhraseTiming, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
   onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync, onTroubleshoot, troubleshooting,
 }: Props) {
@@ -50,12 +50,51 @@ export function KeepCaptionEditor({ advanced,
       <div><h2 className="font-display text-[25px] leading-none">Captions</h2><p className="mt-1 text-[11px] text-[#BDB3AA]">Your words, in time with your voice.</p></div>
       <button type="button" onClick={onClose} aria-label="Close captions" className="keep-studio-icon-button"><X className="size-4" /></button>
     </div>
+    <p className="mt-3 text-[12px] font-medium text-[#F5E5D1]">Caption style</p>
+    <div id="studio-caption-options" className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Caption styles">{visibleCaptionChoices(style, moreStyles).map(styleButton)}</div>
+    <button type="button" aria-expanded={moreStyles} aria-controls="studio-caption-options" onClick={() => setMoreStyles(open => !open)}
+      className="mt-1 flex min-h-10 w-full items-center justify-between text-[11px] font-medium text-[#D7C2A6]">{moreStyles ? "Show fewer caption options" : "Explore more captions"} <ChevronDown className={`size-4 transition-transform ${moreStyles ? "rotate-180" : ""}`} /></button>
+    <div className="mt-3 rounded-xl border border-[#55493F] bg-[#26231F] px-3 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor="keep-caption-size" className="text-[12px] font-medium text-[#F5E5D1]">Caption size</label>
+        <div className="flex items-center gap-3">
+          <span className="text-[11px] tabular-nums text-[#E2D8CC]">{size}%</span>
+          <button type="button" onClick={() => onChangeSize(CAPTION_SIZE_DEFAULT)} disabled={size === CAPTION_SIZE_DEFAULT}
+            className="min-h-9 text-[11px] font-medium text-[#D7C2A6] disabled:opacity-40">Reset size</button>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <span aria-hidden="true" className="text-xs text-[#D7C2A6]">A</span>
+        <input id="keep-caption-size" type="range" min={CAPTION_SIZE_MIN} max={CAPTION_SIZE_MAX} step={1}
+          value={size} aria-valuetext={`${size}% of original`} onChange={event => onChangeSize(Number(event.target.value))}
+          className="h-10 w-full min-w-0 touch-none accent-[#E2C9A9]" />
+        <span aria-hidden="true" className="text-xl text-[#D7C2A6]">A</span>
+      </div>
+      <p className="mt-2 text-[12px] font-medium text-[#F5E5D1]">Caption position</p>
+      <div className="mt-2 grid grid-cols-3 gap-1.5" aria-label="Caption position">
+        {(["top", "middle", "bottom"] as const).map(pos => <button type="button" key={pos} aria-pressed={position === pos}
+          onClick={() => onChangePosition(pos)} className={`keep-studio-choice min-h-11 px-2 text-[12px] capitalize ${position === pos ? "keep-studio-choice--selected" : ""}`}>{pos}</button>)}
+      </div>
+    </div>
+    {selected && <div className="mt-2.5 rounded-xl border border-[#55493F] bg-[#26231F] px-3 py-2.5">
+      <div className="mb-2 flex items-center justify-between text-[12px] font-medium text-[#F5E5D1]">
+        <label htmlFor="keep-current-caption">Edit spoken words</label><span className="tabular-nums text-[#D7C2A6]">{current + 1} / {cues.length}</span>
+      </div>
+      <textarea id="keep-current-caption" aria-label={`Caption ${current + 1} text`} rows={Math.max(2, Math.ceil(selected.text.length / 28))} value={selected.text}
+        onFocus={() => choose(current)} onChange={event => onChangeCaption(current, event.target.value)} className="[field-sizing:content] min-h-[76px] w-full resize-y rounded-lg border border-[#8E7C69] bg-[#1D1B19] px-3 py-2.5 text-base leading-6 text-[#F7F3EB] focus-visible:border-[#DDC29F] focus-visible:outline-1 focus-visible:outline-[#DDC29F]" />
+      <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+        <button type="button" onClick={() => choose(current - 1)} disabled={current === 0} className="keep-studio-choice flex min-h-11 items-center justify-center gap-1 px-2 text-[11px] disabled:opacity-35"><ChevronLeft className="size-3.5" /> Previous</button>
+        <button type="button" onClick={() => choose(current)} className="min-h-11 px-1 text-[11px] font-medium tabular-nums text-[#D7C2A6]">Preview · {format(selected.start)}</button>
+        <button type="button" onClick={() => choose(current + 1)} disabled={current === cues.length - 1} className="keep-studio-choice flex min-h-11 items-center justify-center gap-1 px-2 text-[11px] disabled:opacity-35">Next <ChevronRight className="size-3.5" /></button>
+      </div>
+    </div>}
     {hasVoice && <div className="mt-3 rounded-xl border border-[#6A5948] bg-[#2C2621] px-3 py-3" aria-label="Caption voice synchronization">
       <div className="flex items-center gap-2 text-[11px] text-[#E3D4C3]" role="status">
         {syncing ? <Loader2 className="size-3.5 shrink-0 animate-spin text-[#D9C0A1]" aria-hidden="true" /> : !syncError && cues.length ? <Check className="size-3.5 shrink-0 text-[#D9C0A1]" aria-hidden="true" /> : <RotateCcw className="size-3.5 shrink-0 text-[#D9C0A1]" aria-hidden="true" />}
         <span>{syncing ? syncProgress?.total ? `${troubleshooting ? "Troubleshooting" : "Re-aligning captions"} · section ${syncProgress.completed} of ${syncProgress.total} completed` : "Preparing your saved voice…" : syncError ? "Caption sync needs attention" : cues.length ? timingEstimated ? "Caption timing was estimated — review recommended" : "Captions aligned to your voice" : "Captions aren't ready yet"}</span>
       </div>
       <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Rebuild timing from your saved voice. Your actual recording stays unchanged.</p>
+      {hasSplitPhraseTiming && !syncing && !syncError && <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Long phrases are divided within their recorded audio window. Preview to check the timing.</p>}
       {syncError && syncErrorMessage && <p role="alert" className="mt-2 text-[11px] leading-5 text-[#F2C3B3]">{syncErrorMessage}</p>}
       {onTroubleshoot && !syncing && <button type="button" onClick={onTroubleshoot} className={`mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold ${syncError || timingEstimated ? "border-[#E6D5BF] bg-[#E6D5BF] text-[#2C2219]" : "border-[#8E7C69] text-[#F2E5D4]"}`}><Wrench className="size-4" aria-hidden="true" /> Troubleshoot captions</button>}
       <div className="mt-3 flex flex-col gap-2 min-[400px]:flex-row">
@@ -76,42 +115,6 @@ export function KeepCaptionEditor({ advanced,
         </div>
       </div>}
     </div>}
-    {selected && <div className="mt-2.5 rounded-xl border border-[#55493F] bg-[#26231F] px-3 py-2.5">
-      <div className="mb-2 flex items-center justify-between text-[11px] text-[#E2D8CC]">
-        <label htmlFor="keep-current-caption">Edit spoken words</label><span className="tabular-nums text-[#BDB3AA]">{current + 1} / {cues.length}</span>
-      </div>
-      <textarea id="keep-current-caption" aria-label={`Caption ${current + 1} text`} rows={1} value={selected.text}
-        onChange={event => onChangeCaption(current, event.target.value)} className="min-h-11 w-full resize-none rounded-lg border border-[#665849] bg-[#1D1B19] px-3 py-2 text-[14px] leading-5" />
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <button type="button" onClick={() => choose(current - 1)} disabled={current === 0} className="keep-studio-mini-button"><ChevronLeft className="size-3.5" /> Previous</button>
-        <button type="button" onClick={() => choose(current)} className="text-[10px] tabular-nums text-[#D7C2A6]">Preview · {format(selected.start)}</button>
-        <button type="button" onClick={() => choose(current + 1)} disabled={current === cues.length - 1} className="keep-studio-mini-button">Next <ChevronRight className="size-3.5" /></button>
-      </div>
-    </div>}
-    <div id="studio-caption-options" className="mt-3 grid grid-cols-4 gap-1.5" aria-label="Caption styles">{visibleCaptionChoices(style, moreStyles).map(styleButton)}</div>
-    <button type="button" aria-expanded={moreStyles} aria-controls="studio-caption-options" onClick={() => setMoreStyles(open => !open)}
-      className="mt-1 flex min-h-10 w-full items-center justify-between text-[11px] font-medium text-[#D7C2A6]">{moreStyles ? "Show fewer caption options" : "Explore more captions"} <ChevronDown className={`size-4 transition-transform ${moreStyles ? "rotate-180" : ""}`} /></button>
-    <div className="mt-3 rounded-xl border border-[#55493F] bg-[#26231F] px-3 py-2.5">
-      <div className="flex items-center justify-between gap-3">
-        <label htmlFor="keep-caption-size" className="text-[12px] font-medium text-[#F5E5D1]">Caption size</label>
-        <div className="flex items-center gap-3">
-          <span className="text-[11px] tabular-nums text-[#E2D8CC]">{size}%</span>
-          <button type="button" onClick={() => onChangeSize(CAPTION_SIZE_DEFAULT)} disabled={size === CAPTION_SIZE_DEFAULT}
-            className="min-h-9 text-[11px] font-medium text-[#D7C2A6] disabled:opacity-40">Reset size</button>
-        </div>
-      </div>
-      <div className="flex items-center gap-3">
-        <span aria-hidden="true" className="text-xs text-[#D7C2A6]">A</span>
-        <input id="keep-caption-size" type="range" min={CAPTION_SIZE_MIN} max={CAPTION_SIZE_MAX} step={1}
-          value={size} aria-valuetext={`${size}% of original`} onChange={event => onChangeSize(Number(event.target.value))}
-          className="h-10 w-full min-w-0 touch-none accent-[#E2C9A9]" />
-        <span aria-hidden="true" className="text-xl text-[#D7C2A6]">A</span>
-      </div>
-    </div>
-    <div className="mt-2 grid grid-cols-3 gap-1.5" aria-label="Caption position">
-      {(["top", "middle", "bottom"] as const).map(pos => <button type="button" key={pos} aria-pressed={position === pos}
-        onClick={() => onChangePosition(pos)} className={`keep-studio-choice min-h-9 px-2 text-[11px] capitalize ${position === pos ? "keep-studio-choice--selected" : ""}`}>{pos}</button>)}
-    </div>
     <details open={advanced || undefined} className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         More caption tools <ChevronDown className="size-4" />

@@ -57,7 +57,7 @@ import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-play
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
 import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
 import { filmTotal, sceneBoundary, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
-import { captionAtTime, captionTimingIsBroken, groupTimedWords, recoverCaptionTiming } from "@/lib/keep-caption-timing";
+import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -545,6 +545,7 @@ function KeepApp() {
         next = { ...next, draftOwnerId: owner, publicationId: next.publicationId || crypto.randomUUID() };
         if(activeTier(next.keepOrder)&&owner){const session=await activeKeepSession();if(session){try{next=await syncPaidTier(next,session);}catch(e){setResumeError(e instanceof Error?e.message:"Could not verify your package.");return;}}}
         if (cancelled) return;
+        if (!next.restoreIncomplete) next = normalizeSavedCaptionLength(next);
         setProject(next);
         if (next.active && next.publicationId && !editId) window.history.replaceState(null,"",keepResumePath(next.publicationId));
       }
@@ -602,7 +603,7 @@ function KeepApp() {
       if (!session) throw new Error("Please sign in again to restore your remaining media.");
       if (project.draftOwnerId !== session.user.id) throw new Error("Sign in to the account that owns this Keep.");
       const restored = await retryMissingCloudMedia(project,session);
-      setProject(restored);
+      setProject(restored.restoreIncomplete ? restored : normalizeSavedCaptionLength(restored));
       if (!restored.restoreIncomplete) {
         setCloudSyncAllowed(true);
         toast.success("All your original photos and audio are restored. Saving is enabled.");
@@ -1021,7 +1022,7 @@ function KeepApp() {
       const prompt = project.messageParagraphs.join(" ").slice(0, 700);
       const timed = await transcribeTimedAudio(blob, mimeType, prompt, (completed, total) => {
         if (request === captionSyncToken.current) setCaptionSyncProgress({completed, total});
-      }, { troubleshooting, expectedScript: project.messageParagraphs.join(" "), ...(checkpoint ? { checkpoint } : {}) });
+      }, { troubleshooting, expectedScript: project.messageParagraphs.join(" "), wordsPerCue: project.captionWordsPerCue ?? 5, ...(checkpoint ? { checkpoint } : {}) });
       const cues = groupTimedWords(timed.words, project.captionWordsPerCue ?? 5);
       const trueDuration = timed.audioDurationSec > 0 ? timed.audioDurationSec : recordedDuration;
       if (!cues.length || captionTimingIsBroken(timed.words, cues, trueDuration)) {
@@ -3143,7 +3144,6 @@ function KeepApp() {
           }}
         />}
         {editorPanel === "Captions" && <KeepCaptionEditor
-          advanced
           cues={project.captionCues}
           time={editorTime}
           style={project.captionStyle}
@@ -3156,6 +3156,7 @@ function KeepApp() {
           syncErrorMessage={captionSyncErrorMessage}
           syncProgress={captionSyncProgress}
           timingEstimated={!!project.captionTimingEstimated}
+          hasSplitPhraseTiming={project.captionWords?.some(word => word.phrase && word.word.trim().split(/\s+/u).length > Math.max(5, project.captionWordsPerCue ?? 5))}
           hasVoice={!!rec && !rec.demo && (!!rec.audioId || !!rec.audioUrl)}
           canRestore={!!project.captionWords?.length}
           onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}

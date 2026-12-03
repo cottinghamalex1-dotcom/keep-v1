@@ -57,7 +57,7 @@ type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true
 /** Keep only verified audio-clock sections of the same saved recording.
  * A failed request never replaces the user's existing caption track. */
 export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
-export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string };
+export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number };
 
 type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
@@ -541,6 +541,30 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
       // Do not cache an incomplete track as a successful transcription.
       checkpoint.clear();
       throw new Error("Some spoken captions may be missing. Use Troubleshoot captions to retry the affected audio. Your original voice and captions are unchanged.");
+    }
+  }
+  // A measured but oversized phrase is readable only after breaking it up.
+  // First try to obtain real word timestamps from just that audio span.
+  // A single bounded retry per phrase; keep the original measurement if
+  // recognition fails or changes any spoken words. Never synthesize source
+  // word timings, re-time a different contributor, or fail a verified track.
+  const phraseLimit = Math.max(5, options.wordsPerCue ?? 5);
+  let refinements = 0;
+  if (decoded) {
+    for (let i = 0; i < words.length && refinements < 8; i++) {
+      const phrase = words[i]!;
+      if (!phrase.phrase || phrase.word.trim().split(/\s+/u).length <= phraseLimit) continue;
+      refinements++;
+      try {
+        const part = decoded.slice(phrase.start, phrase.end);
+        if (part.silent || part.duration < 0.18) continue;
+        const result = await transcribe(decoded.pad(part, false), false, `caption-phrase-${refinements}`);
+        const measured = result.primary?.words;
+        if (!measured?.length || !transcriptMatches(phrase.word, measured.map(word => word.word)) ||
+          measured.some(word => word.start < phrase.start || word.end > phrase.end)) continue;
+        words.splice(i, 1, ...measured);
+        i += measured.length - 1;
+      } catch { /* Keep the already verified phrase and its source clock. */ }
     }
   }
   return { transcript: gaps.length ? words.map(w => w.word).join(" ") : transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration, usedClipAlignment };
