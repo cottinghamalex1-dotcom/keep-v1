@@ -102,9 +102,9 @@ export function KeepCaptionEditor({ advanced,
       </div>
       <div className="flex items-center gap-3">
         <span aria-hidden="true" className="text-xs text-[#D7C2A6]">A</span>
-        <input id="keep-caption-size" type="range" min={CAPTION_SIZE_MIN} max={CAPTION_SIZE_MAX} step={5}
+        <input id="keep-caption-size" type="range" min={CAPTION_SIZE_MIN} max={CAPTION_SIZE_MAX} step={1}
           value={size} aria-valuetext={`${size}% of original`} onChange={event => onChangeSize(Number(event.target.value))}
-          className="h-10 w-full min-w-0 accent-[#E2C9A9]" />
+          className="h-10 w-full min-w-0 touch-none accent-[#E2C9A9]" />
         <span aria-hidden="true" className="text-xl text-[#D7C2A6]">A</span>
       </div>
     </div>
