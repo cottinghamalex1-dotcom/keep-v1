@@ -82,7 +82,7 @@ import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuid
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings, storePendingMoments, loadPendingMoments, finishPendingMoments, type PendingMomentBatch } from "@/lib/keep-media-store";
-import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
+import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
 import { fmt, hydrateDraftMedia, loadDraft, clearDraft, newId, newProject, resumeKeepCreationStage, projectBlobIds, projectObjectUrls, sampleMemories, saveDraft, preferLocalKeepDraft, hasDivergedLocalDraft, stageLabels, defaultAudioMix, type AudioMix, type CaptionCue, type InterviewAnswer, type KeepProject, type KeepVoicePart, type MediaItem, type VoiceTone } from "@/lib/keep-project";
 
@@ -1008,7 +1008,7 @@ function KeepApp() {
   };
 
 
-  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string, troubleshooting = false, quiet = false) => {
+  const syncFinalCaptions = async (blob: Blob, mimeType?: string, recordedDuration = rec?.durationSec ?? 0, sourceAudioId?: string, troubleshooting = false, quiet = false, speakerHandoffs = rec?.speakerHandoffs, expectedScript = project.messageParagraphs.join(" ")) => {
     const request = ++captionSyncToken.current;
     // Checkpoints belong only to this exact saved take; never reuse timings
     // across a new recording or another person's Keep.
@@ -1023,10 +1023,10 @@ function KeepApp() {
     setCaptionSyncErrorMessage("");
     setCaptionSyncProgress(null);
     try {
-      const prompt = project.messageParagraphs.join(" ").slice(0, 700);
+      const prompt = expectedScript.slice(0, 700);
       const timed = await transcribeTimedAudio(blob, mimeType, prompt, (completed, total) => {
         if (request === captionSyncToken.current) setCaptionSyncProgress({completed, total});
-      }, { troubleshooting, expectedScript: project.messageParagraphs.join(" "), wordsPerCue: project.captionWordsPerCue ?? 5, ...(checkpoint ? { checkpoint } : {}) });
+      }, { troubleshooting, expectedScript, ...(speakerHandoffs ? {speakerHandoffs} : {}), wordsPerCue: project.captionWordsPerCue ?? 5, ...(checkpoint ? { checkpoint } : {}) });
       const cues = groupTimedWords(timed.words, project.captionWordsPerCue ?? 5);
       const trueDuration = timed.audioDurationSec > 0 ? timed.audioDurationSec : recordedDuration;
       if (!cues.length || captionTimingIsBroken(timed.words, cues, trueDuration)) {
@@ -1195,7 +1195,7 @@ function KeepApp() {
       setProject(updated);
       if (rec) releaseUrls([rec.audioUrl]);
       go("recorded");
-      void syncFinalCaptions(joined.blob, "audio/wav", joined.durationSec, id, false, true);
+      void syncFinalCaptions(joined.blob, "audio/wav", joined.durationSec, id, false, true, updated.finalVoiceRecording.speakerHandoffs);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The recordings couldn't be combined. Your individual parts are saved.");
     } finally {
@@ -1274,7 +1274,7 @@ function KeepApp() {
       if(oldFinal?.audioUrl)releaseUrls([oldFinal.audioUrl]);
       toast.success("All voices are together. Keep balanced every speaker's audio.");
       go("recorded");
-      void syncFinalCaptions(joined.blob,"audio/wav",joined.durationSec,audioId,false,true);
+      void syncFinalCaptions(joined.blob,"audio/wav",joined.durationSec,audioId,false,true,updated.finalVoiceRecording.speakerHandoffs,reviewedParagraphs.join(" "));
     }catch(issue){
       toast.error(issue instanceof Error?issue.message:"Couldn't combine the received audio. All recordings are still safely saved.");
     }finally{groupFinishInFlight.current = false;setGroupBusy(false);setVoiceFinalizing(false);}
@@ -1994,12 +1994,9 @@ function KeepApp() {
       if (!editorPrimeRef.current) {
         editorRequestedTimeRef.current = audio.currentTime;
         editorPrimingRef.current = true;
-        const prime = controller.primeNarration().then(ok => {
+        const prime = controller.primeNarration(editorRequestedTimeRef.current).then(async ok => {
           if (editorPrimeRef.current !== prime) return false;
-          if (ok && Math.abs(audio.currentTime - editorRequestedTimeRef.current) > .001) {
-            audio.currentTime = editorRequestedTimeRef.current;
-          }
-          return ok;
+          return ok && await settleNarrationPosition(audio, editorRequestedTimeRef.current);
         }).finally(() => {
           if (editorPrimeRef.current === prime) editorPrimingRef.current = false;
         });
@@ -2126,6 +2123,8 @@ function KeepApp() {
           if (editorPrimeRef.current === prime) editorPrimeRef.current = null;
           throw new Error("Narration was not authorized");
         }
+        if(attempt!==editorPlayAttemptRef.current)return;
+        if (audio.seeking && !(await settleNarrationPosition(audio, editorRequestedTimeRef.current))) throw new Error("Narration seek did not complete");
         if(attempt!==editorPlayAttemptRef.current)return;
         // If an older browser cannot mix tracks, narration still works.
         if(controller)await controller.play();

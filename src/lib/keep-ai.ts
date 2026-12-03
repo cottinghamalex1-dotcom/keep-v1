@@ -57,7 +57,7 @@ type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true
 /** Keep only verified audio-clock sections of the same saved recording.
  * A failed request never replaces the user's existing caption track. */
 export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
-export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number };
+export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number; speakerHandoffs?: number[] };
 
 type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
@@ -73,7 +73,7 @@ const seconds = (frames: number) => frames / CAPTION_RATE;
 
 /** Create short, mono PCM clips on the exact original recording clock.
  * Silence detection uses a real audio window, not a few isolated samples. */
-function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
+function splitVoiceBuffer(buffer: AudioBuffer, speakerHandoffs: number[] = []): DecodedVoice {
   const duration = buffer.duration;
   const channels = Array.from({ length: buffer.numberOfChannels }, (_, index) => buffer.getChannelData(index));
   const ratio = buffer.sampleRate / CAPTION_RATE;
@@ -159,12 +159,19 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
 
   const chunks: TimedChunk[] = [];
   let from = 0;
-  while (pcm.length - from > CAPTION_RATE * 22) {
-    const end = quietCut(from, pcm.length, from + CAPTION_RATE * 18, CAPTION_RATE * 2);
-    chunks.push(makeChunk(from, end));
-    from = end;
+  // Use measured contributor boundaries before dividing long takes. Never
+  // ask one recognition request to bridge two different speakers.
+  const boundaries = [...new Set(speakerHandoffs.filter(t => Number.isFinite(t) && t > 0 && t < duration)
+    .map(t => Math.round(t * CAPTION_RATE)).filter(frame => frame > 0 && frame < pcm.length))].sort((a,b) => a-b);
+  for (const boundary of [...boundaries, pcm.length]) {
+    while (boundary - from > CAPTION_RATE * 22) {
+      const end = quietCut(from, boundary, from + CAPTION_RATE * 18, CAPTION_RATE * 2);
+      chunks.push(makeChunk(from, end));
+      from = end;
+    }
+    if (from < boundary) chunks.push(makeChunk(from, boundary));
+    from = boundary;
   }
-  if (from < pcm.length) chunks.push(makeChunk(from, pcm.length));
   return {
     chunks, duration,
     slice(start, end) {
@@ -202,7 +209,7 @@ function splitVoiceBuffer(buffer: AudioBuffer): DecodedVoice {
   };
 }
 
-async function voiceChunks(blob: Blob): Promise<DecodedVoice | null> {
+async function voiceChunks(blob: Blob, speakerHandoffs?: number[]): Promise<DecodedVoice | null> {
   const OfflineContext = typeof OfflineAudioContext !== "undefined" ? OfflineAudioContext
     : (globalThis as typeof globalThis & { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
   if (!OfflineContext) return null;
@@ -213,7 +220,7 @@ async function voiceChunks(blob: Blob): Promise<DecodedVoice | null> {
     const context = new OfflineContext(1, 1, CAPTION_RATE);
     const buffer = await context.decodeAudioData(await blob.arrayBuffer());
     if (!Number.isFinite(buffer.duration) || buffer.duration <= 0 || !buffer.numberOfChannels) return null;
-    return splitVoiceBuffer(buffer);
+    return splitVoiceBuffer(buffer, speakerHandoffs);
   } catch {
     // A codec the offline decoder cannot read still uses the original file
     // with provider timings; never open a second live music/voice context.
@@ -306,7 +313,7 @@ function reliablePhraseTimes(segments: TimedSegment[], transcript: string, durat
 }
 
 export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt?: string, onProgress?: (completed: number, total: number) => void, options: CaptionSyncOptions = {}) {
-  const decoded = await voiceChunks(blob);
+  const decoded = await voiceChunks(blob, options.speakerHandoffs);
   const duration = decoded?.duration ?? 0;
   const parts = decoded?.chunks ?? [{ file: blob, offset: 0, duration: 0 }];
   const transcripts: string[] = [];
@@ -514,7 +521,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
   // Valid timestamps do not prove completeness. Recover suspected omissions
   // from the original audio only, leaving every other timestamp untouched.
   const expectedScript = options.expectedScript ?? "";
-  const gaps = captionCoverageGaps(expectedScript, words);
+  const gaps = captionCoverageGaps(expectedScript, words, duration);
   if (gaps.length) {
     for (const [index, gap] of gaps.entries()) {
       if (!decoded) break;
@@ -537,34 +544,62 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
         words.sort((a,b) => a.start-b.start || a.end-b.end);
       }
     }
-    if (captionCoverageGaps(expectedScript, words).length) {
+    if (captionCoverageGaps(expectedScript, words, duration).length) {
       // Do not cache an incomplete track as a successful transcription.
       checkpoint.clear();
       throw new Error("Some spoken captions may be missing. Use Troubleshoot captions to retry the affected audio. Your original voice and captions are unchanged.");
     }
   }
-  // A measured but oversized phrase is readable only after breaking it up.
-  // First try to obtain real word timestamps from just that audio span.
-  // A single bounded retry per phrase; keep the original measurement if
-  // recognition fails or changes any spoken words. Never synthesize source
-  // word timings, re-time a different contributor, or fail a verified track.
+  // Refine every broad phrase, not just the first eight. A later speaker
+  // deserves exactly the same verification as the opening. Each phrase
+  // gets one focused attempt plus one alternate context attempt; any
+  // unresolved phrase retains its original measurement and is flagged.
   const phraseLimit = Math.max(5, options.wordsPerCue ?? 5);
   let refinements = 0;
   if (decoded) {
-    for (let i = 0; i < words.length && refinements < 8; i++) {
+    const pending = words.filter(w => w.phrase && w.word.trim().split(/\s+/u).length > phraseLimit).length;
+    let refined = 0;
+    for (let i = 0; i < words.length; i++) {
       const phrase = words[i]!;
       if (!phrase.phrase || phrase.word.trim().split(/\s+/u).length <= phraseLimit) continue;
       refinements++;
+      onProgress?.(parts.length + refined, parts.length + pending);
       try {
         const part = decoded.slice(phrase.start, phrase.end);
         if (part.silent || part.duration < 0.18) continue;
+        const terms = phrase.word.trim().split(/\s+/u);
+        const verified = (measured: TimedWord[] | undefined) => {
+          if (!measured?.length) return null;
+          // When context contains neighboring words, find an unambiguous
+          // exact matching subsequence wholly within the source phrase.
+          const matches: TimedWord[][] = [];
+          for (let at = 0; at + terms.length <= measured.length; at++) {
+            const candidate = measured.slice(at, at + terms.length);
+            if (candidate.every((w,j) => timingText(w.word) === timingText(terms[j]!)) &&
+                candidate.every(w => w.start >= phrase.start - .001 && w.end <= phrase.end + .001)) matches.push(candidate);
+          }
+          return matches.length === 1 ? matches[0]!.map((w,j) => ({...w, word:terms[j]!})) : null;
+        };
         const result = await transcribe(decoded.pad(part, false), false, `caption-phrase-${refinements}`);
-        const measured = result.primary?.words;
-        if (!measured?.length || !transcriptMatches(phrase.word, measured.map(word => word.word)) ||
-          measured.some(word => word.start < phrase.start || word.end > phrase.end)) continue;
+        let measured = verified(result.primary?.words);
+        if (!measured) {
+          // True neighboring audio helps recognizers recover a clipped
+          // first or last word. Do not cross a measured speaker handoff.
+          const boundaries = (options.speakerHandoffs ?? []).filter(t => Number.isFinite(t));
+          const start = Math.max(0, phrase.start - .45, ...boundaries.filter(t => t <= phrase.start));
+          const end = Math.min(duration, phrase.end + .45, ...boundaries.filter(t => t >= phrase.end));
+          const context = decoded.slice(start, end);
+          const retry = await transcribe(decoded.pad(context, true), false, `caption-phrase-${refinements}-context`);
+          measured = verified(retry.primary?.words);
+        }
+        if (!measured) continue;
         words.splice(i, 1, ...measured);
         i += measured.length - 1;
       } catch { /* Keep the already verified phrase and its source clock. */ }
+      finally {
+        refined++;
+        onProgress?.(parts.length + refined, parts.length + pending);
+      }
     }
   }
   return { transcript: gaps.length ? words.map(w => w.word).join(" ") : transcripts.filter(Boolean).join(" "), words, audioDurationSec: duration, usedClipAlignment };

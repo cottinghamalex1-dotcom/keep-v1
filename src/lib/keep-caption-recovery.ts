@@ -18,7 +18,7 @@ export function captionRecoveryStatus(
   if (!project.captionCues.some(cue => cue.text.trim())) return "missing";
   if (project.captionTimingEstimated || captionTimingIsBroken(project.captionWords ?? [], project.captionCues, voice.durationSec)) return "timing";
   const words = project.captionWords?.length ? project.captionWords : project.captionCues.map(c => ({word:c.text,start:c.start,end:c.end}));
-  if (captionCoverageGaps(project.messageParagraphs?.join(" ") ?? "", words).length) return "timing";
+  if (captionCoverageGaps(project.messageParagraphs?.join(" ") ?? "", words, voice.durationSec).length) return "timing";
   return "ready";
 }
 
