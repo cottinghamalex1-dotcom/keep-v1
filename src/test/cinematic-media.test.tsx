@@ -185,3 +185,43 @@ it.each([4, 8, 16])("keeps both editor and live photo motion advancing for the f
     }
   } finally { vi.useRealTimers(); }
 });
+
+it("cancels a late first-transition decode when a creator jumps back to the original photo", async () => {
+  vi.useFakeTimers();
+  try {
+    const one = {url:"/opening.jpg",kind:"image" as const,displayDurationSec:4};
+    const two = {url:"/second.jpg",kind:"image" as const,displayDurationSec:4};
+    const {container,rerender}=render(<CinematicMedia item={one} sceneKey={0} sceneElapsed={3.9} playing={false}/>);
+    const first=container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    fireEvent.load(first);
+    rerender(<CinematicMedia item={two} sceneKey={1} sceneElapsed={0.1} playing={false}/>);
+    const second=container.querySelector<HTMLImageElement>('img[src="/second.jpg"]')!;
+    rerender(<CinematicMedia item={one} sceneKey={0} sceneElapsed={0} playing={false}/>);
+    fireEvent.load(second);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(2000);});
+    expect(container.querySelector('img[decoding="async"]')).toBe(first);
+    expect(container.querySelector('img[src="/second.jpg"]')).toBeNull();
+    expect(first.parentElement?.style.opacity).toBe("1");
+  } finally { vi.useRealTimers(); }
+});
+
+it("does not promote the wrong photo when another transition replaces a pending decode", async () => {
+  vi.useFakeTimers();
+  try {
+    const items=["/a.jpg","/b.jpg","/c.jpg"].map(url=>({url,kind:"image" as const,displayDurationSec:4}));
+    const {container,rerender}=render(<CinematicMedia item={items[0]!} sceneKey={0} sceneElapsed={3.99} smoothMotion/>);
+    rerender(<CinematicMedia item={items[1]!} sceneKey={1} sceneElapsed={.01} smoothMotion/>);
+    const second=container.querySelector<HTMLImageElement>('img[src="/b.jpg"]')!;
+    fireEvent.load(second);
+    rerender(<CinematicMedia item={items[2]!} sceneKey={2} sceneElapsed={.01} smoothMotion/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(100);});
+    const third=container.querySelector<HTMLImageElement>('img[src="/c.jpg"]')!;
+    expect(third.parentElement?.style.opacity).toBe("0");
+    expect(container.querySelector('img[src="/a.jpg"]')).not.toBeNull();
+    fireEvent.load(third);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(50);});
+    await act(async()=>{await vi.advanceTimersByTimeAsync(1800);});
+    expect(third.parentElement?.style.opacity).toBe("1");
+    expect(container.querySelector('img[src="/a.jpg"]')).toBeNull();
+  } finally { vi.useRealTimers(); }
+});

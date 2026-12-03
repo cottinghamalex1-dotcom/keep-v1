@@ -30,6 +30,8 @@ type Props = {
   sceneElapsed?: number;
   /** Rate-limit camera movement in Watch mode without affecting editor seeks. */
   smoothMotion?: boolean;
+  /** Explicit editor seek revision; live movement stays bounded between seeks. */
+  seekRevision?: number;
   className?: string;
   imageClassName?: string;
   /** Fires once the visible opening media has actually decoded. */
@@ -41,7 +43,7 @@ type Scene = { key: string; item: CinematicMoment; duration: number; motionDurat
 type Slot = 0 | 1;
 type Layers = [Scene | null, Scene | null];
 type State = { slots: Layers; active: Slot; pending: Slot | null; revealed: boolean };
-type LivePhoto = { node: HTMLImageElement; scene: Scene; fraction: number; target: number; running: boolean };
+type LivePhoto = { node: HTMLImageElement; scene: Scene; fraction: number; target: number; running: boolean; seekRevision?: number | undefined };
 
 const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
 
@@ -52,9 +54,9 @@ const flip = (slot: Slot): Slot => slot === 0 ? 1 : 0;
  * as the active layer (no remount/black flashes on Safari).
  */
 export function CinematicMedia({
-  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration: suppliedDuration, sceneElapsed, smoothMotion = false, className = "", imageClassName = "", onFirstFrameReady, onMediaError,
+  item, nextItem, followingItem, sceneKey, motionIndex = 0, playing = true, duration: suppliedDuration, sceneElapsed, smoothMotion = false, seekRevision, className = "", imageClassName = "", onFirstFrameReady, onMediaError,
 }: Props) {
-  const key = String(sceneKey ?? item.url);
+  const key = JSON.stringify([sceneKey ?? item.url, item.url, item.kind]);
   const authoredDuration = suppliedDuration ?? item.displayDurationSec;
   const duration = typeof authoredDuration === "number" && Number.isFinite(authoredDuration) && authoredDuration > 0 ? authoredDuration : 7;
   // A still is visible during its outgoing transition as well as its allotted
@@ -64,22 +66,26 @@ export function CinematicMedia({
   const [failedScenes,setFailedScenes]=useState<Set<string>>(()=>new Set());
   // Keep the last decoded photo available if Safari briefly paints black
   // while buffering a video. Never replace it with an undecoded image.
-  const [lastReadyStill, setLastReadyStill] = useState<string | null>(item.kind === "image" && item.url ? item.url : null);
+  const [lastReadyStill, setLastReadyStill] = useState<string | null>(null);
   const [bufferingVideos, setBufferingVideos] = useState<Set<string>>(() => new Set());
   const [state, setState] = useState<State>(() => ({
     slots: [{ key, item, duration, motionDuration, imageClassName, index: motionIndex }, null], active: 0, pending: null, revealed: false,
   }));
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readyRef = useRef<string | null>(null);
+  const latestKey = useRef(key);
+  latestKey.current = key;
   const readyCallback = useRef(onFirstFrameReady);
   readyCallback.current = onFirstFrameReady;
   const markFirstReady = (scene: Scene, isPending: boolean) => {
-    if(isPending||scene.key!==key||readyRef.current===key)return;
-    readyRef.current=key;
+    if(isPending||scene.key!==latestKey.current||readyRef.current===scene.key)return;
+    readyRef.current=scene.key;
     readyCallback.current?.();
   };
   const videos = useRef<[HTMLVideoElement | null, HTMLVideoElement | null]>([null, null]);
-  const prefetched = useRef<Map<string, HTMLImageElement>>(new Map());
+  const decodedPhotos = useRef<[{key:string;node:HTMLImageElement} | null, {key:string;node:HTMLImageElement} | null]>([null, null]);
+  const currentState = useRef(state);
+  currentState.current = state;
   const photos = useRef<[HTMLImageElement | null, HTMLImageElement | null]>([null, null]);
   const livePhotos = useRef<[LivePhoto | null, LivePhoto | null]>([null, null]);
   const timed = typeof sceneElapsed === "number" && Number.isFinite(sceneElapsed);
@@ -92,11 +98,13 @@ export function CinematicMedia({
       const node = photos.current[slot];
       if (!timed || !scene || scene.item.kind !== "image" || !node) {
         livePhotos.current[slot] = null;
+        if (!scene || scene.item.kind !== "image") decodedPhotos.current[slot] = null;
         return;
       }
       let camera = livePhotos.current[slot];
-      if (!camera || camera.node !== node || camera.scene.key !== scene.key) {
-        camera = { node, scene, fraction: 0, target: 0, running: false };
+      const freshCamera = !camera || camera.node !== node || camera.scene.key !== scene.key;
+      if (!camera || freshCamera) {
+        camera = { node, scene, fraction: 0, target: 0, running: false, seekRevision };
         livePhotos.current[slot] = camera;
       }
       camera.scene = scene;
@@ -106,8 +114,10 @@ export function CinematicMedia({
       camera.running = playing && ((isCurrent && visible) || dissolvingOut);
       if (isCurrent) {
         const target = livePhotoTarget(sceneElapsed!, motionDuration, scene.index === 0);
-        if (liveMotion) camera.target = Math.max(camera.target, target);
-        else camera.fraction = camera.target = target; // editor scrubbing is immediate
+        const explicitSeek = seekRevision !== undefined && (camera.seekRevision !== seekRevision || (freshCamera && !playing));
+        if (liveMotion && !explicitSeek) camera.target = Math.max(camera.target, target);
+        else camera.fraction = camera.target = target; // explicit editor scrubbing is immediate
+        camera.seekRevision = seekRevision;
       } else if (dissolvingOut) {
         // Continue gently from the real painted pose once the next photo is
         // ready. Never snap to the outgoing image's final zoom when it decodes.
@@ -140,8 +150,17 @@ export function CinematicMedia({
   const transition = activeScene?.item.transition ?? "dissolve";
   const fadeMs = Math.round(transitionSeconds(transition)*1000);
 
+  // Pre-stage just the immediately following image in the actual inactive
+  // compositor layer. Advancing the narration no longer creates a second
+  // image element and asks Safari to decode again at the transition boundary.
+  const queuedKey = nextItem?.kind === "image" && typeof sceneKey === "number"
+    ? JSON.stringify([sceneKey + 1, nextItem.url, nextItem.kind]) : null;
   useLayoutEffect(() => {
     const next: Scene = { key, item, duration, motionDuration, imageClassName, index: motionIndex };
+    const queued: Scene | null = queuedKey && nextItem ? {
+      key: queuedKey, item: nextItem, duration: nextItem.displayDurationSec ?? 7,
+      motionDuration: nextItem.displayDurationSec ?? 7, imageClassName, index: motionIndex + 1,
+    } : null;
     setState((previous) => {
       const current = previous.slots[previous.active];
       const incoming = previous.pending !== null ? previous.slots[previous.pending] : null;
@@ -154,48 +173,37 @@ export function CinematicMedia({
           old.focusX === item.focusX && old.focusY === item.focusY &&
           old.zoom === item.zoom && old.motion === item.motion &&
           old.transition === item.transition && old.videoStartSec === item.videoStartSec && old.videoEndSec === item.videoEndSec && current.duration === duration && current.motionDuration === motionDuration &&
-          current.imageClassName === imageClassName && current.index === motionIndex) return previous;
+          current.imageClassName === imageClassName && current.index === motionIndex && previous.pending === null &&
+          (previous.slots[flip(previous.active)]?.key ?? null) === queuedKey) return previous;
+        // A seek back to the active photo cancels the outstanding dissolve.
+        // Otherwise a late decode can resurrect a scene the user left.
         const slots = [...previous.slots] as Layers;
         slots[previous.active] = next;
-        if (previous.pending !== null) slots[previous.pending] = null;
+        slots[flip(previous.active)] = queued;
         return { ...previous, slots, pending: null, revealed: false };
       }
       if (incoming?.key === key) {
+        if (incoming.item === item && incoming.duration === duration && incoming.motionDuration === motionDuration && incoming.imageClassName === imageClassName && incoming.index === motionIndex) return previous;
         const slots = [...previous.slots] as Layers;
         slots[previous.pending!] = next;
         return { ...previous, slots };
       }
       const pending = flip(previous.active);
       const slots = [...previous.slots] as Layers;
+      const warmed = previous.slots[pending]?.key === key && decodedPhotos.current[pending]?.key === key &&
+        decodedPhotos.current[pending]?.node === photos.current[pending];
       slots[pending] = next;
-      return { ...previous, slots, pending, revealed: false };
+      return { ...previous, slots, pending, revealed: warmed };
     });
-  }, [key, item, duration, motionDuration, imageClassName, motionIndex]);
+  }, [key, item, duration, motionDuration, imageClassName, motionIndex, queuedKey, state.active]);
 
-  // Start downloading the following two photographs, but decode only the
-  // imminent NEXT image. Decoding three 8–11 MB originals in parallel (plus
-  // the visible DOM frames) created substantial Safari memory pressure.
   useEffect(() => {
-    const upcoming = [item, nextItem, followingItem]
-      .filter((moment): moment is CinematicMoment => !!moment && moment.kind === "image" && !!moment.url);
-    const wanted = new Set(upcoming.map(moment => moment.url));
-    for (const moment of upcoming) {
-      if (!prefetched.current.has(moment.url)) {
-        const image = new Image();
-        image.decoding = "async";
-        prefetched.current.set(moment.url, image);
-        image.src = moment.url;
-      }
+    const slot = state.pending !== null && state.revealed ? state.pending : state.active;
+    const ready = decodedPhotos.current[slot];
+    if (ready && ready.key === state.slots[slot]?.key && ready.node === photos.current[slot]) {
+      setLastReadyStill(state.slots[slot]!.item.url);
     }
-    if (nextItem?.kind === "image") {
-      const next = prefetched.current.get(nextItem.url);
-      if (next && typeof next.decode === "function")
-        void next.decode().catch(() => undefined);
-    }
-    for (const url of prefetched.current.keys()) {
-      if (!wanted.has(url)) prefetched.current.delete(url);
-    }
-  }, [item.url, item.kind, nextItem?.url, nextItem?.kind, followingItem?.url, followingItem?.kind]);
+  }, [state.active, state.pending, state.revealed, state.slots]);
 
   useEffect(() => {
     // Hidden incoming videos must only buffer, not play. On mobile Safari,
@@ -245,7 +253,7 @@ export function CinematicMedia({
     let second = 0;
     first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        setState((previous) => previous.pending === slot && previous.slots[slot]?.key === scene.key
+        setState((previous) => previous.pending === slot && previous.slots[slot]?.key === scene.key && latestKey.current === scene.key && !previous.revealed
           ? { ...previous, revealed: true } : previous);
       });
     });
@@ -254,12 +262,13 @@ export function CinematicMedia({
     void second;
   };
 
+  const pendingKey = state.pending === null ? null : state.slots[state.pending]?.key;
   useEffect(() => {
-    if (state.pending === null || !state.revealed) return;
+    if (state.pending === null || !state.revealed || !pendingKey) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => {
       setState((previous) => {
-        if (previous.pending === null || !previous.revealed) return previous;
+        if (previous.pending === null || !previous.revealed || previous.slots[previous.pending]?.key !== pendingKey || latestKey.current !== pendingKey) return previous;
         const newActive = previous.pending;
         const slots = [...previous.slots] as Layers;
         slots[previous.active] = null;
@@ -268,7 +277,7 @@ export function CinematicMedia({
       timer.current = null;
     }, fadeMs + 50);
     return () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
-  }, [state.pending, state.revealed, fadeMs]);
+  }, [state.pending, state.revealed, fadeMs, pendingKey]);
 
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
@@ -286,6 +295,7 @@ export function CinematicMedia({
     }
     const { focusX: x, focusY: y, from, to, shift } = cameraMotion(moment, scene.index);
     const isPending = state.pending === slot;
+    const isQueued = slot !== state.active && !isPending;
     // In narrated Keeps the actual recording clock owns every frame. Do not
     // let a one-shot CSS animation finish and freeze while the photo stays up.
     // Non-live (editor) frames follow the exact authored time; live photos
@@ -368,22 +378,39 @@ export function CinematicMedia({
         />
       : <img
           key={scene.key}
-          ref={(node) => { photos.current[slot] = node; }}
-          src={moment.url} alt="" decoding="async"
+          ref={(node) => {
+            photos.current[slot] = node;
+            if (node && decodedPhotos.current[slot]?.node !== node) decodedPhotos.current[slot] = null;
+          }}
+          src={moment.url} alt="" decoding="async" fetchPriority={isQueued ? "low" : "auto"}
           onLoad={(event) => {
             const element = event.currentTarget;
             const ready = () => {
               // Ignore a late decode from a scene we have already skipped.
-              if (isPending && scene.key !== key) return;
+              if (!element.isConnected || photos.current[slot] !== element) return;
+              decodedPhotos.current[slot] = {key:scene.key,node:element};
+              // A pre-staged image is decoded but not yet the authored scene.
+              if (scene.key !== latestKey.current) return;
+              const live = currentState.current;
+              if (live.slots[slot]?.key !== scene.key) return;
               setLastReadyStill(scene.item.url);
-              if (isPending) reveal(slot, scene);
-              else markFirstReady(scene, isPending);
+              if (live.pending === slot) reveal(slot, scene);
+              else if (live.active === slot) markFirstReady(scene, false);
             };
             if (typeof element.decode === "function")
               void element.decode().catch(() => undefined).finally(ready);
             else ready();
           }}
-          onError={() => { if(scene.key===key && onMediaError){onMediaError();return;} if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
+          onError={() => {
+            if (scene.key !== latestKey.current && currentState.current.active !== slot) {
+              setState(old => {
+                if (old.slots[slot]?.key !== scene.key || old.active === slot || old.pending === slot) return old;
+                const slots = [...old.slots] as Layers; slots[slot] = null;
+                return { ...old, slots };
+              });
+              return;
+            }
+            if(scene.key===latestKey.current && onMediaError){onMediaError();return;} if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
             if (old.pending !== slot) return old;
             const slots = [...old.slots] as Layers;
             slots[slot] = null;
@@ -394,7 +421,7 @@ export function CinematicMedia({
   };
 
   return <div className={`isolate overflow-hidden bg-[#171719] ${className}`}>
-    {lastReadyStill
+    {lastReadyStill && (activeScene?.item.kind === "video" || failedScenes.has(activeScene?.key ?? ""))
       ? <img src={lastReadyStill} alt="" aria-hidden="true"
           className="pointer-events-none absolute inset-0 h-full w-full object-cover" />
       : <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#E9E0D5]">
@@ -404,7 +431,7 @@ export function CinematicMedia({
     {state.slots.map((scene, slot) => scene && <div key={slot} className="absolute inset-0 will-change-[opacity]"
       style={{
         zIndex: slot === state.pending ? 2 : 1,
-        opacity: slot === state.pending && !state.revealed ? 0 : 1,
+        opacity: slot === state.active || (slot === state.pending && state.revealed) ? 1 : 0,
         transition: slot === state.pending && fadeMs ? `opacity ${fadeMs}ms ease-in-out` : "none",
         pointerEvents: "none",
       }}>

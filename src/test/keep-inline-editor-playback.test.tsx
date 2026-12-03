@@ -108,6 +108,22 @@ describe("inline editor full-film transport", () => {
     expect(within(editor).getByRole("slider", { name: "Caption size" })).toHaveValue("130");
   });
 
+  it("does not let a queued native time update overwrite a direct caption jump while paused", async () => {
+    const { tools, audio } = await openEditor();
+    fireEvent.click(screen.getByRole("button", {name:"Open editing tools"}));
+    fireEvent.click(within(tools).getByRole("button", {name:"Captions"}));
+    fireEvent.click(screen.getByRole("button", {name:"Browse all captions"}));
+    fireEvent.click(screen.getByRole("button", {name:/#3.*Happy birthday/}));
+    expect(screen.getByRole("textbox", {name:"Caption 3 text"})).toHaveValue("Happy birthday.");
+    // iOS can dispatch an old timeupdate after a new seek.
+    audio.currentTime = .25;
+    fireEvent.timeUpdate(audio);
+    expect(screen.getByRole("textbox", {name:"Caption 3 text"})).toHaveValue("Happy birthday.");
+    fireEvent.click(screen.getByRole("button", {name:"Previous"}));
+    expect(screen.getByRole("textbox", {name:"Caption 2 text"})).toHaveValue("We love you so much.");
+    expect(audio.currentTime).toBeCloseTo(10.02);
+  });
+
   it("uses the actual recording duration rather than prematurely ending on stale saved timing", async () => {
     const saved = project();
     saved.finalVoiceRecording = { ...saved.finalVoiceRecording!, durationSec: 12 };
@@ -147,6 +163,7 @@ describe("inline editor full-film transport", () => {
       setTrackMutes: vi.fn(),
       setVoiceTone: vi.fn(),
       restartMusic: vi.fn(),
+      musicPosition: vi.fn(() => 0),
     };
     createMix.mockReturnValue(mix);
     const { audio } = await openEditor();
@@ -167,6 +184,9 @@ describe("inline editor full-film transport", () => {
     expect(mix.play).toHaveBeenCalled();
     expect(mix.releaseNarration).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(KEEP_MUSIC_LEAD_SECONDS * 1000 + 50); });
+    expect(mix.releaseNarration).not.toHaveBeenCalled(); // wall clock alone cannot release voice
+    mix.musicPosition.mockReturnValue(KEEP_MUSIC_LEAD_SECONDS);
+    await act(async () => { await vi.advanceTimersByTimeAsync(50); });
     expect(mix.releaseNarration).toHaveBeenCalledTimes(1);
     expect(audioPlay).toHaveBeenCalledTimes(2);
     audio.currentTime = 12;

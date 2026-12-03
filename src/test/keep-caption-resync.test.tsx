@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KeepFilmCaption } from "@/components/keep-film-caption";
 import { KeepCaptionEditor } from "@/components/keep-caption-editor";
@@ -84,6 +85,35 @@ describe("caption-to-voice synchronization controls", () => {
     expect(cb.onSeek).toHaveBeenLastCalledWith(6.02);
     fireEvent.click(screen.getByRole("button",{name:"top"}));
     expect(cb.onChangePosition).toHaveBeenCalledWith("top");
+    expect(cb.onResync).not.toHaveBeenCalled();
+  });
+  it("finds and edits the last of 78 sections in one selection, without changing other captions", () => {
+    const phrases = Array.from({length:78}, (_,i) => ({text:i === 77 ? "Trevor, thank you for being my friend." : `Spoken phrase ${i+1}`, start:i*1.1,end:i*1.1+1}));
+    const cb = callbacks();
+    function Harness() {
+      const [time,setTime] = useState(0);
+      const [items,setItems] = useState(phrases);
+      return <KeepCaptionEditor cues={items} time={time} style="Clean" position="bottom" maxLines={2} wordsPerCue={5}
+        syncing={false} syncError={false} timingEstimated={false} hasVoice canRestore {...cb}
+        onSeek={t=>{cb.onSeek(t);setTime(t);}} onChangeCaption={(i,text)=>{cb.onChangeCaption(i,text);setItems(prev=>prev.map((cue,j)=>i===j?{...cue,text}:cue));}} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button",{name:"Browse all captions"}));
+    const dialog=screen.getByRole("dialog",{name:"Find a caption"});
+    expect(within(dialog).getAllByRole("button").length).toBe(79); // 78 sections + Close
+    fireEvent.change(within(dialog).getByRole("searchbox"),{target:{value:"Trevor"}});
+    fireEvent.click(within(dialog).getByRole("button",{name:/#78.*Trevor/}));
+    expect(cb.onSeek).toHaveBeenCalledWith(phrases[77]!.start+.02);
+    const textbox=screen.getByRole("textbox",{name:"Caption 78 text"});
+    fireEvent.change(textbox,{target:{value:"Trevor, thanks for being my friend."}});
+    expect(cb.onChangeCaption).toHaveBeenCalledWith(77,"Trevor, thanks for being my friend.");
+    expect(screen.getByRole("button",{name:"Next"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"Previous"}));
+    expect(screen.getByRole("textbox",{name:"Caption 77 text"})).toHaveValue("Spoken phrase 77");
+    fireEvent.click(screen.getByRole("button",{name:"Browse all captions"}));
+    fireEvent.change(screen.getByRole("searchbox"),{target:{value:"#2"}});
+    fireEvent.click(screen.getByRole("button",{name:/#2.*Spoken phrase 2$/}));
+    expect(screen.getByRole("textbox",{name:"Caption 2 text"})).toHaveValue("Spoken phrase 2");
     expect(cb.onResync).not.toHaveBeenCalled();
   });
   it("always offers a true re-sync and a preview for a completed recording", () => {
