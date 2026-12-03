@@ -48,7 +48,7 @@ describe("editor to MP4 composition parity",()=>{
     expect(clip.asset.font).toMatchObject({family:"KeepCaptionSerif400Italic",color:"#FFFFFF",size:90,weight:"400"});
     expect(clip.length).toBeGreaterThan(0);
   });
-  it.each([50, 75, 100, 125, 150])("preserves caption font and position at %i%% size in the MP4", captionSize => {
+  it.each([50, 70, 73, 75, 100, 110, 125, 149, 150])("preserves caption font and position at %i%% size in the MP4", captionSize => {
     const project={...p(),captionSize};
     const layout=captionLayout(project.captionStyle,project.captionPosition,project.captionLines,captionSize);
     const base=captionLayout(project.captionStyle,project.captionPosition,project.captionLines);

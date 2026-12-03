@@ -61,12 +61,12 @@ describe('Publishing a Keep',()=>{
    expect(manifestSchema.safeParse({...payload,speakerHandoffs:[7.1,4.8]}).success).toBe(false);
    expect(publicationSettings(project()).speakerHandoffs).toBeUndefined();
  });
- it('preserves custom caption size and keeps older default publications unchanged',()=>{
-   const payload={...publicationSettings({...project(),captionSize:135}),voicePath:`${owner}/publications/${id}/version/voice`,
+ it.each([70, 73, 110, 135, 149])('preserves %i%% caption size and keeps older default publications unchanged',captionSize=>{
+   const payload={...publicationSettings({...project(),captionSize}),voicePath:`${owner}/publications/${id}/version/voice`,
      memories:[{id:'photo',kind:'image',source:'upload',storagePath:`${owner}/publications/${id}/version/photo`}]};
    const published=manifestSchema.parse(payload);
-   expect(published.captionSize).toBe(135);
-   expect(manifestSchema.parse(JSON.parse(JSON.stringify(published))).captionSize).toBe(135);
+   expect(published.captionSize).toBe(captionSize);
+   expect(manifestSchema.parse(JSON.parse(JSON.stringify(published))).captionSize).toBe(captionSize);
    expect(manifestSchema.safeParse({...payload,captionSize:151}).success).toBe(false);
    expect(publicationSettings(project()).captionSize).toBeUndefined();
  });

@@ -38,10 +38,17 @@ describe("caption-to-voice synchronization controls", () => {
     const { rerender } = render(editor(cb));
     const slider = screen.getByRole("slider", {name: "Caption size"});
     expect(slider).toHaveValue("100");
-    fireEvent.change(slider, {target: {value: "130"}});
-    expect(cb.onChangeSize).toHaveBeenCalledWith(130);
-    rerender(editor(cb, {captionSize: 130}));
-    expect(slider).toHaveValue("130");
+    expect(slider).toHaveAttribute("min", "50");
+    expect(slider).toHaveAttribute("max", "150");
+    expect(slider).toHaveAttribute("step", "1");
+    for (const captionSize of [50, 70, 71, 73, 110, 149, 150, 87]) {
+      fireEvent.change(slider, {target: {value: String(captionSize)}});
+      expect(cb.onChangeSize).toHaveBeenLastCalledWith(captionSize);
+      rerender(editor(cb, {captionSize}));
+      expect(slider).toHaveValue(String(captionSize));
+      expect(slider).toHaveAttribute("aria-valuetext", `${captionSize}% of original`);
+      expect(screen.getByText(`${captionSize}%`)).toBeInTheDocument();
+    }
     fireEvent.click(screen.getByRole("button", {name: "Reset size"}));
     expect(cb.onChangeSize).toHaveBeenLastCalledWith(100);
     expect(cb.onChangeStyle).not.toHaveBeenCalled();
