@@ -1,3 +1,4 @@
+import type { IndividualVoiceSettings, VoiceSpan } from "./keep-individual-voice";
 import { memoryImages } from "@/components/keep-player";
 import { getBlob } from "./keep-media-store";
 import { keepOptimizedPhotoId } from "./keep-photo-optimization";
@@ -55,7 +56,7 @@ export type CreativeAnswer = { question: string; transcript: string };
 export type CreativeStory = { relationship: string; answers: CreativeAnswer[]; question?: string | undefined; written?: string | undefined; completed: boolean; unfinishedAnswer?: string | undefined; interviewMode?: "choice" | "guided" | "written" };
 export type KeepContributor = { id: string; name: string; relationship?: string | undefined; story?: CreativeStory | undefined };
 export type KeepVoicePart = { paragraphIndex: number; contributorId: string; textFingerprint: string; audioId: string; audioUrl?: string; durationSec: number; mimeType?: string };
-export type VoiceRecording = { audioId?: string | undefined; audioUrl?: string | undefined; durationSec: number; mimeType?: string | undefined; demo: boolean; speakerHandoffs?: number[] };
+export type VoiceRecording = { audioId?: string | undefined; audioUrl?: string | undefined; durationSec: number; mimeType?: string | undefined; demo: boolean; speakerHandoffs?: number[]; voiceSpans?: VoiceSpan[]; originalAudioId?: string; individualVoiceSettings?: Record<string, IndividualVoiceSettings> };
 export type CaptionCue = { text: string; start: number; end: number };
 /** A phrase entry carries the provider's real phrase bounds, not per-word timing. */
 export type CaptionWord = { word: string; start: number; end: number; phrase?: true };
@@ -392,6 +393,10 @@ export async function hydrateDraftMedia(p: KeepProject): Promise<Pick<KeepProjec
   for (const audio of [...interviewAnswers, ...voiceParts, ...(finalVoiceRecording ? [finalVoiceRecording] : [])]) {
     if (audio.audioId && !audio.audioUrl) missing.add(audio.audioId);
   }
+  if (f?.originalAudioId && f.originalAudioId !== f.audioId) {
+    try { if (!(await getBlob(f.originalAudioId))?.size) missing.add(f.originalAudioId); }
+    catch { missing.add(f.originalAudioId); }
+  }
   return { memories, selfieBaseMedia, selfieVideos, interviewAnswers, finalVoiceRecording, voiceParts,
     restoreIncomplete: missing.size > 0, restoreMissingCount: missing.size };
 
@@ -404,6 +409,7 @@ export function projectBlobIds(p: KeepProject) {
     ...(p.selfieBaseMedia??[]).filter(m=>m.source==="upload").map(m=>m.blobId??m.id),
     ...p.interviewAnswers.map((a) => a.audioId).filter((x): x is string => !!x),
     ...(p.finalVoiceRecording?.audioId ? [p.finalVoiceRecording.audioId] : []),
+    ...(p.finalVoiceRecording?.originalAudioId ? [p.finalVoiceRecording.originalAudioId] : []),
     ...(p.voiceParts ?? []).map((part) => part.audioId),
   ];
 }
