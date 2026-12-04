@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { KeepIndividualVoiceDialog, type IndividualVoiceControls } from "@/components/keep-individual-voice-dialog";
-import { ArrowRight, Check, ChevronDown, Headphones, Mic2, Pause, Play, SlidersHorizontal, Volume2, X } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Headphones, Mic2, SlidersHorizontal, Volume2, X } from "lucide-react";
 import { KEEP_VOICE_GROUPS, isRetiredVoiceTone } from "@/lib/keep-voice-profiles";
 import type { AudioMix, VoiceTone } from "@/lib/keep-project";
 
 type Props = {
   advanced?: boolean;
-  hasVoice: boolean; duration?: number; playing: boolean;
+  hasVoice: boolean; duration?: number | undefined; playing: boolean;
   tone: VoiceTone; voiceVolume: number; musicVolume: number; mix: AudioMix;
   onClose: () => void; onRerecord: () => void;
   onPlayPreview: () => void; onTone: (tone: VoiceTone) => void;
@@ -20,8 +20,8 @@ const formatTime = (seconds: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 
-export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, voiceVolume, musicVolume, mix,
-  onClose, onRerecord, onPlayPreview, onTone, onVolume, onMix, onRemoteManage, individualVoices }: Props) {
+export function KeepVoiceEditor({ advanced, hasVoice, duration, tone, voiceVolume, musicVolume, mix,
+  onClose, onRerecord, onTone, onVolume, onMix, onRemoteManage, individualVoices }: Props) {
   const [individualOpen, setIndividualOpen] = useState(false);
   const volumeSlider = (label: string, track: "voice" | "music", value: number) => <label className="block">
     <span className="mb-1 flex items-center justify-between text-[11px] text-[#D8CDC1]"><span>{label}</span><output className="tabular-nums">{value}%</output></span>
@@ -35,27 +35,6 @@ export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, v
       <button type="button" onClick={onClose} aria-label="Close voice" className="keep-studio-icon-button"><X className="size-4" /></button>
     </div>
 
-    <div className="mt-2.5 flex items-center gap-2.5 rounded-xl border border-[#51463E] bg-[#26231F] px-3 py-2">
-      <Headphones className="size-4 shrink-0 text-[#D7C2A6]" />
-      <span className="min-w-0 flex-1 truncate text-[11px] text-[#E6DCCF]">
-        {hasVoice ? `${formatTime(duration ?? 0)} · Enhanced automatically` : "Record your voice to choose a sound"}
-      </span>
-      <button type="button" disabled={!hasVoice} onClick={onPlayPreview} aria-label={playing ? "Pause voice preview" : "Play voice preview"}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#E8DFD2] text-[#231D17] disabled:opacity-40">
-        {playing ? <Pause className="size-3.5" fill="currentColor" /> : <Play className="ml-0.5 size-3.5" fill="currentColor" />}
-      </button>
-    </div>
-
-    {individualVoices && <button type="button" disabled={individualVoices.disabled} onClick={() => { individualVoices.onOpen(); setIndividualOpen(true); }} className="keep-studio-secondary-action mt-2.5 w-full justify-between disabled:opacity-40">
-      <span className="flex items-center gap-2"><SlidersHorizontal className="size-4"/> Individual voice adjustments</span><ArrowRight className="size-4"/>
-    </button>}
-    {individualOpen && individualVoices && <KeepIndividualVoiceDialog controls={individualVoices} onClose={() => setIndividualOpen(false)} />}
-
-    {onRemoteManage && <button type="button" onClick={onRemoteManage}
-      className="keep-studio-secondary-action mt-2.5 w-full justify-between">
-      <span className="flex items-center gap-2"><Mic2 className="size-4"/> Check remote voice recordings</span><ArrowRight className="size-4"/>
-    </button>}
-
     {isRetiredVoiceTone(tone) && <p className="mt-3 text-[11px] text-[#BDB3AA]">Your previous voice sound is preserved until you choose a new one.</p>}
     <div className="mt-3 space-y-3" aria-label="Voice sound options">
       {KEEP_VOICE_GROUPS.map(group => <div key={group.title} role="group" aria-label={group.title}>
@@ -68,6 +47,20 @@ export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, v
         <span className="mt-1 block text-[10px] leading-[1.3] text-[#BFB4A9]">{item.description}</span>
       </button>)}</div></div>)}
     </div>
+
+    <div className="mt-3 flex items-center gap-2 text-[11px] text-[#BDB3AA]" role="status">
+      <Headphones className="size-4 shrink-0 text-[#D7C2A6]" />
+      {hasVoice ? `${formatTime(duration ?? 0)} · Enhanced automatically` : "Record your voice to choose a sound"}
+    </div>
+    {(individualVoices || onRemoteManage) && <div className={`mt-3 grid gap-2 ${individualVoices && onRemoteManage ? "grid-cols-2" : "grid-cols-1"}`}>
+      {individualVoices && <button type="button" disabled={individualVoices.disabled} onClick={() => { individualVoices.onOpen(); setIndividualOpen(true); }} className="keep-studio-secondary-action min-h-12 min-w-0 justify-center gap-2 px-2 text-center disabled:opacity-40">
+        <SlidersHorizontal className="size-4 shrink-0"/> <span className="min-w-0">Individual voice adjustments</span>
+      </button>}
+      {onRemoteManage && <button type="button" onClick={onRemoteManage} className="keep-studio-secondary-action min-h-12 min-w-0 justify-center gap-2 px-2 text-center">
+        <Mic2 className="size-4 shrink-0"/> <span className="min-w-0">Check remote recordings</span>
+      </button>}
+    </div>}
+    {individualOpen && individualVoices && <KeepIndividualVoiceDialog controls={individualVoices} onClose={() => setIndividualOpen(false)} />}
 
     {advanced!==false && <details className="keep-studio-more mt-3">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">

@@ -1,3 +1,4 @@
+import { KeepVoiceRedoGuest } from "@/components/keep-voice-redo-guest";
 import { clearRemoteTakeDraft,restoreRemoteTakeDraft,saveRemoteTakeDraft } from "@/lib/keep-remote-take-draft";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
@@ -28,6 +29,10 @@ export const Route=createFileRoute("/contribute")({
   component:KeepRemoteContributor,
 });
 export function KeepRemoteContributor() {
+  const redo=useMemo(()=>typeof window==="undefined"?"":new URLSearchParams(window.location.search).get("redo")||"",[]);
+  return redo ? <KeepVoiceRedoGuest token={redo}/> : <KeepRemoteContributorFlow/>;
+}
+function KeepRemoteContributorFlow() {
   const token=useMemo(()=>typeof window==="undefined"?"":new URLSearchParams(window.location.search).get("invite")||"",[]);
   const [helpTarget,setHelpTarget]=useState<HTMLDivElement|null>(null);
   const [invite,setInvite]=useState<RemoteInviteDetails|null>(null);
