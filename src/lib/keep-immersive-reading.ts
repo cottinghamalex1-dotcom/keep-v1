@@ -91,12 +91,29 @@ function speakerScript(paragraphs: string[], speakers: string[], names: string[]
   return { words, breaks, firstName, turnNames };
 }
 
+/** Sentence boundaries are word offsets, not caption-cue boundaries. Cues
+ * often contain only part of a sentence or have lost their punctuation. */
+function sentenceBreaks(words: string[]): number[] {
+  return words.flatMap((word, i) => {
+    if (i === words.length - 1) return [];
+    const trimmed = word.replace(/["'”’\)\]\}]+$/u, "");
+    if (!/[.!?…]$/u.test(trimmed)) return [];
+    // Keep titles, initials and common abbreviations with the rest of their
+    // sentence (and don't mistake a trailing ellipsis for a lowercase start).
+    if (/^(?:Mr|Mrs|Ms|Dr|Prof|Rev|St|Jr|Sr|vs|e\.g|i\.e)\.$/iu.test(trimmed) ||
+        /^(?:\p{L}\.){2,}$/u.test(trimmed) ||
+        (/^(?![AI]\.)\p{Lu}\.$/u.test(trimmed) && /^\p{Lu}/u.test(words[i + 1] ?? ""))) return [];
+    if (/(?:\.{2,}|…)$/u.test(trimmed) && /^\p{Ll}/u.test(words[i + 1] ?? "")) return [];
+    return [i + 1];
+  });
+}
+
 const normalizedWord = (word: string) => word.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Align older published Keeps' actual caption transcript to the saved script.
  * Normalization ignores punctuation/case; insertions and omissions do not
- * shift every later speaker boundary. Bound the allocation for very long text. */
-function alignedSpeakerBreaks(script: string[], breaks: number[], spoken: LetterWord[]): number[] {
+ * shift every later speaker or sentence boundary. Bound the allocation for very long text. */
+function alignedScriptBreaks(script: string[], breaks: number[], spoken: LetterWord[]): number[] {
   if (!breaks.length || !script.length || !spoken.length) return [];
   const a = script.map(normalizedWord);
   const b = spoken.map(word => normalizedWord(word.text));
@@ -182,6 +199,11 @@ export function makeTimedLetter(
       const passage = timed(words, start, at(count));
       if (speakerName && passage[0]) passage[0].speakerName = speakerName;
       return passage;
+    }).flatMap(passage => {
+      // Preserve the original estimated word times, even when one authored
+      // paragraph becomes several separate sentences.
+      const breaks = sentenceBreaks(passage.map(word => word.text));
+      return [0, ...breaks].map((start, i) => passage.slice(start, breaks[i] ?? passage.length));
     });
   }
 
@@ -190,7 +212,24 @@ export function makeTimedLetter(
     const end = Math.max(start, Math.min(seconds, cue.end));
     return timed(split(cue.text), start, end);
   });
-  const aligned = alignedSpeakerBreaks(script.words, script.breaks, words);
+  const scriptSentences = sentenceBreaks(script.words);
+  const alignedBreaks = alignedScriptBreaks(script.words, [...script.breaks, ...scriptSentences], words);
+  const aligned = alignedBreaks.slice(0, script.breaks.length);
+  const sentenceBoundaries = new Set(sentenceBreaks(words.map(word => word.text)));
+  // The saved script retains punctuation that speech recognition can drop.
+  // Only borrow its boundaries when the neighboring spoken words agree,
+  // rather than splitting unrelated or manually corrected captions.
+  scriptSentences.forEach((offset, i) => {
+    const index = alignedBreaks[script.breaks.length + i];
+    if (index === undefined || index <= 0 || index >= words.length) return;
+    const matches = (scriptIndex: number, spokenIndex: number) => {
+      const authored = normalizedWord(script.words[scriptIndex] ?? "");
+      return !!authored && authored === normalizedWord(words[spokenIndex]?.text ?? "");
+    };
+    if (matches(offset, index) && (matches(offset - 1, index - 1) || matches(offset + 1, index + 1))) {
+      sentenceBoundaries.add(index);
+    }
+  });
   // Actual joined recording times are authoritative. If the caption cue spans
   // a handoff, script alignment can identify the correct word within that cue
   // even when its interpolated timestamp is a fraction of a second early.
@@ -221,15 +260,11 @@ export function makeTimedLetter(
   const letter: LetterWord[][] = [];
   let passage: LetterWord[] = [];
   for (const [index, word] of words.entries()) {
-    if (boundaries.has(index) && passage.length) {
+    if ((boundaries.has(index) || sentenceBoundaries.has(index)) && passage.length) {
       letter.push(passage);
       passage = [];
     }
     passage.push(word);
-    if (passage.length >= 38 || (passage.length >= 15 && /[.!?]["'”’)]?$/u.test(word.text))) {
-      letter.push(passage);
-      passage = [];
-    }
   }
   if (passage.length) letter.push(passage);
   return letter;

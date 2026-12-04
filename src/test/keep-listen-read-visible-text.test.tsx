@@ -210,6 +210,33 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.getByRole("article", { name: "Written message" }).textContent).toContain("Trevor, you");
   });
 
+  it("writes each sentence as a new paragraph at its spoken time and keeps a single speaker label", () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview initialExperience="listen"
+      audioDuration={12} messageParagraphs={["You helped me grow. I am so grateful! Always remember that."]}
+      captionCues={[{text:"You helped me grow I am",start:1,end:4},
+        {text:"so grateful Always remember that",start:4,end:6.5}]} />);
+    const voice = container.querySelector("audio")!;
+    Object.defineProperty(voice, "duration", { configurable: true, value: 12 });
+    fireEvent.click(screen.getByRole("button", { name: "Play narration" }));
+    const letter = screen.getByRole("article", { name: "Written message" });
+    const paragraphs = () => Array.from(letter.querySelectorAll("p"), el => el.textContent);
+    voice.currentTime = 2.9;
+    fireEvent.timeUpdate(voice);
+    expect(paragraphs()).toEqual(["You helped me grow"]);
+    voice.currentTime = 3.2;
+    fireEvent.timeUpdate(voice);
+    expect(paragraphs()).toEqual(["You helped me grow", "I"]);
+    voice.currentTime = 6.4;
+    fireEvent.timeUpdate(voice);
+    expect(paragraphs()).toEqual(["You helped me grow", "I am so grateful", "Always remember that"]);
+    expect(Array.from(letter.querySelectorAll(".keep-living-letter__speaker"),el => el.textContent)).toEqual(["Alex"]);
+    fireEvent.click(screen.getByRole("button", { name: "Pause narration" }));
+    fireEvent.change(screen.getByRole("slider", {name:"Narration position"}), {target:{value:"23"}});
+    expect(paragraphs()).toEqual(["You helped me grow"]);
+  });
+
   it("opens a new paragraph on each contributor handoff, even inside a caption cue", () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -319,15 +346,47 @@ describe("reading-specific cue selection", () => {
 });
 
 describe("living letter timing", () => {
-  it("uses contributor changes, not caption boundaries or identical names, to group words", () => {
+  it("uses sentence boundaries and contributor changes, not caption boundaries, to group words", () => {
     const paragraphs = ["You are so loved.", "I am proud of you.", "Always remember this."];
     const captions = [{ text: "You are so loved. I am", start: .5, end: 2.5 },
       { text: "proud of you. Always remember this.", start: 2.5, end: 5.5 }];
     const textOf = (groups: ReturnType<typeof makeTimedLetter>) => groups.map(g=>g.map(w=>w.text).join(" "));
     expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","b","a"]))).toEqual(paragraphs);
-    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","b"]))).toEqual([
-      "You are so loved. I am proud of you.", "Always remember this."]);
-    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","a"]))).toEqual([paragraphs.join(" ")]);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","b"]))).toEqual(paragraphs);
+    expect(textOf(makeTimedLetter(captions, paragraphs, 6, ["a","a","a"]))).toEqual(paragraphs);
+  });
+
+  it("uses script punctuation when captions lose it without changing caption text or timing", () => {
+    const script = ["You have helped me grow. I am grateful! Are you ready? Let's go."];
+    const captions = [{text:"You really have helped me grow I am",start:.5,end:4.5},
+      {text:"grateful Are you ready Let's go",start:4.5,end:7.5}];
+    const letter = makeTimedLetter(captions, script, 10);
+    expect(letter.map(g=>g.map(w=>w.text).join(" "))).toEqual([
+      "You really have helped me grow", "I am grateful", "Are you ready", "Let's go"]);
+    expect(letter.flat().map(w=>[w.text,w.start,w.end])).toEqual(
+      makeTimedLetter(captions, [], 10).flat().map(w=>[w.text,w.start,w.end]));
+  });
+
+  it("handles punctuation within a caption, quoted sentences, and common abbreviations", () => {
+    const script = 'Dr. Smith helped me. You said "I love you!" It was just you and I. Thank you.';
+    const letter = makeTimedLetter([{text:script,start:1,end:9}], [], 10);
+    expect(letter.map(g=>g.map(w=>w.text).join(" "))).toEqual([
+      "Dr. Smith helped me.", 'You said "I love you!"', "It was just you and I.", "Thank you."]);
+  });
+
+  it("does not fracture long sentences merely because they exceed a word-count threshold", () => {
+    const long = "You " + Array(40).fill("really").join(" ") + " inspire me.";
+    const letter = makeTimedLetter([{text:long,start:0,end:24}, {text:"Thank you.",start:24,end:25}], [], 25);
+    expect(letter.map(g=>g.map(w=>w.text).join(" "))).toEqual([long,"Thank you."]);
+  });
+
+  it("splits older saved scripts into sentences without repeating a speaker or retiming words", () => {
+    const letter = makeTimedLetter([], ["One sentence. Another sentence!", "Next voice."], 6,
+      ["first","second"], [4], ["Alex","Hannah"]);
+    expect(letter.map(g=>g.map(w=>w.text).join(" "))).toEqual(["One sentence.","Another sentence!","Next voice."]);
+    expect(letter.map(g=>g[0]?.speakerName)).toEqual(["Alex", undefined, "Hannah"]);
+    expect(letter[1]?.[0]?.start).toBe(2);
+    expect(letter[2]?.[0]?.start).toBe(4);
   });
 
   it("labels each identifiable voice turn only once, including equal display names", () => {
@@ -335,7 +394,7 @@ describe("living letter timing", () => {
     const names = ["Alex", "Alex", "Alex", "Alex"];
     const ids = ["first", "first", "second", "first"];
     const captioned = makeTimedLetter([{text:script.join(" "),start:1,end:9}], script, 10, ids, [], names);
-    expect(captioned.map(p => p[0]?.speakerName)).toEqual(["Alex", "Alex", "Alex"]);
+    expect(captioned.map(p => p[0]?.speakerName)).toEqual(["Alex", undefined, "Alex", "Alex"]);
     const fallback = makeTimedLetter([], script, 10, ids, [5,7], names);
     expect(fallback.map(p => p[0]?.speakerName)).toEqual(["Alex", undefined, "Alex", "Alex"]);
     expect(fallback[2]?.[0]?.start).toBe(5);
