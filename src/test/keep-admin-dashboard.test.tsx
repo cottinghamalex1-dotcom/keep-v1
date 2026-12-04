@@ -35,16 +35,34 @@ describe("administrator route guards", () => {
   it("does not fetch any admin records when logged out", async () => {
     mock.adminCurrent.mockResolvedValue(null);
     await adminRoute();
-    expect(await screen.findByText("Admin sign in required")).toBeTruthy();
+    expect(await screen.findByText("Welcome back.")).toBeTruthy();
     expect(screen.getByRole("button",{name:"Sign in to Admin"})).toBeTruthy();
     expect(screen.queryByRole("link",{name:"Back to Keep"})).toBeNull();
     expect(mock.current).not.toHaveBeenCalled();
     expect(mock.admin).not.toHaveBeenCalled();
     expect(mock.request).not.toHaveBeenCalled();
   });
+  it("uses the shared premium auth surface with a working password visibility toggle", async () => {
+    mock.adminCurrent.mockResolvedValue(null);
+    await adminRoute();
+    await screen.findByRole("heading", { name: "Welcome back." });
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password).toHaveAttribute("type", "password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    fireEvent.change(password, { target: { value: "test-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(password).toHaveAttribute("type", "text");
+    expect(password).toHaveValue("test-password");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(password).toHaveAttribute("type", "password");
+    expect(screen.getByRole("button", { name: "Sign in to Admin" })).not.toBeDisabled();
+    expect(document.querySelector(".keep-admin-auth .keep-auth-card")).toBeTruthy();
+    expect(document.querySelector(".keep-admin-brand .keep-wordmark")).toBeTruthy();
+    expect(mock.request).not.toHaveBeenCalled();
+  });
   it("denies ordinary customers before reading records", async () => {
     await adminRoute();
-    expect(await screen.findByText("Admin sign in required")).toBeTruthy();
+    expect(await screen.findByText("Welcome back.")).toBeTruthy();
     expect(mock.admin).toHaveBeenCalledWith(mock.session);
     expect(mock.request).not.toHaveBeenCalled();
     expect(mock.directory).not.toHaveBeenCalled();
@@ -52,7 +70,7 @@ describe("administrator route guards", () => {
   it("rejects unauthorized credentials before saving a session or retrieving records", async () => {
     mock.adminCurrent.mockResolvedValue(null);
     await adminRoute();
-    await screen.findByText("Admin sign in required");
+    await screen.findByText("Welcome back.");
     fireEvent.change(screen.getByLabelText("Administrator email"), { target: { value: "test@example.invalid" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in to Admin" }));
@@ -64,14 +82,14 @@ describe("administrator route guards", () => {
     mock.adminCurrent.mockResolvedValue(null);
     mock.admin.mockResolvedValue(true);
     await adminRoute();
-    await screen.findByText("Admin sign in required");
+    await screen.findByText("Welcome back.");
     fireEvent.change(screen.getByLabelText("Administrator email"), { target: { value: "test@example.invalid" } });
     fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in to Admin" }));
     expect(await screen.findByRole("heading", { name: "Admin Dashboard" })).toBeTruthy();
     expect(mock.saveAdmin).toHaveBeenCalledWith(mock.session);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByText("Admin sign in required")).toBeTruthy();
+    expect(await screen.findByText("Welcome back.")).toBeTruthy();
     expect(mock.logoutAdmin).toHaveBeenCalled();
     expect(mock.current).not.toHaveBeenCalled();
   });

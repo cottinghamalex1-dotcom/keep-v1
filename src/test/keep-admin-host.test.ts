@@ -7,7 +7,7 @@ describe("dedicated admin host", () => {
     expect(response?.status).toBe(302);
     expect(response?.headers.get("location")).toBe("https://admin.mykeepcard.com/admin");
   });
-  it.each(["/admin", "/fonts/test.ttf", "/assets/test.js", "/favicon.svg"])("allows %s", path => {
+  it.each(["/admin", "/fonts/test.ttf", "/brand/keep-wordmark.svg", "/assets/test.js", "/favicon.svg"])("allows %s", path => {
     expect(adminHostResponse(new Request("https://admin.mykeepcard.com" + path))).toBeNull();
   });
   it.each(["app.mykeepcard.com", "open.mykeepcard.com", "keep-v1.vercel.app", "keep-v1-keep23.vercel.app", "keep-v1-git-main-keep23.vercel.app"])("redirects legacy admin URLs on %s", host => {
