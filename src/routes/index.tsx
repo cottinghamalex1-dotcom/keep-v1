@@ -317,6 +317,32 @@ function KeepApp() {
   const [frame, setFrame] = useState(0);
   const [editorPlaying, setEditorPlaying] = useState(false);
   const [editorTime, setEditorTime] = useState(0);
+  // Painting the scrubber must not depend on the large creator route committing
+  // React renders. The current position is always the narration clock, not an
+  // independent animation that could run ahead during buffering.
+  const editorPositionRef = useRef(0);
+  const editorPublishedTimeRef = useRef(0);
+  const editorSliderRef = useRef<HTMLInputElement>(null);
+  const editorElapsedRef = useRef<HTMLSpanElement>(null);
+  const paintEditorPosition = (time: number) => {
+    editorPositionRef.current = time;
+    const slider = editorSliderRef.current;
+    if (slider) {
+      const value = String(Math.min(Math.round(time * 100) / 100, Number(slider.max)));
+      if (slider.value !== value) slider.value = value;
+    }
+    const elapsed = editorElapsedRef.current;
+    const label = fmt(time);
+    if (elapsed && elapsed.textContent !== label) elapsed.textContent = label;
+  };
+  const setEditorPosition = (time: number) => {
+    paintEditorPosition(time);
+    editorPublishedTimeRef.current = time;
+    setEditorTime(time);
+  };
+  // Repaint immediately when the controls mount again or React changes the
+  // duration. Uncontrolled range values are otherwise owned by the clock.
+  useLayoutEffect(() => { paintEditorPosition(editorPositionRef.current); });
   const [editorSeekRevision, setEditorSeekRevision] = useState(0);
   const editorAudioRef = useRef<HTMLAudioElement>(null);
   const [editorAudioMetadata, setEditorAudioMetadata] = useState<{ url: string; duration: number } | null>(null);
@@ -468,7 +494,7 @@ function KeepApp() {
             const reserved=await tierCommerce<{reserved:boolean;keepId:string}>(session,{action:"reserve",sessionId:checkoutId,keepId:created.publicationId});
             if(!reserved.reserved)throw new Error("Couldn't reserve your Keep.");
             if(reserved.keepId!==created.publicationId){window.location.replace(keepResumePath(reserved.keepId));return;}
-            created={...await loadEditableKeep(reserved.keepId,session),stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards}};
+            created={...await loadEditableKeep(reserved.keepId,session),captionLines:created.captionLines!,captionWordsPerCue:created.captionWordsPerCue!,stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards}};
             setPaidTier(true);
           }
           saveDraft(created);
@@ -1502,7 +1528,7 @@ function KeepApp() {
     const story = prepareKeepStory(latest, moments, chosenStyle);
     if (Object.keys(story).length) patch(story);
     setFrame(0);
-    setEditorTime(0);
+    setEditorPosition(0);
     setEditorPlaying(false);
     setEditorPanel(null);
     setEditorExpanded(false);
@@ -2018,7 +2044,20 @@ function KeepApp() {
   const editorSceneAt = (time: number) => sceneIndexAt(shown, time, editorDuration);
   const editorSceneAtRef = useRef(editorSceneAt);
   editorSceneAtRef.current = editorSceneAt;
-  const editorCue = captionAtTime(project.captionCues, editorTime);
+  const editorCueAtRef = useRef((time: number) => captionAtTime(project.captionCues, time));
+  editorCueAtRef.current = time => captionAtTime(project.captionCues, time);
+  const updateEditorPlaybackPosition = (time: number) => {
+    paintEditorPosition(time);
+    const published = editorPublishedTimeRef.current;
+    const nextFrame = editorSceneAtRef.current(time);
+    if (time !== published && (Math.abs(time - published) >= 0.12 || time >= editorDuration ||
+        nextFrame !== editorSceneAtRef.current(published) ||
+        editorCueAtRef.current(time) !== editorCueAtRef.current(published))) {
+      setEditorPosition(time);
+      setFrame(nextFrame);
+    }
+  };
+  const editorCue = editorCueAtRef.current(editorTime);
   const editorCaption = editorCue?.text ?? (rec?.demo ? captionLines[Math.min(captionLines.length - 1, Math.floor(editorTime / Math.max(1, editorDuration / Math.max(1, captionLines.length))))] ?? "" : "");
   const seekEditor = (time: number, inspection = false) => {
     cancelEditorIntro();
@@ -2040,14 +2079,14 @@ function KeepApp() {
       editorNarrationStartedRef.current=true;
       editorIntroRemainingRef.current=0;
     }
-    setEditorTime(next);
+    setEditorPosition(next);
     setFrame(editorSceneAt(next));
   };
   const startEditorPreview = () => {
     if (captionSyncing) return;
     // Start the complete film after local edits. A deliberate scrub or an
     // ordinary pause/resume still uses the playhead.
-    if (editorInspectionRef.current || editorTime >= editorDuration - .1) seekEditor(0);
+    if (editorInspectionRef.current || editorPositionRef.current >= editorDuration - .1) seekEditor(0);
     editorInspectionRef.current = false;
     const audio = editorAudioRef.current;
     const controller = editorMixRef.current;
@@ -2095,7 +2134,7 @@ function KeepApp() {
       editorIntroRemainingRef.current = KEEP_MUSIC_LEAD_SECONDS * 1000;
       editorInspectionRef.current = false;
       editorRequestedTimeRef.current = 0;
-      setEditorTime(0);
+      setEditorPosition(0);
       setFrame(0);
       setEditorPlaying(false);
       if (controller) void controller.pause();
@@ -2237,26 +2276,30 @@ function KeepApp() {
   },[screen]);
 
   // One playback clock: recorded narration when present; otherwise a monotonic
-  // animation-frame clock. The preview, playhead and captions read the same time.
+  // animation-frame clock. Paint the scrubber every frame, but update the more
+  // expensive editor tree only as needed (and immediately at cue/scene changes).
   useEffect(() => {
-    if (screen !== "editor" || !editorPlaying) return;
+    if (screen !== "editor") return;
+    if (!editorPlaying) {
+      const time = Math.min(editorDuration, editorPositionRef.current);
+      if (time !== editorPublishedTimeRef.current) {
+        setEditorPosition(time);
+        setFrame(editorSceneAtRef.current(time));
+      }
+      return;
+    }
     let raf = 0;
     const audio = editorAudioRef.current;
     const voiceClock = !!(rec?.audioUrl && !rec.demo && audio);
     const started = performance.now();
-    const initialTime = editorTime;
-    let lastPublished = initialTime;
+    const initialTime = editorPositionRef.current;
     const tick = (now: number) => {
       const elapsed = (now - started) / 1000;
       if (voiceClock && (editorPrimingRef.current || audio?.seeking)) { raf = window.requestAnimationFrame(tick); return; }
       const audioTime = audio?.currentTime ?? 0;
       // Never advance visuals while a recorded narration is buffering or paused.
       const next = Math.min(editorDuration, voiceClock ? audioTime : initialTime + elapsed);
-      if (Math.abs(next - lastPublished) >= 0.033 || next >= editorDuration) {
-        lastPublished = next;
-        setEditorTime(next);
-        setFrame(editorSceneAtRef.current(next));
-      }
+      updateEditorPlaybackPosition(next);
       if (next >= editorDuration) {
         // Keep the existing final photograph up while the soundtrack rises
         // after the final spoken word. onEnded owns the music-tail timeout.
@@ -3128,9 +3171,9 @@ function KeepApp() {
       {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onLoadedMetadata={(event) => {
         const duration = event.currentTarget.duration;
         if (Number.isFinite(duration) && duration > 0) setEditorAudioMetadata({ url: rec.audioUrl!, duration });
-      }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { if (!editorPlaying || editorPrimingRef.current || e.currentTarget.seeking) return; const time = Math.min(editorDuration, e.currentTarget.currentTime); setEditorTime(time); setFrame(editorSceneAt(time)); }} onEnded={() => {
+      }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { if (!editorPlaying || editorPrimingRef.current || e.currentTarget.seeking) return; updateEditorPlaybackPosition(Math.min(editorDuration, e.currentTarget.currentTime)); }} onEnded={() => {
         if (!editorPlaying || editorPrimingRef.current) return;
-        setEditorTime(editorDuration);
+        setEditorPosition(editorDuration);
         setFrame(editorSceneAt(editorDuration));
         clearEditorOutro();
         if (editorPlaying) {
@@ -3172,11 +3215,11 @@ function KeepApp() {
           className="keep-studio-preview-play">
           {editorPlaying ? <Pause className="size-[18px]" fill="currentColor" /> : <Play className="ml-0.5 size-[18px]" fill="currentColor" />}
         </button>
-        <input type="range" aria-label="Seek through your Keep" min={0} max={Math.max(1,editorDuration)} step={0.1}
-          value={Math.min(editorDuration,editorTime)}
+        <input ref={editorSliderRef} type="range" aria-label="Seek through your Keep" min={0} max={Math.max(1,editorDuration)} step={0.01}
+          defaultValue={Math.min(editorDuration,editorPositionRef.current)}
           onChange={(e) => { setEditorPlaying(false); seekEditor(Number(e.target.value)); }}
           className="keep-studio-preview-range" />
-        <span className="keep-studio-preview-time">{fmt(editorTime)} / {fmt(editorDuration)}</span>
+        <span className="keep-studio-preview-time"><span ref={editorElapsedRef}>{fmt(editorPositionRef.current)}</span> / {fmt(editorDuration)}</span>
       </section>}
 
       {editorExpanded && <KeepStudioResize size={studioPreviewSize} onSize={updateStudioPreviewSize} />}

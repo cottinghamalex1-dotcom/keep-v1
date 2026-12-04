@@ -188,7 +188,7 @@ export const sampleMemories = (): MediaItem[] =>
 export function newProject(): KeepProject {
   return {
     active: false, creativePrepared: false, stage: "recipient", recipientName: "", openingMessage: "", closingLine: "", engraveOpeningMessage: false, openingMessageSuggestions: [], openingSuggestionsFor: "", relationship: "", occasion: "", occasionDetail: "", recipientFeelings: [], intent: "", questionIndex: 0, interviewWelcomeSeen: false, interviewQuestion: "", interviewSummary: "",
-    interviewAnswers: [], messageSource: null, writtenText: "", messageParagraphs: [], voiceMode: "solo", voiceRecordingLocation: "in_person", contributors: [], paragraphSpeakers: [], voiceParts: [], finalVoiceRecording: null, captionTranscript: "", captionCues: [], captionWords: [], captionWordsPerCue: 5, captionLines: 2, captionSize: 100, captionPosition: "bottom", creationStyle: "memories", memories: [], selfieVideos: [], selfieBaseMedia: [], selfiePresentation: "auto", selfieBookendSeconds: 4, readMemoryOrder: [],
+    interviewAnswers: [], messageSource: null, writtenText: "", messageParagraphs: [], voiceMode: "solo", voiceRecordingLocation: "in_person", contributors: [], paragraphSpeakers: [], voiceParts: [], finalVoiceRecording: null, captionTranscript: "", captionCues: [], captionWords: [], captionWordsPerCue: 3, captionLines: 1, captionSize: 100, captionPosition: "bottom", creationStyle: "memories", memories: [], selfieVideos: [], selfieBaseMedia: [], selfiePresentation: "auto", selfieBookendSeconds: 4, readMemoryOrder: [],
     musicMood: "Warm + Nostalgic", voiceMusicBalance: "Balanced", musicMix: 50, voiceVolume: 60, musicVolume: 60, audioMixVersion: 2, captionStyle: "Reel", visualStyle: "Natural", cardEngraving: ["", "", ""], keepOrder: defaultKeepOrder(),
   };
 }
@@ -284,7 +284,7 @@ export function loadDraft(publicationId?: string): KeepProject | null {
     const parsed = JSON.parse(raw) as Partial<KeepProject>;
     if (parsed.draftOwnerId && parsed.draftOwnerId !== owner) return null;
     if (publicationId && parsed.publicationId !== publicationId) return null;
-    const p = { ...newProject(), ...parsed, creativeLevel: parsed.creativeLevel, creativePrepared: parsed.creativePrepared };
+    const p = { ...newProject(), ...parsed, captionWordsPerCue: parsed.captionWordsPerCue ?? 5, captionLines: parsed.captionLines ?? 2, creativeLevel: parsed.creativeLevel, creativePrepared: parsed.creativePrepared };
     if ((parsed.audioMixVersion ?? 1) < 2) {
       if (parsed.voiceVolume == null || parsed.voiceVolume === 100) p.voiceVolume = 60;
       if (parsed.musicVolume == null || parsed.musicVolume === 50) p.musicVolume = 60;
