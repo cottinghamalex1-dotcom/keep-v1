@@ -103,3 +103,108 @@ it("does not revive pending music after the recipient cancels", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Play background music" })).toBeTruthy();
 });
+
+it("requests the iPhone media playback category before unlocking Web Audio, and restores the prior category", async () => {
+  const { resume, start } = audioHarness();
+  const session = { type: "ambient" };
+  vi.stubGlobal("navigator", { audioSession: session, userAgent: "iPhone" });
+  resume.mockImplementationOnce(async () => {
+    expect(session.type).toBe("playback");
+  });
+  const { unmount } = render(<KeepMemoryGallery {...props} />);
+  expect(session.type).toBe("ambient");
+  openMusic();
+  expect(session.type).toBe("ambient");
+  fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
+  expect(session.type).toBe("playback");
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(start).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Pause background music" }));
+  expect(session.type).toBe("ambient");
+  fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(session.type).toBe("playback");
+  unmount();
+  expect(session.type).toBe("ambient");
+});
+
+it("can leave apparently working but silent Web Audio and play the same track through the native device player", async () => {
+  const { start, stop, close } = audioHarness();
+  const session = { type: "ambient" };
+  vi.stubGlobal("navigator", { audioSession: session, userAgent: "iPhone" });
+  let audio: HTMLMediaElement | undefined;
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    audio = this;
+    expect(session.type).toBe("playback");
+    expect(stop).toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
+  const pause = vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  const load = vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const { unmount } = render(<KeepMemoryGallery {...props} />);
+  openMusic();
+  fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(start).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "No sound? Try device playback" }));
+  // Native play() is called on the actual button press before a single await.
+  expect(play).toHaveBeenCalledTimes(1);
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(audio?.getAttribute("src")).toBe("/audio/piano.mp3");
+  expect(audio?.loop).toBe(true);
+  expect(audio?.playbackRate).toBe(1);
+  expect(audio?.muted).toBe(false);
+  expect(screen.getByText("Adjust with your device’s volume buttons.")).toBeTruthy();
+  expect(screen.queryByRole("slider")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Return to standard playback" }));
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(pause).toHaveBeenCalled();
+  expect(load).toHaveBeenCalled();
+  expect(audio?.getAttribute("src")).toBeNull();
+  expect(screen.getByRole("slider")).toHaveValue("40");
+  expect(start).toHaveBeenCalledTimes(2);
+  unmount();
+  expect(session.type).toBe("ambient");
+});
+
+it("uses the native route immediately when Web Audio cannot be constructed, with hardware volume on iPhone", async () => {
+  vi.stubGlobal("AudioContext", undefined);
+  const session = { type: "auto" };
+  vi.stubGlobal("navigator", { audioSession: session, userAgent: "iPhone" });
+  let audio: HTMLMediaElement | undefined;
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
+    audio = this;
+    expect(session.type).toBe("playback");
+    return Promise.resolve();
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  const {unmount} = render(<KeepMemoryGallery {...props} />);
+  openMusic();
+  fireEvent.change(screen.getByRole("slider"), { target: { value: "0" } });
+  fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
+  expect(play).toHaveBeenCalledTimes(1);
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(audio?.muted).toBe(false);
+  unmount();
+  expect(session.type).toBe("auto");
+});
+
+it("uses the native media path on older iOS without AudioSession instead of starting potentially silent ambient Web Audio", async () => {
+  const { start, resume } = audioHarness();
+  vi.stubGlobal("navigator", { userAgent: "iPhone" });
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
+  render(<KeepMemoryGallery {...props} />);
+  openMusic();
+  fireEvent.click(screen.getByRole("button", { name: "Play background music" }));
+  expect(play).toHaveBeenCalledTimes(1);
+  await screen.findByRole("button", { name: "Pause background music" });
+  expect(resume).not.toHaveBeenCalled();
+  expect(start).not.toHaveBeenCalled();
+});

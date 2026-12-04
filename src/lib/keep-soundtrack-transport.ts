@@ -4,7 +4,7 @@ import {
   soundtrackPath,
   soundtrackSourceTime,
 } from "../../supabase/functions/keep-render/soundtrack";
-import { claimSoundtrackFocus, releaseSoundtrackFocus } from "./keep-audio-rate";
+import { claimSoundtrackFocus, releaseSoundtrackFocus, acquirePlaybackSession, releasePlaybackSession } from "./keep-audio-rate";
 
 /** Decode the verified original once into the context sample rate. No streaming
  * MP3 media decoder, resampling in JS, pitch correction, or substitute music.
@@ -270,6 +270,7 @@ export function createStandaloneSoundtrack(
     gain = ctx.createGain();
   gain.gain.value = volume;
   gain.connect(ctx.destination);
+  const sessionOwner = {};
   let disposed = false,
     running = false,
     attempt = 0;
@@ -283,6 +284,7 @@ export function createStandaloneSoundtrack(
     running = false;
     clearWatchdog();
     transport.pause(true);
+    releasePlaybackSession(sessionOwner);
     onInterrupted(failed);
   };
   const transport = createSoundtrackTransport(ctx, gain, mood, length, () => {
@@ -339,26 +341,38 @@ export function createStandaloneSoundtrack(
       if (running) return;
       const id = ++attempt;
       transport.reserve();
-      await ensureRunning();
-      if (id !== attempt || disposed) return;
-      // Keep unlocking and preparation separate. If iOS suspends while
-      // loading/decoding, recheck after preparation before scheduling audio.
-      await transport.prepare();
-      if (id !== attempt || disposed) return;
-      await ensureRunning();
-      if (id !== attempt || disposed) return;
-      await transport.play();
-      if (id !== attempt || disposed) return;
-      if (ctx.state !== "running" || !transport.isActive())
-        throw new Error("Music source did not start.");
-      running = true;
-      monitorPlayback();
+      // Set the intentional media-playback category on the ORIGINAL gesture.
+      // A running Web Audio clock can otherwise be inaudible in iOS Silent Mode.
+      acquirePlaybackSession(sessionOwner, true);
+      try {
+        await ensureRunning();
+        if (id !== attempt || disposed) return;
+        // Keep unlocking and preparation separate. If iOS suspends while
+        // loading/decoding, recheck after preparation before scheduling audio.
+        await transport.prepare();
+        if (id !== attempt || disposed) return;
+        await ensureRunning();
+        if (id !== attempt || disposed) return;
+        await transport.play();
+        if (id !== attempt || disposed) return;
+        if (ctx.state !== "running" || !transport.isActive())
+          throw new Error("Music source did not start.");
+        running = true;
+        monitorPlayback();
+      } catch (error) {
+        if (id === attempt && !disposed) {
+          transport.pause(true);
+          releasePlaybackSession(sessionOwner);
+          throw error;
+        }
+      }
     },
     pause() {
       ++attempt;
       running = false;
       clearWatchdog();
       transport.pause();
+      releasePlaybackSession(sessionOwner);
     },
     setVolume(value: number) {
       if (disposed) return;
@@ -373,6 +387,7 @@ export function createStandaloneSoundtrack(
       ctx.removeEventListener?.("statechange", onState);
       transport.stop();
       gain.disconnect();
+      releasePlaybackSession(sessionOwner);
       void ctx.close().catch(() => undefined);
     },
   };

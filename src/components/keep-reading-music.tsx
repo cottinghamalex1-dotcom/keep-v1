@@ -11,7 +11,7 @@ export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Prop
   const open = expanded ?? localExpanded;
   const panelId = useId();
   const [volume, setVolume] = useState(40);
-  const { playing, loading, error, toggle } = useKeepBackgroundMusic(musicMood, volume / 100);
+  const { playing, loading, error, toggle, native, switchPlayback, standardAvailable, deviceVolume } = useKeepBackgroundMusic(musicMood, volume / 100);
   const track = soundtrackPath(musicMood);
 
   if (!track) return null;
@@ -27,13 +27,16 @@ export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Prop
         {loading ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> : playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
         <span>{loading ? "Loading music…" : playing ? "Pause music" : "Play music"}</span>
       </button>
-      <label className="keep-read__volume">
+      {deviceVolume ? <p className="keep-read__volume">Adjust with your device’s volume buttons.</p> : <label className="keep-read__volume">
         {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
         <span className="sr-only">Background music volume</span>
         <input type="range" min="0" max="100" step="5" value={volume}
           aria-label="Background music volume" onChange={e => setVolume(Number(e.target.value))} />
         <span className="keep-read__volume-value">{volume}%</span>
-      </label>
+      </label>}
+      {(!native || standardAvailable) && (playing || loading || error || native) && <button type="button" onClick={() => void switchPlayback()} className="keep-read__reset text-left">
+        {native ? "Return to standard playback" : "No sound? Try device playback"}
+      </button>}
       {error && <p className="keep-read__music-error" role="alert">The music couldn’t start. Tap play again to retry.</p>}
     </section>
   </>;

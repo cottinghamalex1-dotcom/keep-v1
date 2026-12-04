@@ -16,7 +16,7 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
   const [musicOpen, setMusicOpen] = useState(false);
   const [volume, setVolume] = useState(40);
   const musicPanelId = useId();
-  const { playing: musicPlaying, loading: musicLoading, error: musicError, toggle: toggleMusic } = useKeepBackgroundMusic(musicMood, volume / 100);
+  const { playing: musicPlaying, loading: musicLoading, error: musicError, toggle: toggleMusic, native, switchPlayback, standardAvailable, deviceVolume } = useKeepBackgroundMusic(musicMood, volume / 100);
   const touchStart = useRef<number | null>(null);
   const track = soundtrackPath(musicMood);
   const selected = media[index];
@@ -94,7 +94,7 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
             <Music2 className="size-3.5" aria-hidden="true" />
             <span>Music</span>
             {musicLoading && <span className="text-[10px]" role="status">· Loading</span>}
-            {musicPlaying && <span className="text-[10px]" aria-label={volume === 0 ? "Muted" : "Playing"}>· {volume === 0 ? "Muted" : "On"}</span>}
+            {musicPlaying && <span className="text-[10px]" aria-label={!deviceVolume && volume === 0 ? "Muted" : "Playing"}>· {!deviceVolume && volume === 0 ? "Muted" : "On"}</span>}
             {musicError && !musicOpen && <span className="text-[10px] text-[#8A4638]">· Retry</span>}
             <ChevronDown className={"size-3.5 motion-safe:transition-transform " + (musicOpen ? "rotate-180" : "")} aria-hidden="true" />
           </button>
@@ -105,13 +105,20 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
                 className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#EBE4DB] text-[#514337]">
                 {musicLoading ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : musicPlaying ? <Pause className="size-4" fill="currentColor" aria-hidden="true" /> : <Play className="size-4" fill="currentColor" aria-hidden="true" />}
               </button>
-              <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
+              {deviceVolume ? <p className="flex min-w-0 flex-1 items-center gap-2 text-xs">
+                <Volume2 className="size-4 shrink-0" aria-hidden="true" /> Adjust with your device’s volume buttons.
+              </p> : <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
                 {volume === 0 ? <VolumeX className="size-4 shrink-0" aria-hidden="true" /> : <Volume2 className="size-4 shrink-0" aria-hidden="true" />}
                 <input type="range" min="0" max="100" step="1" value={volume} aria-label="Background music volume"
                   onChange={event => setVolume(Number(event.target.value))} className="min-w-0 flex-1 accent-[#80684F]" />
                 <span className="w-9 shrink-0 text-right text-xs tabular-nums">{volume}%</span>
-              </label>
+              </label>}
             </div>
+            {(!native || standardAvailable) && (musicPlaying || musicLoading || musicError || native) && <button type="button"
+              onClick={() => void switchPlayback()}
+              className="mx-auto block min-h-8 px-2 text-[11px] text-[#74685C] underline decoration-[#C6B9AB] underline-offset-2">
+              {native ? "Return to standard playback" : "No sound? Try device playback"}
+            </button>}
             {musicError && <p role="alert" className="mt-2 text-center text-xs text-[#8A4638]">Music couldn’t start or was interrupted. Tap play to try again.</p>}
           </section>
         </div>}

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { createStandaloneSoundtrack } from "./keep-soundtrack-transport";
+import { createNativeBackgroundMusic, nativeUsesDeviceVolume } from "./keep-native-background-music";
 
 export function useKeepBackgroundMusic(mood: string, volume: number) {
   const session = useRef<ReturnType<typeof createStandaloneSoundtrack> | null>(null);
+  const nativePreferred = useRef(false);
+  const [native, setNative] = useState(false);
   const requested = useRef(false);
   const pending = useRef(false);
   const generation = useRef(0);
@@ -26,6 +29,8 @@ export function useKeepBackgroundMusic(mood: string, volume: number) {
     setPlaying(false);
     setLoading(false);
     setError(false);
+    nativePreferred.current = false;
+    setNative(false);
     const hide = () => {
       if (document.hidden) reset(false, true);
     };
@@ -46,11 +51,7 @@ export function useKeepBackgroundMusic(mood: string, volume: number) {
     session.current?.setVolume(volume);
   }, [volume]);
 
-  const toggle = async () => {
-    if (requested.current) {
-      reset();
-      return;
-    }
+  const play = async (useNative: boolean) => {
     requested.current = true;
     pending.current = true;
     setLoading(true);
@@ -58,7 +59,26 @@ export function useKeepBackgroundMusic(mood: string, volume: number) {
     setError(false);
     const id = ++generation.current;
     try {
-      session.current ??= createStandaloneSoundtrack(mood, volume, failed => reset(!!failed, true));
+      const interrupted = (failed?: boolean) => reset(!!failed, true);
+      if (!session.current) {
+        // Older iOS/webviews without AudioSession cannot reliably route
+        // Web Audio through Silent Mode. Use direct media on the first tap.
+        const needsNative = useNative || (nativeUsesDeviceVolume() && !("audioSession" in navigator));
+        if (needsNative) {
+          nativePreferred.current = true;
+          setNative(true);
+          session.current = createNativeBackgroundMusic(mood, volume, interrupted);
+        } else {
+          try { session.current = createStandaloneSoundtrack(mood, volume, interrupted); }
+          catch {
+            // A missing/unsupported audio context is a synchronous failure,
+            // so native playback can still use the same original tap.
+            nativePreferred.current = true;
+            setNative(true);
+            session.current = createNativeBackgroundMusic(mood, volume, interrupted);
+          }
+        }
+      }
       await session.current.play();
       if (id !== generation.current) return;
       pending.current = false;
@@ -71,5 +91,19 @@ export function useKeepBackgroundMusic(mood: string, volume: number) {
       reset(true, true);
     }
   };
-  return { playing, loading, error, toggle };
+  const toggle = () => {
+    if (requested.current) { reset(); return; }
+    return play(nativePreferred.current);
+  };
+  const standardAvailable = !(nativeUsesDeviceVolume() && typeof navigator !== "undefined" && !("audioSession" in navigator));
+  const switchPlayback = () => {
+    // Stop the old route before starting a new one. Explicit user gesture
+    // provides native media permission even when Web Audio claimed success.
+    reset(false, true);
+    const next = !nativePreferred.current;
+    nativePreferred.current = next;
+    setNative(next);
+    return play(next);
+  };
+  return { playing, loading, error, toggle, native, switchPlayback, standardAvailable, deviceVolume: native && nativeUsesDeviceVolume() };
 }
