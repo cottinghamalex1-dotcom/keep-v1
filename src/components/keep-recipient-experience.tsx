@@ -14,7 +14,7 @@ import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
 import { makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
-import { createKeepVoiceMix, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
+import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
 import "./keep-living-letter.css";
 import { cinematicOpeningFrame, renderedOpeningLead, openingCoverCamera } from "@/lib/keep-cinematic-opening";
@@ -176,6 +176,69 @@ export function KeepRecipientExperience({
   const [introHandoff, setIntroHandoff] = useState(false);
   const [openingFrameReady, setOpeningFrameReady] = useState(false);
   const renderedFilm = useRef<HTMLVideoElement>(null);
+  const renderedStartGuard = useRef<{ attempt: number; video: HTMLVideoElement; rewinding: boolean; confirm: () => boolean } | null>(null);
+  // The warmed video preserves Safari's user-gesture permission, not the
+  // previous playhead. A start is not accepted until the decoder is at zero.
+  // Guard the first playing event too: mobile browsers can restore a stale
+  // position AFTER currentTime was assigned, including after a metadata load.
+  const startRenderedAtBeginning = (
+    video: HTMLVideoElement, attempt: number, play: () => Promise<void>,
+    onStarted: () => void, onFailed: () => void,
+  ) => {
+    let tries = 0;
+    const active = () => attempt === autoplayAttempt.current && renderedFilm.current === video;
+    const fail = () => {
+      if (!active()) return;
+      renderedStartGuard.current = null;
+      video.pause();
+      try { if (Math.abs(video.currentTime) > .001) video.currentTime = 0; } catch { /* Failed media is never played. */ }
+      onFailed();
+    };
+    const begin = () => {
+      if (!active()) return;
+      const guard = { attempt, video, rewinding: true, confirm: () => false };
+      renderedStartGuard.current = guard;
+      const current = () => active() && renderedStartGuard.current === guard;
+      const launch = () => {
+        if (!current()) return;
+        guard.rewinding = false;
+        // Tolerate a fraction of a second naturally elapsed before the
+        // playing event, but never a restored mid-film position.
+        guard.confirm = () => {
+          if (!current()) return false;
+          if (video.seeking || !Number.isFinite(video.currentTime) || Math.abs(video.currentTime) > .5) {
+            video.pause();
+            if (tries++ === 0) begin(); else fail();
+            return false;
+          }
+          renderedStartGuard.current = null;
+          onStarted();
+          return true;
+        };
+        try {
+          void Promise.resolve(play()).then(() => { if (current()) guard.confirm(); })
+            .catch(() => { if (current()) fail(); });
+        } catch { if (current()) fail(); }
+      };
+      try {
+        if (!video.paused || video.seeking || Math.abs(video.currentTime) > .015) video.pause();
+        if (Math.abs(video.currentTime) > .001) video.currentTime = 0;
+        if (!video.seeking && Number.isFinite(video.currentTime) && Math.abs(video.currentTime) <= .015) {
+          launch(); // Keep the original tap's permission on the normal path.
+        } else {
+          void settleNarrationPosition(video, 0).then(ready => {
+            if (!current()) return;
+            if (ready) launch(); else fail();
+          });
+        }
+      } catch { fail(); }
+    };
+    begin();
+  };
+  const canSampleRenderedOpening = (seconds: number) => {
+    const pending = renderedStartGuard.current;
+    return !pending || (!pending.rewinding && Number.isFinite(seconds) && seconds <= 1);
+  };
   const [renderedStarting, setRenderedStarting] = useState(false);
   const [openingSeconds, setOpeningSeconds] = useState(0);
   const [renderedDuration, setRenderedDuration] = useState(Number.NaN);
@@ -267,7 +330,7 @@ export function KeepRecipientExperience({
     let raf = 0;
     const frame = () => {
       const video = renderedFilm.current;
-      if (video) setOpeningSeconds(Math.min(openingLead, video.currentTime));
+      if (video && canSampleRenderedOpening(video.currentTime)) setOpeningSeconds(Math.min(openingLead, video.currentTime));
       raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -308,23 +371,29 @@ export function KeepRecipientExperience({
     const attempt = ++autoplayAttempt.current;
     let cancelled = false;
     video.muted = false;
-    try {
-      void Promise.resolve(video.play()).then(() => {
-        if (cancelled || attempt !== autoplayAttempt.current) return;
-        markVisit();
-        setOpeningSeconds(Math.min(openingLead, video.currentTime));
-        setOpeningReplayed(false);
-        setOpeningSeeking(false);
-        setIntroHandoff(cinematicCover);
-        setExperience("watch");
-        setStage("experience");
-        reportExperience();
-      }).catch(() => { /* Keep the one-tap cover if playback is restricted. */ });
-    } catch { /* Same graceful fallback for synchronous playback errors. */ }
-    return () => { cancelled = true; };
+    startRenderedAtBeginning(video, attempt, () => video.play(), () => {
+      if (cancelled || attempt !== autoplayAttempt.current) return;
+      markVisit();
+      setOpeningSeconds(0);
+      setOpeningReplayed(false);
+      setOpeningSeeking(false);
+      setIntroHandoff(cinematicCover);
+      setExperience("watch");
+      setStage("experience");
+      reportExperience();
+    }, () => { /* Keep the one-tap cover if playback is restricted. */ });
+    return () => {
+      cancelled = true;
+      if (renderedStartGuard.current?.attempt === attempt) {
+        renderedStartGuard.current = null;
+        video.pause();
+      }
+    };
   }, [visitKey, visited, stage, renderedVideoUrl]);
 
   useEffect(() => () => {
+    ++autoplayAttempt.current;
+    renderedStartGuard.current = null;
     if (timer.current) window.clearInterval(timer.current);
   }, []);
   useEffect(()=>{
@@ -402,11 +471,29 @@ export function KeepRecipientExperience({
       setStage("experience");
     };
     if (rendered) {
-      if (publicCover) rendered.currentTime = 0;
       // Reveal the edge-to-edge player before requesting the native fullscreen
       // video, without losing the original tap's transient user activation.
       flushSync(showExperience);
-      if (cinematicCover) {
+      if (publicCover) {
+        // Physical card, repeat visit, Watch Again, and saved-film fallback
+        // all use this same verified start. A pending NFC autoplay is invalidated.
+        startRenderedAtBeginning(rendered, attempt, () => {
+          if (cinematicCover) {
+            rendered.muted = false;
+            const result = rendered.play();
+            enterKeepFullscreen();
+            return result;
+          }
+          return startKeepVideoFullscreen(rendered);
+        }, () => { setRenderedStarting(false); reportExperience(); }, () => {
+          setRenderedStarting(false);
+          setIntroHandoff(false);
+          setOpeningSeconds(0);
+          setStage("choose");
+          setPlaybackIssue("Your Keep couldn’t start from the beginning. Please try again.");
+          leaveKeepVideoFullscreen(rendered);
+        });
+      } else if (cinematicCover) {
         // Native iPhone video fullscreen would hide the photo/title overlay.
         // Start sound directly in the tap, then use DOM fullscreen if supported.
         rendered.muted = false;
@@ -474,6 +561,7 @@ export function KeepRecipientExperience({
 
   const openOtherWays = () => {
     ++autoplayAttempt.current;
+    renderedStartGuard.current = null;
     renderedFilm.current?.pause();
     markVisit();
     setRenderedStarting(false);
@@ -488,12 +576,15 @@ export function KeepRecipientExperience({
 
   const backToChoose = () => {
     ++autoplayAttempt.current;
+    renderedStartGuard.current = null;
     // A returning cover warms a fresh player rather than retaining an old clock.
     setWatchGeneration(value => value + 1);
     if (renderedFilm.current) {
       leaveKeepVideoFullscreen(renderedFilm.current);
       renderedFilm.current.pause();
-      if (publicCover) renderedFilm.current.currentTime = 0;
+      if (publicCover) {
+        try { renderedFilm.current.currentTime = 0; } catch { /* Re-check at the next start. */ }
+      }
     } else leaveKeepFullscreen();
     setRenderedStarting(false);
     setIntroHandoff(false);
@@ -527,6 +618,8 @@ export function KeepRecipientExperience({
 
   const finishFilm = () => {
     if (stage !== "experience" || experience !== "watch") return;
+    ++autoplayAttempt.current;
+    renderedStartGuard.current = null;
     if (publicCover && !completedWatch.current) {
       completedWatch.current = true;
       setFirstWatchCompletion(true);
@@ -652,13 +745,31 @@ export function KeepRecipientExperience({
             a native video-only player cannot show the authored cover overlay. */}
         <video ref={renderedFilm} key={renderedVideoUrl} src={renderedVideoUrl} controls={watching && !renderedCinematic} controlsList="nofullscreen" playsInline={cinematicCover} preload={stage === "choose" ? "metadata" : "auto"}
           disablePictureInPicture={renderedCinematic} disableRemotePlayback={renderedCinematic}
-          onLoadedMetadata={event => { setRenderedDuration(event.currentTarget.duration); if (renderedCinematic && watching) setOpeningSeconds(event.currentTarget.currentTime); }}
-          onTimeUpdate={event => syncRenderedOpening(event.currentTarget.currentTime)}
-          onSeeking={event => syncRenderedOpening(event.currentTarget.currentTime, true)}
-          onSeeked={event => { syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
-          onPlaying={() => { setRenderedStarting(false); if (watching) reportExperience(); }}
-          onError={() => { setRenderedStarting(false); if (preferOnline && useSavedFilm) { onlinePlaybackFailed(); } else if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
-          className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"}`} aria-label="Finished Keep film with seeking controls" />
+          onLoadedMetadata={event => {
+            const video = event.currentTarget;
+            setRenderedDuration(video.duration);
+            const guard = renderedStartGuard.current;
+            if (guard?.video === video && !guard.rewinding && video.currentTime > .5) { guard.confirm(); return; }
+            if (renderedCinematic && watching && canSampleRenderedOpening(video.currentTime)) setOpeningSeconds(video.currentTime);
+          }}
+          onTimeUpdate={event => { if (canSampleRenderedOpening(event.currentTarget.currentTime)) syncRenderedOpening(event.currentTarget.currentTime); }}
+          onSeeking={event => {
+            const video = event.currentTarget;
+            const guard = renderedStartGuard.current;
+            if (guard?.video === video && !guard.rewinding && video.currentTime > .5) { guard.confirm(); return; }
+            if (canSampleRenderedOpening(video.currentTime)) syncRenderedOpening(video.currentTime, true);
+          }}
+          onSeeked={event => { if (canSampleRenderedOpening(event.currentTarget.currentTime)) syncRenderedOpening(event.currentTarget.currentTime); setOpeningSeeking(false); }}
+          onPlaying={event => {
+            const guard = renderedStartGuard.current;
+            if (guard?.video === event.currentTarget) {
+              if (!guard.confirm()) return;
+            }
+            setRenderedStarting(false);
+            if (watching) reportExperience();
+          }}
+          onError={() => { ++autoplayAttempt.current; renderedStartGuard.current = null; setRenderedStarting(false); if (preferOnline && useSavedFilm) { onlinePlaybackFailed(); } else if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
+          className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"} ${publicCover && renderedStarting && !renderedCinematic ? "opacity-0 pointer-events-none" : ""}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
           <ArrowLeft className="size-5" />

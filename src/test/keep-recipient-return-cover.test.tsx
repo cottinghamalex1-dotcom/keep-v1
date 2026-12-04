@@ -145,6 +145,89 @@ describe("personal Keep cover on repeat visits", () => {
     expect(first).toHaveBeenCalledOnce();
   });
 
+  it("starts from zero even when a pending first-open autoplay left the real recipient's video at 22 seconds", async () => {
+    let finishAutoplay!: () => void;
+    const positions: number[] = [];
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(function(this: HTMLMediaElement) {
+      positions.push(this.currentTime);
+      if (positions.length === 1) return new Promise<void>(resolve => { finishAutoplay = resolve; });
+      return Promise.resolve();
+    });
+    const first = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    const video = container.querySelector("video")!;
+    video.currentTime = 22;
+    fireEvent.click(screen.getByRole("button", { name: "Experience your Keep" }));
+    expect(positions).toEqual([0, 0]);
+    expect(video.currentTime).toBe(0);
+    fireEvent.playing(video);
+    await act(async () => finishAutoplay());
+    expect(first).toHaveBeenCalledOnce();
+    expect(video.currentTime).toBe(0);
+  });
+
+  it("waits for the decoder's actual zero-position seek before starting a returning recipient's film", async () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep-a", "1");
+    const play = vi.mocked(HTMLMediaElement.prototype.play).mockResolvedValue(undefined);
+    const first = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    const video = container.querySelector("video")!;
+    let position = 22, seeking = false;
+    Object.defineProperties(video, {
+      currentTime: { configurable: true, get: () => position, set: (value: number) => { position = value; seeking = true; } },
+      seeking: { configurable: true, get: () => seeking },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    expect(position).toBe(0);
+    expect(play).not.toHaveBeenCalled();
+    expect(first).not.toHaveBeenCalled();
+    await act(async () => { seeking = false; fireEvent.seeked(video); });
+    expect(play).toHaveBeenCalledOnce();
+    expect(first).toHaveBeenCalledOnce();
+    expect(position).toBe(0);
+  });
+
+  it("rejects a late browser-restored 22-second position, retries at zero, and allows normal pause/seek afterwards", async () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep-a", "1");
+    const positions: number[] = [];
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(function(this: HTMLMediaElement) {
+      positions.push(this.currentTime);
+      return new Promise<void>(() => undefined);
+    });
+    const first = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    const video = container.querySelector("video")!;
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    video.currentTime = 22;
+    fireEvent.playing(video);
+    expect(first).not.toHaveBeenCalled();
+    expect(positions).toEqual([0, 0]);
+    expect(video.currentTime).toBe(0);
+    fireEvent.playing(video);
+    expect(first).toHaveBeenCalledOnce();
+    video.currentTime = 22;
+    fireEvent.playing(video); // A legitimate in-session resume is not restarted.
+    expect(video.currentTime).toBe(22);
+    expect(positions).toEqual([0, 0]);
+  });
+
+  it("fails closed if the browser repeatedly refuses to start at the beginning", () => {
+    localStorage.setItem("keep.recipient.visit.v2.private-keep-a", "1");
+    vi.mocked(HTMLMediaElement.prototype.play).mockReturnValue(new Promise<void>(() => undefined));
+    const first = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} onFirstExperience={first} />);
+    const video = container.querySelector("video")!;
+    fireEvent.click(screen.getByRole("button", { name: /Watch, Listen & Read/ }));
+    video.currentTime = 22;
+    fireEvent.playing(video);
+    video.currentTime = 22;
+    fireEvent.playing(video);
+    expect(first).not.toHaveBeenCalled();
+    expect(video.currentTime).toBe(0);
+    expect(screen.getByRole("alert")).toHaveTextContent("couldn’t start from the beginning");
+    expect(screen.getByRole("button", { name: /Watch, Listen & Read/ })).toBeEnabled();
+  });
+
   it("lets recipients open the gallery and return without visiting the film", async () => {
     const first = render(<KeepRecipientExperience {...props} />);
     await act(async () => {});

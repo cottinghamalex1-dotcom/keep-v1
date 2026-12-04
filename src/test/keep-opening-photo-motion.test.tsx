@@ -183,6 +183,71 @@ describe("opening photo camera continuity", () => {
     expect(vi.mocked(HTMLMediaElement.prototype.play).mock.instances).toContain(voice);
   });
 
+  it("rewinds a 22-second narration position restored during the actual recipient's opening before releasing voice or captions", async () => {
+    const report = vi.fn();
+    const {container} = render(<KeepRecipientExperience name="Trevor" from="Alex" year="2026"
+      visitId="trevor-recipient-zero" persistVisit={false} preferOnline
+      coverPhotoUrl="/first-photo.jpg" openingMessage="A special message for you."
+      audioUrl="/voice.wav" audioDuration={60} onFirstExperience={report}
+      media={[{url:"/first-photo.jpg",kind:"image"},{url:"/next-photo.jpg",kind:"image"}]} />);
+    const voice = container.querySelector("audio")!;
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    const nativePlay = vi.mocked(HTMLMediaElement.prototype.play);
+    mixer.releaseNarration.mockClear();
+    await act(async () => { fireEvent.load(photo); fireEvent.click(screen.getByRole("button", {name:"Experience your Keep"})); await vi.advanceTimersByTimeAsync(100); });
+    expect(nativePlay.mock.instances.filter(el => el === voice)).toHaveLength(1);
+    let position = 22, seeking = false;
+    Object.defineProperties(voice, {
+      currentTime: { configurable:true, get:()=>position, set:(value:number)=>{position=value;seeking=true;} },
+      seeking: { configurable:true, get:()=>seeking },
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds("A special message for you.",true)*1000+100); });
+    expect(position).toBe(0);
+    expect(mixer.releaseNarration).not.toHaveBeenCalled();
+    expect(nativePlay.mock.instances.filter(el => el === voice)).toHaveLength(1);
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => { seeking=false; fireEvent.seeked(voice); });
+    expect(mixer.releaseNarration).toHaveBeenCalledOnce();
+    expect(nativePlay.mock.instances.filter(el => el === voice)).toHaveLength(2);
+    expect(voice.currentTime).toBe(0);
+    fireEvent.playing(voice);
+    expect(report).toHaveBeenCalledOnce();
+  });
+
+  it("rejects a late native narration playback event at 22 seconds, then starts at zero without restarting a normal resume", async () => {
+    const report = vi.fn();
+    const {container} = render(<KeepRecipientExperience name="Trevor" from="Alex" year="2026"
+      visitId="trevor-native-start" persistVisit={false} preferOnline
+      coverPhotoUrl="/first-photo.jpg" openingMessage="A special message for you."
+      audioUrl="/voice.wav" audioDuration={60} onFirstExperience={report}
+      media={[{url:"/first-photo.jpg",kind:"image"},{url:"/next-photo.jpg",kind:"image"}]} />);
+    const voice = container.querySelector("audio")!;
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    const positions: number[] = [];
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementation(function(this: HTMLMediaElement) {
+      if (this === voice) {
+        positions.push(this.currentTime);
+        if (positions.length === 2) this.currentTime = 22;
+        fireEvent.playing(this);
+      }
+      return Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.load(photo);
+      fireEvent.click(screen.getByRole("button", {name:"Experience your Keep"}));
+      await vi.advanceTimersByTimeAsync(keepOpeningLeadSeconds("A special message for you.",true)*1000+500);
+    });
+    expect(report).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    expect(positions).toEqual([0,0,0]);
+    expect(voice.currentTime).toBe(0);
+    expect(report).toHaveBeenCalledOnce();
+    voice.currentTime=22;
+    fireEvent.playing(voice);
+    expect(voice.currentTime).toBe(22);
+    expect(positions).toHaveLength(3);
+  });
+
   it("authorizes the same narration element in the original tap and crosses the dedication without another gesture", async () => {
     const unlockAudioRef = { current: null as (() => void) | null };
     const progress = vi.fn();

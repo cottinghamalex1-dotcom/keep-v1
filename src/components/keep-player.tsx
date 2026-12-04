@@ -64,6 +64,8 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   const controlsTimer = useRef<number | null>(null);
   const finishSent = useRef(false);
   const voiceStartedRef = useRef(false);
+  const firstVoiceConfirmed = useRef(false);
+  const initialVoiceRetries = useRef(0);
   const silentElapsedRef = useRef(0);
   const introTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
@@ -158,7 +160,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // Silent/photo-only Keeps retain one clock across pause and resume, rather
   // than restarting the timer for the current image after every interruption.
   useEffect(() => {
-    if (audioUrl || !playing || !mediaReady || silentClosing) return;
+    if (!startRequested || audioUrl || !playing || !mediaReady || silentClosing) return;
     let last = performance.now();
     const update = () => {
       const now = performance.now();
@@ -175,7 +177,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     };
     const timer = window.setInterval(update, 100);
     return () => { window.clearInterval(timer); update(); };
-  }, [playing, mediaReady, audioUrl, items, silentClosing]);
+  }, [startRequested, playing, mediaReady, audioUrl, items, silentClosing]);
 
   // A passive progress display follows real narration time, including its
   // musical lead-in and outro. It never advances while the voice is buffering.
@@ -185,7 +187,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       if (voiceEnded) {
         const remaining = Math.max(0, tailRemainingRef.current - Math.max(0, performance.now() - tailStartedAtRef.current));
         setElapsedSeconds(introSeconds + (masterDuration || audioDuration || 0) + (KEEP_MUSIC_TAIL_SECONDS - remaining / 1000));
-      } else if (voiceStartedRef.current) {
+      } else if (voiceStartedRef.current && (!recipient || firstVoiceConfirmed.current)) {
         setElapsedSeconds(introSeconds + (audio.current?.currentTime ?? 0));
       } else if (introTimerRef.current !== null) {
         // No wall-clock animation over a downloading, interrupted or suspended soundtrack.
@@ -213,7 +215,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     let lastPublished = -1;
     const tick = () => {
       const element = audio.current;
-      if (element && voiceStartedRef.current && !element.paused && !element.seeking) {
+      if (element && voiceStartedRef.current && (!recipient || firstVoiceConfirmed.current) && !element.paused && !element.seeking) {
         const time = element.currentTime;
         // Sample the actual narration clock with sub-frame caption precision.
         // React updates only when the audio position advances, never on slideshow timers.
@@ -227,6 +229,26 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [startRequested, audioUrl, playing, mediaReady, end]);
+
+  // A browser can restore a stale position in its native play/playing event
+  // even after a successful rewind. Retry the initial handoff once, while the
+  // voice gate is silent and the first photograph/captions are still at zero.
+  const verifyVoiceStart = (element: HTMLAudioElement, confirm = false) => {
+    if (!recipient || firstVoiceConfirmed.current || !voiceStartedRef.current) return true;
+    if (!element.seeking && Number.isFinite(element.currentTime) && Math.abs(element.currentTime) <= .5) {
+      if (confirm) firstVoiceConfirmed.current = true;
+      return true;
+    }
+    voiceStartedRef.current = false;
+    setVoiceStarted(false);
+    mix.current?.holdNarration?.();
+    element.pause();
+    void mix.current?.pause();
+    setAudioTime(0);
+    if (mix.current && initialVoiceRetries.current++ === 0) setPlaybackRetry(value => value + 1);
+    else { setPlaying(false); setBlocked(true); }
+    return false;
+  };
 
   useLayoutEffect(() => {
     const a = audio.current;
@@ -299,6 +321,9 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (narrationPrime.current && !(await narrationPrime.current)) throw new Error("Narration was not authorized");
         if (!voiceStartedRef.current && !(await settleNarrationPosition(a, 0))) throw new Error("Narration rewind did not complete");
         if (cancelled) return;
+        // A newly opened recipient experience cannot inherit a prepared soundtrack's offset.
+        // Do not reset the clock when the viewer is simply resuming a paused opening.
+        if (recipient && !openingMusicStarted) controller.seekNarration?.(0);
         await controller.play();
       } catch {
         if (!cancelled) setBlocked(true);
@@ -320,13 +345,38 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (cancelled || controller.musicPosition() < introSeconds) return;
         if (introTimerRef.current !== null) window.clearInterval(introTimerRef.current);
         introTimerRef.current = null;
-        voiceStartedRef.current = true;
-        controller.releaseNarration?.();
-        void a.play().then(() => { if (!cancelled) { setVoiceStarted(true); setBlocked(false); } }).catch(() => {
-          // iOS may reject delayed audio.play(). Freeze the soundtrack's
-          // envelope so it cannot run ahead of narration while we request a tap.
-          if (!cancelled) { voiceStartedRef.current = false; a.pause(); void controller.pause(); setBlocked(true); }
-        });
+        const beginNarration = () => {
+          if (cancelled) return;
+          setAudioTime(0);
+          voiceStartedRef.current = true;
+          controller.releaseNarration?.();
+          void a.play().then(() => {
+            if (!cancelled && voiceStartedRef.current && verifyVoiceStart(a, true)) {
+              setVoiceStarted(true); setBlocked(false);
+            }
+          }).catch(() => {
+            // iOS may reject delayed audio.play(). Freeze the soundtrack's
+            // envelope so it cannot run ahead of narration while we request a tap.
+            if (!cancelled && voiceStartedRef.current) { voiceStartedRef.current = false; a.pause(); void controller.pause(); setBlocked(true); }
+          });
+        };
+        // Metadata restoration or a late decoder seek can happen AFTER priming
+        // and during the music-only dedication. Verify zero again at the exact
+        // handoff; do not expose or report a frame/caption from the wrong moment.
+        if (recipient && (a.seeking || !Number.isFinite(a.currentTime) || Math.abs(a.currentTime) > .015)) {
+          a.pause();
+          void controller.pause();
+          void settleNarrationPosition(a, 0).then(async ready => {
+            if (cancelled) return;
+            if (!ready) { setBlocked(true); return; }
+            try { await controller.play(); }
+            catch { if (!cancelled) setBlocked(true); return; }
+            if (cancelled) return;
+            // A second unexpected seek is a failed start, never a mid-film start.
+            if (a.seeking || Math.abs(a.currentTime) > .015) { void controller.pause(); setBlocked(true); return; }
+            beginNarration();
+          });
+        } else beginNarration();
       }, 25);
     };
     void start();
@@ -370,9 +420,19 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     const controller = mix.current;
     if (!controller) {
       // An older browser without Web Audio must still be able to hear its Keep.
-      voiceStartedRef.current = true;
-      setVoiceStarted(true);
-      void audio.current?.play().then(() => setBlocked(false)).catch(() => setBlocked(true));
+      const element = audio.current;
+      if (!element) return;
+      const start = () => {
+        setPlaying(true);
+        voiceStartedRef.current = true;
+        void element.play().then(() => {
+          if (voiceStartedRef.current && verifyVoiceStart(element, true)) { setVoiceStarted(true); setBlocked(false); }
+        }).catch(() => setBlocked(true));
+      };
+      if (recipient && !voiceStartedRef.current && (element.seeking || Math.abs(element.currentTime) > .015)) {
+        element.pause();
+        void settleNarrationPosition(element, 0).then(ready => { if (audio.current === element && ready) start(); else setBlocked(true); });
+      } else start();
       return;
     }
     unlockGesture.current?.();
@@ -411,10 +471,11 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     if (controlsVisible) setControlsVisible(false);
     else showControls();
   }}>
-    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={() => { if (preparingNarration()) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
+    {audioUrl && <audio key={audioUrl} ref={audio} crossOrigin="anonymous" src={audioUrl} playsInline preload="auto" onError={onPlaybackError} onPlay={event => { if (preparingNarration() || !startRequested || !verifyVoiceStart(event.currentTarget)) return; setVoiceEnded(false); setVoiceBuffering(false); tailRemainingRef.current=KEEP_MUSIC_TAIL_SECONDS*1000; }}
+      onSeeking={event => { if (recipient && !firstVoiceConfirmed.current && voiceStartedRef.current && Math.abs(event.currentTarget.currentTime) > .5) verifyVoiceStart(event.currentTarget); }}
       onWaiting={() => { if(playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
       onStalled={(event) => { if(event.currentTarget.readyState < 3 && playing && voiceStartedRef.current){setVoiceBuffering(true);void mix.current?.pause();} }}
-      onPlaying={() => {if (preparingNarration()) return;if(voiceStartedRef.current)setVoiceStarted(true);setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration() || !voiceStartedRef.current || !playing || e.currentTarget.seeking) return; setAudioTime(e.currentTarget.currentTime); }} />}
+      onPlaying={event => {if (preparingNarration() || !startRequested || (recipient && !voiceStartedRef.current) || !verifyVoiceStart(event.currentTarget, true)) return;if(voiceStartedRef.current)setVoiceStarted(true);setVoiceBuffering(false);onPlaybackStarted?.();if(playing&&voiceStartedRef.current)void mix.current?.play().catch(()=>{audio.current?.pause();setBlocked(true);});}} onLoadedMetadata={(event) => { const duration = event.currentTarget.duration; if (Number.isFinite(duration) && duration > 0) setMasterDuration(duration); }} onEnded={() => { if (!preparingNarration()) setVoiceEnded(true); }} onTimeUpdate={(e) => { if (preparingNarration() || !voiceStartedRef.current || (recipient && !firstVoiceConfirmed.current) || !playing || e.currentTarget.seeking) return; setAudioTime(e.currentTarget.currentTime); }} />}
     {item && !end && <><CinematicMedia item={item} nextItem={nextItem} followingItem={items[scene + 2]} sceneKey={scene} motionIndex={scene} playing={startRequested && playing && !blocked && !voiceEnded && !voiceBuffering && (!audioUrl || voiceStarted || item.kind === "image")} duration={targetSceneSeconds} onFirstFrameReady={()=>setMediaReady(true)}
       onMediaError={onPlaybackError} sceneElapsed={visualSceneElapsed} smoothMotion
       className="absolute inset-0" imageClassName={`editor-image-${styleSlug(style)}`} /><div className="pointer-events-none absolute inset-0 photo-shade" /></>}

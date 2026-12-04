@@ -274,6 +274,10 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     pendingPrime = prime;
     return prime;
   };
+  const holdNarration = () => {
+    narrationHeld = true;
+    closeVoice();
+  };
   const releaseNarration = () => {
     narrationHeld = false;
     // The media element is paused here. Opening its gain before play() is
@@ -341,6 +345,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     context: ctx,
     unlock,
     primeNarration,
+    holdNarration,
     releaseNarration,
     // Warm the verified PCM without claiming audio focus or starting playback.
     prepare: () => music.prepare(),
