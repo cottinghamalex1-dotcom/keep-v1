@@ -102,7 +102,7 @@ describe("My Keeps illustrated cards",()=>{
       render(<KeepMyKeepsCollection keeps={[draft]} thumbnails={{}} expandedId={draft.id} copiedId={null} deletingId={null} {...callbacks}/>);
     }
     const edit=screen.getByRole("link",{name:"Continue editing"});
-    expect(screen.queryByRole("button",{name:"Contributors"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
     const notifications=screen.getByRole("button",{name:/Notifications/});
     const more=screen.getByRole("button",{name:"More"});
     const stack=edit.closest(".keep-draft-actions")!;
@@ -112,14 +112,14 @@ describe("My Keeps illustrated cards",()=>{
     }
     expect(edit).toHaveAttribute("href","/?edit=keep-1");
     fireEvent.click(more);
-    const collaboration=screen.getByRole("button",{name:"Contributors"});
+    const collaboration=screen.getByRole("button",{name:"Contributor status"});
     expect(collaboration).toHaveClass("keep-library-more-option");
     expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
-    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributors");
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributor status");
     expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-draft-actions__drawer")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
-    expect(screen.queryByRole("button",{name:"Contributors"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
   });
   it.each(["home", "my-keeps"])("prioritizes View Keep and discloses collaboration under More on %s", (page)=>{
     const collaborative={...keep,collaborative:true,recording_location:"remote"};
@@ -132,24 +132,24 @@ describe("My Keeps illustrated cards",()=>{
     const view=screen.getByRole("link",{name:"View Keep"});
     const more=screen.getByRole("button",{name:"More"});
     expect(view).toHaveAttribute("href","/recipient?owner=keep-1");
-    expect(screen.queryByRole("button",{name:"Contributors"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
     for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"10-min link"}),more]){
       expect(view.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     fireEvent.click(more);
-    const collaboration=screen.getByRole("button",{name:"Contributors"});
+    const collaboration=screen.getByRole("button",{name:"Contributor status"});
     expect(collaboration).toHaveClass("keep-library-more-option");
     expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
-    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributors");
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributor status");
     expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-library-more-panel")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
-    expect(screen.queryByRole("button",{name:"Contributors"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
   });
   it("does not show collaboration for a solo Keep even under More",()=>{
     render(<KeepLibraryCard keep={keep} expanded copied={false} deleting={false} onToggle={()=>{}} onCopy={()=>{}} onDelete={()=>{}}/>);
     fireEvent.click(screen.getByRole("button",{name:"More"}));
-    expect(screen.queryByRole("button",{name:"Contributors"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
   });
   it("shows only editing and safe management options for drafts or records without a viewing token",()=>{
     const onDelete=vi.fn();
