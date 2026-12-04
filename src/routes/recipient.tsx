@@ -5,7 +5,7 @@ import { KeepPublishedExperience } from '@/components/keep-published-experience'
 import { KeepLoadingScreen } from '@/components/keep-loading-screen';
 import { recordFirstExperience } from '@/lib/keep-gift-activity';
 import { readKeepSession } from '@/lib/keep-cloud';
-import { exchangeCardForViewingLink, ownerPublicationRequest, resolveRecipientKeep, ViewingLinkExpired, type PublishedProject } from '@/lib/keep-publish';
+import { exchangeCardForViewingLink, ownerPublicationRequest, resolveRecipientKeep, ViewingLinkExpired, type PublishedProject, type ContributorViewingDetails } from '@/lib/keep-publish';
 
 export const Route = createFileRoute('/recipient')({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -32,6 +32,7 @@ export function ViewingExpiredScreen(){
 export function Recipient() {
   const {keep,view,owner,preview}=Route.useSearch();
   const [project,setProject]=useState<PublishedProject|null>(null);
+  const [contributor,setContributor]=useState<ContributorViewingDetails>();
   const [error,setError]=useState('');
   const [expired,setExpired]=useState(false);
   const [attempt,setAttempt]=useState(0);
@@ -56,7 +57,7 @@ export function Recipient() {
   useEffect(()=>{
     const controller=new AbortController();
     let active=true;
-    setProject(null);setError('');setExpired(false);setSeconds(null);deadline.current=null;
+    setProject(null);setContributor(undefined);setError('');setExpired(false);setSeconds(null);deadline.current=null;
     const expire=()=>{setProject(null);setExpired(true);deadline.current=null;const event=experienceRequest.current;event.cancelled=true;if(event.timer)window.clearTimeout(event.timer);};
     const tick=()=>{
       const end=deadline.current;
@@ -77,7 +78,7 @@ export function Recipient() {
         const remaining=result.expiresAt-result.serverNow;
         deadline.current={wall:startWall+remaining,monotonic:startMono+remaining};
         if(Math.min(deadline.current.wall-Date.now(),deadline.current.monotonic-performance.now())<=0){expire();return;}
-        tick();setProject(result.project);
+        tick();setContributor(result.contributor);setProject(result.project);
       }else if(owner||preview){
         // An account preview is independently authorized; its URL is never an NFC credential.
         const result=await ownerPublicationRequest(owner || keep || '', true, !!preview&&!owner);
@@ -100,6 +101,6 @@ export function Recipient() {
   if(!project) return <main className="flex min-h-dvh flex-col items-center justify-center bg-background px-7 text-center text-foreground"><span className="brand mb-10">Keep</span><h1 className="font-display text-3xl">Your Keep couldn’t open</h1><p role="alert" className="mt-5 max-w-sm text-sm leading-6 text-muted-foreground">{error}</p>{(keep||view||owner)&&<button className="mt-6 rounded-xl border border-border px-6 py-3" onClick={()=>setAttempt(x=>x+1)}>Try again</button>}</main>;
   return <>
     {seconds!==null&&seconds<=60&&<div role="status" className="fixed inset-x-0 top-[max(8px,env(safe-area-inset-top))] z-[100] mx-auto flex w-fit items-center gap-2 rounded-full border border-white/20 bg-[#171513]/90 px-3 py-1.5 text-xs text-[#F7F5F2] shadow-sm"><Clock3 size={13}/>{seconds}s of viewing time remaining</div>}
-    <KeepPublishedExperience project={project} key={view||owner} experienceKey={owner||view?.split(".")[1]||"owner-preview"} recipientPreview={!!owner||!!preview} onRefreshMedia={()=>setAttempt(x=>x+1)} {...(view&&!owner&&!preview ? {onFirstExperience:reportFirstExperience} : {})}/>
+    <KeepPublishedExperience {...(contributor?{contributor}:{})} project={project} key={view||owner} experienceKey={owner||view?.split(".")[1]||"owner-preview"} recipientPreview={!!owner||!!preview} onRefreshMedia={()=>setAttempt(x=>x+1)} {...(view&&!owner&&!preview&&!contributor ? {onFirstExperience:reportFirstExperience} : {})}/>
   </>;
 }

@@ -9,7 +9,7 @@ import { Recipient, Route } from "@/routes/recipient";
 import { ViewingLink } from "@/components/keep-publish-panel";
 
 vi.mock("@/components/keep-published-experience",()=>({
-  KeepPublishedExperience:()=> <div data-testid="private-film">The private Keep</div>,
+  KeepPublishedExperience:({contributor,onFirstExperience}:{contributor?:{name:string};onFirstExperience?:()=>void})=> <div data-testid="private-film">{contributor ? contributor.name+" contributor view" : "The private Keep"}{onFirstExperience?" recipient tracking":""}</div>,
 }));
 const keepId="11111111-2222-3333-4444-555555555555";
 const card="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -32,6 +32,14 @@ describe("signed ten-minute access",()=>{
     expect(await verifyViewingGrant(secret,first.token,now+599999)).toEqual({keepId,expiresAt:first.expiresAt});
     expect(await verifyViewingGrant(secret,first.token,now+600000)).toBeNull();
     expect(await verifyViewingGrant(secret,card,now)).toBeNull();
+  });
+  it("keeps contributor grants scoped and expiring, without turning an invitation into a card key",async()=>{
+    vi.stubGlobal("crypto",webcrypto);
+    const signed=await issueViewingGrant(secret,keepId,now,"chad");
+    expect(signed.token.startsWith("v2.")).toBe(true);
+    expect(await verifyViewingGrant(secret,signed.token,now+500000)).toEqual({keepId,expiresAt:now+600000,contributorId:"chad"});
+    expect(await verifyViewingGrant(secret,signed.token,now+600000)).toBeNull();
+    expect(await verifyViewingGrant(secret,signed.token.replace(/^v2\./,"v1."),now)).toBeNull();
   });
   it("rejects tampering, a different signer, and expiry extensions",async()=>{
     vi.stubGlobal("crypto",webcrypto);
@@ -92,6 +100,17 @@ describe("signed ten-minute access",()=>{
     expect(screen.queryByTestId("private-film")).toBeNull();
     expect(screen.getByRole("heading",{name:"Your viewing time has ended."})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:"Try again"})).toBeNull();
+  });
+  it("renders the dedicated contributor view without recipient tracking and removes it at expiry",async()=>{
+    vi.useFakeTimers();vi.setSystemTime(now);
+    vi.spyOn(Route,"useSearch").mockReturnValue({view:"v2."+keepId+".test"} as never);
+    vi.stubGlobal("fetch",vi.fn().mockResolvedValue(reply({project,serverNow:now,expiresAt:now+60000,contributor:{name:"Chad",cardVariant:"signature"}})));
+    render(<Recipient/>);
+    await act(async()=>{await vi.advanceTimersByTimeAsync(0);});
+    expect(screen.getByTestId("private-film")).toHaveTextContent("Chad contributor view");
+    expect(screen.getByTestId("private-film")).not.toHaveTextContent("recipient tracking");
+    await act(async()=>{await vi.advanceTimersByTimeAsync(60000);});
+    expect(screen.queryByTestId("private-film")).toBeNull();
   });
   it("creates a new share on every explicit click, including when clipboard access fails",async()=>{
     localStorage.setItem(SESSION_KEY,JSON.stringify({user:{id:"owner"},access_token:"owner-jwt",refresh_token:"refresh"}));

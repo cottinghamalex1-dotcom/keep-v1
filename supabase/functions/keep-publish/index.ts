@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { manifestSchema, ownedPaths, publishedCoverPhotoId } from './schema.ts';
 import { authoredKeepSender, accountSenderFirstName } from './sender.ts';
 import {renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS} from './revision.ts';
-import { issueViewingGrant, verifyViewingGrant, viewingMediaSeconds } from './access.ts';
+import { issueViewingGrant, verifyViewingGrant, viewingMediaSeconds, type VerifiedViewingGrant } from './access.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
 const serviceSecret=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const viewingSecret=Deno.env.get('KEEP_VIEWING_SIGNING_SECRET') || serviceSecret;
@@ -34,7 +34,7 @@ Deno.serve(async(req:Request)=>{
     let body;try {body=JSON.parse(raw);} catch{return fail('Invalid request');}
     const serviceRequest=req.headers.get('Authorization')==='Bearer '+serviceSecret;
     if(['exchange-card','share','resolve','resolve-owner','validate-view'].includes(body.action)) {
-      let grant:{keepId:string;expiresAt:number}|null=null;
+      let grant:VerifiedViewingGrant|null=null;
       let ownerId:string|undefined;
       if(body.action==='share'||body.action==='resolve-owner'){
         const authorization=req.headers.get('Authorization');
@@ -46,7 +46,7 @@ Deno.serve(async(req:Request)=>{
       if(body.action==='validate-view'){
         if(!serviceRequest)return fail('Unauthorized',401);
         grant=await verifyViewingGrant(viewingSecret,body.token);
-        return grant?reply({keepId:grant.keepId}):fail(expiredMessage,410);
+        return grant&&!grant.contributorId?reply({keepId:grant.keepId}):fail(expiredMessage,410);
       }
       if(body.action==='resolve'&&!serviceRequest){
         grant=await verifyViewingGrant(viewingSecret,body.token);
@@ -62,8 +62,13 @@ Deno.serve(async(req:Request)=>{
       const parsed=manifestSchema.safeParse(keep.published_project);
       if(!parsed.success) return fail('This Keep needs to be published again by its creator.',409);
       const project=parsed.data;
+      const requestedContributor=body.action==='share'?body.contributorId:grant?.contributorId;
+      const contributor=requestedContributor&&project.voiceMode==='together'
+        ?project.contributors?.slice(1).find(person=>person.id===requestedContributor):undefined;
+      if(requestedContributor&&!contributor)return fail('This contributor is not part of this finished Keep.',404);
       if(body.action==='share'||body.action==='exchange-card')
-        return reply(await issueViewingGrant(viewingSecret,keep.id));
+        return reply(await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id));
+      const contributorView=contributor?{name:contributor.name,cardVariant:project.keepOrder?.tier==='basic'?'basic':'signature'}:undefined;
       const mediaSeconds=()=>grant?viewingMediaSeconds(grant.expiresAt):86400;
       if(!mediaSeconds())return fail(expiredMessage,410);
       // Resolve older Keeps with an empty engraving without changing the saved
@@ -101,7 +106,7 @@ Deno.serve(async(req:Request)=>{
       // The cover is resolved from the same owner-selected ID as the library
       // thumbnails. It is not part of the immutable film revision above.
       if(grant&&!mediaSeconds())return fail(expiredMessage,410);
-      return reply({...(grant?{expiresAt:grant.expiresAt,serverNow:Date.now()}:{}),project:{...settings,...(senderName ? {senderName} : {}),coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
+      return reply({...(grant?{expiresAt:grant.expiresAt,serverNow:Date.now()}:{}),...(contributorView?{contributor:contributorView}:{}),project:{...settings,...(senderName ? {senderName} : {}),coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
     }
     if(body.action!=='publish') return fail('Unknown action',404);
     const auth=req.headers.get('Authorization');

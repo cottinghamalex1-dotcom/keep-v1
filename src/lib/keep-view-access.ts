@@ -3,7 +3,7 @@ const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 type ViewingGrant = {token:string;expiresAt:number};
 export function validViewingGrant(data: unknown): data is ViewingGrant {
   const grant=data as ViewingGrant | null;
-  return !!grant && typeof grant.token==="string" && grant.token.startsWith("v1.") &&
+  return !!grant && typeof grant.token==="string" && /^v[12]\./.test(grant.token) &&
     Number.isFinite(grant.expiresAt);
 }
 export async function exchangeCardForViewingLink(cardToken:string,signal:AbortSignal) {

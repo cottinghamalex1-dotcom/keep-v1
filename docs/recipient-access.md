@@ -19,7 +19,10 @@ customer-facing sharing URL.
 - **Creator previews:** use `/recipient?owner=<Keep ID>`, independently
   authenticated; no card credential in these links and no first-open event.
 - **Collaboration:** reusable contribution invitations still show progress, but
-  do not provide permanent playback access. Share a fresh viewing link instead.
+  do not provide permanent playback access. The **Share with contributors**
+  flow creates a contributor-scoped expiring link and retains their private
+  four-mode experience, physical card preview and details. Contributor views
+  do not trigger the recipient first-open or thank-you flows.
 - **Operations:** `keep-publish` signs and validates grants with the optional
   server-only `KEEP_VIEWING_SIGNING_SECRET`, or the existing service role
   secret if absent. No schema changes or new client secrets are required.

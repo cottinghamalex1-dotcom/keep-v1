@@ -15,6 +15,7 @@ const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
 export const viewingLink = (token: string) => `https://open.mykeepcard.com/recipient?keep=${encodeURIComponent(token)}`;
 export const temporaryViewingLink = (token: string) => `https://open.mykeepcard.com/recipient?view=${encodeURIComponent(token)}`;
 export const ownerViewingPath = (keepId: string) => `/recipient?owner=${encodeURIComponent(keepId)}`;
+export type ContributorViewingDetails = {name:string;cardVariant:"basic"|"signature"};
 export class ViewingLinkExpired extends Error {
   constructor() { super("Tap your Keep card or ask the creator for a new 10-minute viewing link."); this.name="ViewingLinkExpired"; }
 }
@@ -73,7 +74,7 @@ export async function publicationRequest(body: unknown, session?: KeepSession | 
  * a missing/private link. Each attempt obtains fresh short-lived media URLs.
  * Do not use this retry policy for publication writes.
  */
-export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<{project:PublishedProject;expiresAt:number;serverNow:number}> {
+export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<{project:PublishedProject;expiresAt:number;serverNow:number;contributor?:ContributorViewingDetails}> {
   const connectionError = "Your Keep is taking longer to open. Check your connection and try again.";
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
@@ -108,7 +109,9 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
       }
       if(!Number.isFinite(data.expiresAt)||!Number.isFinite(data.serverNow)||data.expiresAt<=data.serverNow||data.expiresAt-data.serverNow>600_000)
         throw new ViewingLinkExpired();
-      return {project:data.project as PublishedProject,expiresAt:data.expiresAt,serverNow:data.serverNow};
+      const contributor=data.contributor;
+      if(token.startsWith("v2.")&&(!contributor||typeof contributor.name!=="string"||!["basic","signature"].includes(contributor.cardVariant)))throw new ViewingLinkExpired();
+      return {project:data.project as PublishedProject,expiresAt:data.expiresAt,serverNow:data.serverNow,...(contributor?{contributor}: {})};
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener("abort", cancel);

@@ -1,3 +1,4 @@
+import { KeepShareWithContributors } from "@/components/keep-share-with-contributors";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -17,6 +18,12 @@ function CheckoutRoute() {
   const [keep, setKeep] = useState<CheckoutKeep | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [promptContributors] = useState(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("contributors")==="1");
+  useEffect(()=>{
+    if(!keep||!promptContributors)return;
+    const url=new URL(window.location.href);url.searchParams.delete("contributors");
+    window.history.replaceState(window.history.state,"",url);
+  },[keep,promptContributors]);
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -28,7 +35,7 @@ function CheckoutRoute() {
   return <main className="min-h-dvh bg-background text-foreground">
     <div className="mx-auto w-full max-w-xl px-5 pb-[max(32px,env(safe-area-inset-bottom))] pt-7 sm:px-8">
       <header className="mb-8 flex items-center justify-between sm:mb-10"><span className="keep-wordmark">Keep</span><KeepCreativeHelp stage="checkout" issue={error?"Saving":undefined} onRetry={error?()=>setAttempt(a=>a+1):undefined}/></header>
-      {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} /> : error ? <div role="alert" className="space-y-4 rounded-2xl border border-border p-6 text-center">
+      {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} promptContributors={promptContributors} /> : error ? <div role="alert" className="space-y-4 rounded-2xl border border-border p-6 text-center">
         <p>{error}</p>
         <button type="button" onClick={() => setAttempt(a => a + 1)} className="keep-premium-action flex min-h-12 w-full items-center justify-center gap-2 px-4 text-sm"><RotateCcw className="size-4" /> Try again</button>
         <a href="/app" className="block text-sm underline">Back to My Keeps</a>
@@ -37,7 +44,7 @@ function CheckoutRoute() {
   </main>;
 }
 
-export function KeepSaveAndPurchase({ keep }: { keep: CheckoutKeep }) {
+export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: CheckoutKeep; promptContributors?:boolean }) {
   const name = keep.recipient_name?.trim();
   return <section aria-labelledby="keep-completion-heading" className="space-y-7">
     <header className="mx-auto max-w-md text-center">
@@ -62,6 +69,7 @@ export function KeepSaveAndPurchase({ keep }: { keep: CheckoutKeep }) {
       </a>
     </div>
 
+    <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />
 
     <nav aria-label="Manage your finished Keep" className="border-t border-border/70 pt-3">
