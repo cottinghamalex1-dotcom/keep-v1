@@ -3253,7 +3253,6 @@ function KeepApp() {
           onResync={() => void resyncCaptionsFromVoice()}
           onTroubleshoot={() => void resyncCaptionsFromVoice(true)}
           troubleshooting={captionTroubleshooting}
-          onPreviewSync={openCreatorPreview}
         />}
         {editorPanel === "Style" && <KeepStyleEditor
           looks={styles}

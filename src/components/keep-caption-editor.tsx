@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, List, Search, Play, RotateCcw, Wrench, X } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, List, Search, RotateCcw, Wrench, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { CaptionCue } from "@/lib/keep-project";
 import { CAPTION_SIZE_MIN, CAPTION_SIZE_MAX, CAPTION_SIZE_DEFAULT, normalizeCaptionSize, captionLayout, visibleCaptionChoices } from "../../supabase/functions/keep-render/composition";
@@ -16,7 +16,7 @@ type Props = {
   onChangeCaptionTime: (index: number, start: number, end: number) => void;
   onChangeStyle: (style: string) => void; onChangePosition: (position: "top" | "middle" | "bottom") => void;
   onChangeLines: (lines: number) => void; onChangeSize: (size: number) => void; onRegroup: (wordsPerCue: number) => void; onRestore: () => void;
-  onRetrySync: () => void; onResync: () => void; onPreviewSync: () => void;
+  onRetrySync: () => void; onResync: () => void;
   onTroubleshoot?: () => void; troubleshooting?: boolean;
 };
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -24,7 +24,7 @@ const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.f
 export function KeepCaptionEditor({ advanced, playing = false, onPause,
   cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasSplitPhraseTiming, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
-  onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onPreviewSync, onTroubleshoot, troubleshooting,
+  onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onTroubleshoot, troubleshooting,
 }: Props) {
   const size = normalizeCaptionSize(captionSize);
   const [moreStyles, setMoreStyles] = useState(false);
@@ -150,18 +150,17 @@ export function KeepCaptionEditor({ advanced, playing = false, onPause,
         <span>{syncing ? syncProgress?.total ? `${troubleshooting ? "Troubleshooting" : "Re-aligning captions"} · section ${syncProgress.completed} of ${syncProgress.total} completed` : "Preparing your saved voice…" : syncError ? "Caption sync needs attention" : cues.length ? timingEstimated ? "Caption timing was estimated — review recommended" : hasSplitPhraseTiming ? "Some caption timing needs review" : "Captions aligned to your voice" : "Captions aren't ready yet"}</span>
       </div>
       <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Rebuild timing from your saved voice. Your actual recording stays unchanged.</p>
-      {hasSplitPhraseTiming && !syncing && !syncError && <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Some long spoken phrases could not be verified word by word. Their internal display timing is approximate; use Troubleshoot captions to retry and preview.</p>}
+      {hasSplitPhraseTiming && !syncing && !syncError && <p className="mt-1 text-[10px] leading-4 text-[#C4B4A2]">Some long spoken phrases could not be verified word by word. Their internal display timing is approximate. Try re-syncing captions first, then troubleshoot if needed.</p>}
       {syncError && syncErrorMessage && <p role="alert" className="mt-2 text-[11px] leading-5 text-[#F2C3B3]">{syncErrorMessage}</p>}
-      {onTroubleshoot && !syncing && <button type="button" onClick={onTroubleshoot} className={`mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold ${syncError || timingEstimated || hasSplitPhraseTiming ? "border-[#E6D5BF] bg-[#E6D5BF] text-[#2C2219]" : "border-[#8E7C69] text-[#F2E5D4]"}`}><Wrench className="size-4" aria-hidden="true" /> Troubleshoot captions</button>}
-      <div className="mt-3 flex flex-col gap-2 min-[400px]:flex-row">
-        <button type="button" onClick={() => cues.length ? setConfirmResync(true) : onRetrySync()} disabled={syncing}
-          className="keep-studio-secondary-action flex min-h-10 flex-1 items-center justify-center gap-2 border-[#9E866D] px-3 text-[11px] font-semibold text-[#F5E5D1] disabled:cursor-not-allowed disabled:opacity-55">
-          {syncing ? <Loader2 className="size-3.5 animate-spin" /> : <RotateCcw className="size-3.5" />}
-          {syncing ? "Syncing…" : "Re-sync captions to voice"}
-        </button>
-        {cues.length > 0 && <button type="button" onClick={onPreviewSync} disabled={syncing}
-          className="keep-studio-secondary-action flex min-h-10 items-center justify-center gap-2 px-3 text-[11px] disabled:opacity-55"><Play className="size-3.5" /> Preview</button>}
-      </div>
+      <button type="button" onClick={() => cues.length ? setConfirmResync(true) : onRetrySync()} disabled={syncing}
+        className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#E6D5BF] bg-[#E6D5BF] px-3 text-xs font-semibold text-[#2C2219] disabled:cursor-not-allowed disabled:opacity-55">
+        {syncing ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <RotateCcw className="size-4" aria-hidden="true" />}
+        {syncing ? "Syncing…" : "Re-sync captions to voice"}
+      </button>
+      {onTroubleshoot && !syncing && <button type="button" onClick={onTroubleshoot}
+        className="mt-2 flex min-h-10 w-full items-center justify-center gap-2 rounded-xl border border-[#8E7C69] px-3 text-[11px] font-semibold text-[#F2E5D4]">
+        <Wrench className="size-4" aria-hidden="true" /> Troubleshoot captions
+      </button>}
       {confirmResync && !syncing && <div role="group" aria-label="Confirm caption re-sync" className="mt-3 rounded-lg border border-[#B69A79] bg-[#3C3028] p-3">
         <p className="text-[12px] font-medium text-[#F5E5D1]">Re-sync the captions from your saved voice?</p>
         <p className="mt-1 text-[11px] leading-5 text-[#D5C5B6]">This replaces the old caption text and timing. Your voice recording, photos and film edits stay untouched.</p>

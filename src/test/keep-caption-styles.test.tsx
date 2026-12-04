@@ -23,7 +23,7 @@ function Editor() {
     syncing={false} syncError={false} timingEstimated={false} hasVoice={false} canRestore={false}
     onClose={noop} onSeek={noop} onChangeCaption={noop} onChangeCaptionTime={noop} onChangeStyle={setStyle}
     onChangePosition={noop} onChangeLines={noop} onChangeSize={noop} onRegroup={noop} onRestore={noop}
-    onRetrySync={noop} onResync={noop} onPreviewSync={noop} />;
+    onRetrySync={noop} onResync={noop} />;
 }
 describe("expandable caption designs",()=>{
   it("retains twelve different film styles and a no-caption choice",()=>{
