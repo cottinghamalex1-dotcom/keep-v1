@@ -12,7 +12,7 @@ export function mapSessions(sessions:any[], now:number, mode:FinanceSnapshot["mo
   for(const s of sessions){
     if(s.mode!=="payment" || s.livemode!==(mode==="live") || s.currency!=="usd" || seen.has(s.id))continue;
     const m=s.metadata??{};
-    const upgrade=m.keep_action==="tier_upgrade" && typeof m.purchase_id==="string";
+    const upgrade=["tier_upgrade","signature_upgrade"].includes(m.keep_action) && typeof m.purchase_id==="string";
     if(m.keep_source!=="keep-v1" && !upgrade)continue;
     seen.add(s.id);
     const kind=upgrade?"upgrade":"order";

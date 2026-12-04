@@ -10,6 +10,38 @@ const titleCase=(s:string)=>s.charAt(0).toUpperCase()+s.slice(1);
 const monthLabel=(key:string)=>new Intl.DateTimeFormat("en-US",{month:"short",year:"2-digit",timeZone:"UTC"}).format(new Date(key+"-01T00:00:00Z"));
 const csvCell=(value:unknown)=>'"'+String(value??"").replace(/^[\s]*[=+\-@]|^[\t\r\n]/,m=>"'"+m).replace(/"/g,'""')+'"';
 
+/** A clearly labelled order-ledger view, not a substitute for Stripe reconciliation. */
+function RecordedFinance({purchases,queue,error}:{purchases:Purchase[];queue:Fulfillment[];error:string}){
+  const now=new Date();
+  const [period,setPeriod]=useState<FinancePeriod>("month");
+  const verified=purchases.filter(p=>p.stripe_checkout_session_id?.startsWith("cs_live_") && p.paid_at && Number.isFinite(Date.parse(p.paid_at)) && ["paid","reserved","approved","in_production","shipped","refunded"].includes(p.status));
+  const unknown=verified.filter(p=>typeof p.stripe_total_cents!=="number"||!Number.isSafeInteger(p.stripe_total_cents)||p.stripe_total_cents<0);
+  const rows=verified.filter(p=>!unknown.includes(p));
+  const month=monthKeys(now,2);
+  const total=(list:Purchase[])=>list.reduce((sum,p)=>sum+(p.stripe_total_cents??0),0);
+  const current=rows.filter(p=>financeDay(p.paid_at!).startsWith(month[1]!));
+  const selected=rows.filter(p=>{
+    const day=financeDay(p.paid_at!);
+    return period==="all"||(period==="month"&&day.startsWith(month[1]!))||(period==="last"&&day.startsWith(month[0]!))||(period==="year"&&day.startsWith(month[1]!.slice(0,4)));
+  });
+  const open=rows.filter(p=>["paid","reserved","approved","in_production"].includes(p.status)&&!queue.some(q=>q.purchase_id===p.id&&q.shipped));
+  const trend=monthKeys(now).map(key=>({key,total:total(rows.filter(p=>financeDay(p.paid_at!).startsWith(key)))}));
+  const max=Math.max(1,...trend.map(t=>t.total));
+  return <>
+    <div className="keep-admin-panel"><h3>Connect live Stripe reporting</h3><p className="keep-finance-note" role="alert">{error} Showing recorded Keep orders instead. Live checkout activity, refunds, fees, and bank payouts cannot be verified from these records.</p><a className="keep-admin-button mt-3" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">Open Stripe dashboard <ExternalLink size={14}/></a></div>
+    {unknown.length>0&&<p className="keep-admin-error">{unknown.length} recorded payment(s) have missing amounts and are excluded from money totals.</p>}
+    <div className="keep-finance-hero"><div><p className="keep-finance-eyebrow">Recorded collection · all time</p><strong>{money(total(rows))}</strong><p>{verified.length} verified live order record(s) · before refunds</p></div><div><p className="keep-finance-eyebrow">Recorded orders · this month</p><strong>{money(total(current))}</strong><p>Grouped by original payment date</p></div></div>
+    <div className="keep-finance-grid">
+      <div className="keep-admin-panel keep-finance-stat"><p>Unpaid checkout pipeline</p><strong>—</strong><small>Live Stripe connection required</small></div>
+      <div className="keep-admin-panel keep-finance-stat"><p>Recorded paid orders awaiting fulfillment</p><strong>{money(total(open))}</strong><small>{open.length} open order(s) · recorded gross, already collected</small></div>
+      <div className="keep-admin-panel keep-finance-stat"><p>Live refunds & fees</p><strong>—</strong><small>Live Stripe connection required</small></div>
+    </div>
+    <div className="keep-admin-panel"><h3>Recorded orders over time</h3><p className="keep-finance-note">Six months by original payment date. Upgrades may be included in the original order total.</p><div className="keep-finance-bars">{trend.map(t=><div className="keep-finance-bar" key={t.key}><span>{money(t.total)}</span><div className="keep-finance-bar-track" style={{height:110}}><div className="keep-finance-bar-gross" style={{height:(t.total/max*100)+"%",background:"#8a7055"}}/></div><small>{monthLabel(t.key)}</small></div>)}</div></div>
+    <div className="keep-finance-panel-title"><div><h3>Recorded sales by package</h3><p>Original payment dates · Eastern time</p></div><label><span className="sr-only">Reporting period</span><select className="keep-admin-field" value={period} onChange={e=>setPeriod(e.target.value as FinancePeriod)}>{periodOptions.map(o=><option key={o.key} value={o.key}>{o.label}</option>)}</select></label></div>
+    <div className="keep-admin-panel"><ul className="keep-finance-list">{["basic","signature","deluxe","other"].map(tier=>{const group=selected.filter(p=>tier==="other"?!["basic","signature","deluxe"].includes(p.package_tier??""):p.package_tier===tier);return <li key={tier}><span>{titleCase(tier)}<small>{group.length} recorded order(s)</small></span><strong>{money(total(group))}</strong></li>;})}</ul><p className="keep-finance-note">Historical gross order totals are not adjusted for partial refunds, fees, or expenses and are not bank balances or profit.</p></div>
+  </>;
+}
+
 export function KeepAdminFinance({purchases,queue,verifiedSession}:{purchases:Purchase[];queue:Fulfillment[];verifiedSession:()=>Promise<KeepSession>}){
   const [snapshot,setSnapshot]=useState<FinanceSnapshot|null>(null);
   const [error,setError]=useState("");
@@ -52,8 +84,8 @@ export function KeepAdminFinance({purchases,queue,verifiedSession}:{purchases:Pu
   };
   return <section className="keep-admin-section keep-finance" aria-labelledby="keep-finance-title">
     <div className="keep-admin-section-heading"><span className="keep-admin-icon"><Wallet size={21}/></span><div><h2 id="keep-finance-title">Financials</h2><p>Keep’s sales, payment pipeline and business performance.</p></div></div>
-    <div className="keep-finance-source"><span><span className={"keep-finance-dot "+(snapshot?.mode==="live"?"live":"")}/>{snapshot?.mode==="live"?"Live Stripe · Updated "+new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/Detroit",timeZoneName:"short"}).format(now):error?"Connection unavailable":snapshot?"Stripe test mode":"Connecting to Stripe…"}</span><button className="keep-admin-button" onClick={()=>setAttempt(n=>n+1)} disabled={!snapshot&&!error}><RefreshCw size={15}/> Refresh financials</button></div>
-    {error?<div className="keep-admin-panel"><p role="alert" className="keep-admin-error">{error} No estimated or incomplete figures are being shown.</p><a className="keep-admin-button mt-3" href="https://dashboard.stripe.com/" target="_blank" rel="noreferrer">Open Stripe <ExternalLink size={14}/></a></div>:!snapshot?<div role="status" className="keep-admin-panel">Loading verified payments and active checkouts…</div>:snapshot.mode!=="live"?<div className="keep-admin-panel"><h3>Stripe is in test mode</h3><p>Test charges are not real money. Connect a live reporting key to see actual financial activity.</p></div>:<>
+    <div className="keep-finance-source"><span><span className={"keep-finance-dot "+(snapshot?.mode==="live"?"live":"")}/>{snapshot?.mode==="live"?"Live Stripe · Updated "+new Intl.DateTimeFormat("en-US",{hour:"numeric",minute:"2-digit",timeZone:"America/Detroit",timeZoneName:"short"}).format(now):error?"Recorded-order view · Stripe unavailable":snapshot?"Stripe test mode":"Connecting to Stripe…"}</span><button className="keep-admin-button" onClick={()=>setAttempt(n=>n+1)} disabled={!snapshot&&!error}><RefreshCw size={15}/> Refresh financials</button></div>
+    {error?<RecordedFinance purchases={purchases} queue={queue} error={error}/>:!snapshot?<div role="status" className="keep-admin-panel">Loading verified payments and active checkouts…</div>:snapshot.mode!=="live"?<RecordedFinance purchases={purchases} queue={queue} error="Stripe is in test mode; test charges are not real money."/>:<>
       {snapshot.unresolved>0&&<p role="alert" className="keep-admin-error">{snapshot.unresolved} paid checkout(s) could not be reconciled. Payment amounts below exclude these records until Stripe supplies a verified charge.</p>}
       <div className="keep-finance-hero">
         <div><p className="keep-finance-eyebrow">All-time money collected</p><strong>{money(all.gross)}</strong><p>Actual successful payments · includes sales tax · before refunds and fees</p></div>

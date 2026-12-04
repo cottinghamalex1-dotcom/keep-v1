@@ -459,3 +459,21 @@ describe("admin financial workspace",()=>{
     expect(screen.getByText("No live payments in the selected period.")).toBeTruthy();
   });
 });
+
+describe("financial connection fallback",()=>{
+  it("labels recorded gross amounts and never reports missing checkout data as zero",async()=>{
+    mock.admin.mockResolvedValue(true);
+    mock.request.mockImplementation(async(path:string)=>{
+      if(path.includes("/functions/v1/keep-admin-finance"))throw new Error("Stripe reporting is not configured.");
+      if(path.includes("/keep_purchases?"))return [{id:"live",stripe_checkout_session_id:"cs_live_order",paid_at:new Date().toISOString(),status:"paid",stripe_total_cents:4900,package_tier:"basic"},{id:"test",stripe_checkout_session_id:"cs_test_order",paid_at:new Date().toISOString(),status:"paid",stripe_total_cents:99900,package_tier:"signature"}];
+      return [];
+    });
+    await adminRoute();
+    await screen.findByRole("heading",{name:"Admin Dashboard"});
+    fireEvent.click(screen.getByRole("button",{name:"Financials"}));
+    await screen.findByText("Recorded collection · all time");
+    expect(screen.getAllByText("$49.00").length).toBeGreaterThan(0);
+    expect(screen.queryByText("$999.00")).toBeNull();
+    expect(screen.getByText("Unpaid checkout pipeline").parentElement).toHaveTextContent("Live Stripe connection required");
+  });
+});

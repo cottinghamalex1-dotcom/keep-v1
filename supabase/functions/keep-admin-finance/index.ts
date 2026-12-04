@@ -3,7 +3,7 @@ import { mapSessions } from "./finance.ts";
 
 const url=Deno.env.get("SUPABASE_URL")??"";
 const anon=Deno.env.get("SUPABASE_ANON_KEY")??"";
-const stripeKey=Deno.env.get("STRIPE_SECRET_KEY")??"";
+const stripeKey=Deno.env.get("KEEP_STRIPE_REPORTING_KEY")??Deno.env.get("STRIPE_SECRET_KEY")??"";
 const origins=new Set(["https://admin.mykeepcard.com","https://app.mykeepcard.com","https://keep-v1.vercel.app","http://localhost:5173","http://localhost:3000"]);
 Deno.serve(async(req:Request)=>{
   const origin=req.headers.get("origin")??"";

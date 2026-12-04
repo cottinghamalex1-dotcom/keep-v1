@@ -16,6 +16,10 @@ describe("Keep financial reporting",()=>{
   expect(financeTotals(report.payments)).toMatchObject({gross:10900,retained:9000,orders:1,upgrades:1,fees:null});
   expect(fulfillmentValue(report.payments,[{id:"purchase-1",stripe_checkout_session_id:"base",status:"reserved"} as any],[])).toEqual({count:1,retained:9000,matched:1});
  });
+ it("recognizes legacy signature upgrades and excludes non-Keep activity",()=>{
+  const report=mapSessions([session("legacy",{metadata:{keep_action:"signature_upgrade",purchase_id:"purchase-1"}}),session("unrelated",{metadata:{keep_action:"external",purchase_id:"purchase-1"}})],now,"live");
+  expect(report.payments).toHaveLength(1);expect(report.payments[0]?.kind).toBe("upgrade");
+ });
  it("uses Eastern calendar boundaries rather than UTC and builds correctly ordered months across years",()=>{
   const report=mapSessions([session("base")],now,"live");
   const p=report.payments[0]!;
