@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, type LucideIcon } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, Wallet, type LucideIcon } from "lucide-react";
 import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { orderStage, productionStages, stageLabels, stageActions, addressComplete, parcelComplete, shipmentComplete, pirateShipEligible, shippingCsvHeadings, shippingCsvRow, type PublishedKeep, type OrderStage } from "@/lib/keep-fulfillment-workflow";
@@ -8,6 +8,7 @@ import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
+import { KeepAdminFinance } from "@/components/keep-admin-finance";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { KeepAdminEngraving, KeepAdminEngravingTest } from "@/components/keep-admin-engraving";
 import "@/components/keep-account.css";
@@ -15,13 +16,14 @@ import "@/components/keep-admin.css";
 
 export const Route = createFileRoute("/admin")({ head: () => ({ meta: [{ title: "Keep — Admin Dashboard" }, { name: "robots", content: "noindex, nofollow" }] }), component: KeepAdmin });
 
-type AdminSection = "orders" | "support" | "delivery" | AdminDirectorySection;
+type AdminSection = "finance" | "orders" | "support" | "delivery" | AdminDirectorySection;
 const navigation: { title: string; items: { key: AdminSection; title: string; icon: LucideIcon }[] }[] = [
   { title: "Operations", items: [
     { key: "orders", title: "Orders", icon: ShoppingBag },
     { key: "support", title: "Support", icon: Headphones },
     { key: "delivery", title: "Delivery", icon: Truck },
   ] },
+  { title: "Business", items: [{ key: "finance", title: "Financials", icon: Wallet }] },
   { title: "People & Keeps", items: [
     { key: "customers", title: "Customers", icon: UserRound },
     { key: "keeps", title: "Keeps", icon: Heart },
@@ -179,7 +181,7 @@ function KeepAdmin() {
     };
     const [orders, paid, inbox, keeps] = await Promise.all([
       all<Fulfillment>("/rest/v1/keep_fulfillment?select=*&order=created_at.desc,purchase_id"),
-      all<Purchase>("/rest/v1/keep_purchases?select=id,shopify_order_id,purchaser_email,keep_id,status,paid_at,created_at,basic_engraving_upgrade,package_tier,stripe_total_cents&order=created_at.desc,id"),
+      all<Purchase>("/rest/v1/keep_purchases?select=id,shopify_order_id,purchaser_email,keep_id,status,paid_at,created_at,basic_engraving_upgrade,package_tier,stripe_total_cents,stripe_checkout_session_id&order=created_at.desc,id"),
       all<SupportTicket>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id"),
       all<{id:string;recipient_token:string;published_at:string}>("/rest/v1/keeps?select=id,recipient_token,published_at&status=eq.ready&published_at=not.is.null&order=id"),
     ]);
@@ -332,7 +334,7 @@ function KeepAdmin() {
         <div className="keep-admin-heading">
           <div>
             <h1>Admin Dashboard</h1>
-            <p>Manage your customers, Keeps, orders and fulfillment.</p>
+            <p>Manage your customers, Keeps, orders, finances and fulfillment.</p>
           </div>
           <div className="keep-admin-actions">
             <button type="button" onClick={() => void refresh()} disabled={!!working} className="keep-admin-button">
@@ -389,7 +391,7 @@ function KeepAdmin() {
                 <div><h2 id="keep-admin-support-title">Support</h2><p>Review customer reports and resolve open cases.</p></div>
               </div>
               {tickets.length === 0 ? <AdminEmpty icon={CheckCircle2} title="No support cases" description="Customer reports will appear here for review."/> : tickets.map(t => <SupportCase key={t.id} ticket={t} saving={working === t.id} onPatch={patchTicket}/>)}
-            </section> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession}/>}
+            </section> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">

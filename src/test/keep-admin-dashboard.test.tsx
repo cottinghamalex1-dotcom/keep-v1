@@ -369,3 +369,21 @@ describe("published Keep practice engraving", () => {
     expect(screen.getByText("Available once published")).toBeTruthy();
   });
 });
+
+describe("admin financial workspace",()=>{
+  it("loads financial data only when an authorized administrator opens the Financials workspace",async()=>{
+    mock.admin.mockResolvedValue(true);
+    mock.request.mockImplementation(async(path:string)=>path.includes("/functions/v1/keep-admin-finance")?{mode:"live",updatedAt:"2026-12-04T16:00:00Z",unresolved:0,payments:[{id:"cs_live_order",paymentId:"pi_order",purchaseId:null,tier:"signature",kind:"order",paidAt:"2026-12-03T10:00:00Z",gross:7900,refunds:1000,fee:260,tax:500,discount:2000,disputed:false}],pipeline:[{id:"cs_live_open",tier:"basic",kind:"order",amount:4900,state:"open",createdAt:"2026-12-04T15:00:00Z"}]}:[]);
+    await adminRoute();
+    await screen.findByRole("heading",{name:"Admin Dashboard"});
+    expect(mock.request.mock.calls.some(([path])=>path.includes("keep-admin-finance"))).toBe(false);
+    fireEvent.click(screen.getByRole("button",{name:"Financials"}));
+    expect(await screen.findByText("All-time money collected")).toBeTruthy();
+    expect(screen.getByText("Unpaid checkout pipeline")).toBeTruthy();
+    expect(screen.getAllByText("$79.00").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button",{name:"View pipeline"}));
+    expect(screen.getByText(/Basic · Checkout open/)).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox",{name:"Reporting period"}),{target:{value:"last"}});
+    expect(screen.getByText("No live payments in the selected period.")).toBeTruthy();
+  });
+});

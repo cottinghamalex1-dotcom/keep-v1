@@ -16,6 +16,7 @@ export type Purchase = {
   basic_engraving_upgrade?: boolean;
   package_tier?: string | null;
   stripe_total_cents?: number | null;
+  stripe_checkout_session_id?: string | null;
   created_at: string;
 };
 
