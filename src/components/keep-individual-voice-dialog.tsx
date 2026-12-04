@@ -17,7 +17,7 @@ const sliders: { key: Exclude<keyof IndividualVoiceSettings, "hum">; label: stri
   { key:"clarityDb", label:"Speech clarity (EQ)", hint:"Bring words forward if they sound distant or muffled.", min:0, max:9, unit:" dB" },
   { key:"warmthDb", label:"Body & warmth (EQ)", hint:"Reduce muddiness or restore fullness.", min:-8, max:6, unit:" dB" },
   { key:"compression", label:"Even out volume", hint:"Compression balances quieter and louder words.", min:0, max:100, unit:"%" },
-  { key:"noiseReduction", label:"Background noise reduction", hint:"Gently reduce quiet background noise between words.", min:0, max:100, unit:"%" },
+  { key:"noiseReduction", label:"Background noise reduction", hint:"Reduce steady background noise between words.", min:0, max:100, unit:"%" },
 ];
 export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: IndividualVoiceControls; onClose: () => void }) {
   const [id, setId] = useState(controls.contributors[0]?.id ?? "");
@@ -127,7 +127,7 @@ export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: Ind
             </button>
             <button type="button" disabled={applying || !id} className="keep-studio-secondary-action min-h-11 justify-center px-3" onClick={()=>void audition("original")}>{originalActive ? (preview.status === "loading" ? "Cancel original" : "Stop original") : "Original"}</button>
           </div>
-          <p role="status" aria-live="polite" className="text-[11px] text-[#BDB3AA]">{preview?.status === "loading" ? "Preparing voice preview…" : preview?.status === "playing" ? `Playing ${name}'s ${originalActive ? "original" : "adjusted"} voice` : "Hear your current adjustments without saving or music."}</p>
+          <p role="status" aria-live="polite" className="text-[11px] text-[#BDB3AA]">{preview?.status === "loading" ? "Preparing voice preview…" : preview?.status === "playing" ? `Playing ${name}'s ${originalActive ? "original" : "adjusted"} voice` : "Hear all of this contributor’s sections with your current adjustments, without saving or music."}</p>
           {error && <p role="alert" className="text-xs text-[#F2B9A5]">{error}</p>}
         </div>
       </div>

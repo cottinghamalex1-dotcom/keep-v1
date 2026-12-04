@@ -1,3 +1,5 @@
+import { KeepVoiceRedoDialog } from "@/components/keep-voice-redo-dialog";
+import { createRedo, downloadRedo, redoStatus, verifyRedoParts } from "@/lib/keep-voice-redo";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { KEEP_TIERS, KEEP_CATALOG_VERSION, selectedKeepOrder, keepMoney, isKeepTier, type KeepTier } from "@/lib/keep-pricing";
 import { activeTier, keepTierIssue, narrationBudget } from "@/lib/keep-tier-limits";
@@ -82,7 +84,7 @@ import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimi
 import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
-import { enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, voiceSpansFromParts, type IndividualVoiceSettings } from "@/lib/keep-individual-voice";
+import { enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, replaceVoiceParts, voiceSpansFromParts, type IndividualVoiceSettings } from "@/lib/keep-individual-voice";
 import { deleteBlobs, getBlob, putBlob, listStoredVoiceRecordings, storePendingMoments, loadPendingMoments, finishPendingMoments, type PendingMomentBatch } from "@/lib/keep-media-store";
 import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, playMusicSample, stopMusicSample, type MusicBalance } from "@/lib/keep-audio";
 import { fetchDraft, fetchNextQuestion, fetchRevision, fetchSummaryRefinement, keepAiAvailable, transcribeAudio, transcribeTimedAudio, type CaptionSyncCheckpoint } from "@/lib/keep-ai";
@@ -263,6 +265,10 @@ function KeepApp() {
   const [generation, setGeneration] = useState(0);
   const [mode, setMode] = useState<Mode>("Memories");
   const [resumeError, setResumeError] = useState("");
+  const [remoteRedoOpen,setRemoteRedoOpen] = useState(false);
+  const redoInFlight=useRef(false);
+  const redoErrorRef=useRef("");
+  const [redoImporting,setRedoImporting]=useState(false);
   const [editorPanel, setEditorPanel] = useState<Mode | null>(null);
   const [editorExpanded, setEditorExpanded] = useState(false);
   const [photoTransitionPreview, setPhotoTransitionPreview] = useState<{ id: number; fromId: string; toId: string; fromUrl: string; toUrl: string; transition: PhotoTransition } | null>(null);
@@ -1346,7 +1352,7 @@ function KeepApp() {
     return { original, sourceId, spans };
   };
   const applyIndividualVoice = async (contributorId: string, settings: IndividualVoiceSettings) => {
-    if (captionSyncing || publishingLock.current || !rec?.audioId) throw new Error("Wait until the current save or caption sync finishes.");
+    if (redoInFlight.current || captionSyncing || publishingLock.current || !rec?.audioId) throw new Error("Wait until the current save or caption sync finishes.");
     const { original, sourceId, spans } = await prepareIndividualVoice();
     const current = sourceId === rec.audioId ? original : await loadSavedVoiceForCaptionSync(rec.audioId);
     const normalized = normalizeIndividualVoice(settings);
@@ -1372,6 +1378,109 @@ function KeepApp() {
     releaseUrls([latest.finalVoiceRecording.audioUrl]);
     toast.success("Individual voice adjusted. The other voices and captions are unchanged.");
   };
+
+  // Completed replacement requests are staged on the server. Import only
+  // when the exact saved draft is idle, and only once per request.
+  const redoReady = hydrated && !viewingDemo && screen==="editor" && isTogether && project.voiceRecordingLocation==="remote" &&
+    !!project.publicationId && !!rec?.audioId && groupReady && project.groupVoiceSignature===groupSignature &&
+    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy;
+  const redoReadyRef=useRef(false);
+  redoReadyRef.current=redoReady;
+  const requestRedo=async(contributorId:string)=>{
+    if(!redoReadyRef.current||redoInFlight.current)throw new Error("Pause playback and wait for the Keep to finish saving.");
+    const latest=mediaProject.current;
+    const session=await activeKeepSession();
+    if(!session||!latest.publicationId)throw new Error("Sign in and save your Keep first.");
+    await saveCloudDraft(latest,session);
+    if(mediaProject.current!==latest)throw new Error("The Keep changed while saving. Please try again.");
+    return createRedo(latest.publicationId,contributorId);
+  };
+  const checkVoiceRedos=async(manual=false)=>{
+    if(!redoReadyRef.current||redoInFlight.current||publishingLock.current)return;
+    const snapshot=mediaProject.current;
+    if(!snapshot.publicationId||!snapshot.finalVoiceRecording?.audioId)return;
+    redoInFlight.current=true;
+    const createdIds:string[]=[];
+    const urls:string[]=[];
+    let committed=false;
+    let requestId="";
+    try {
+      const {requests}=await redoStatus(snapshot.publicationId);
+      const pending=requests.find(r=>r.completed&&snapshot.appliedVoiceRedos?.[r.contributorId]!==r.id);
+      if(!pending||!redoReadyRef.current||mediaProject.current!==snapshot)return;
+      requestId=pending.id;
+      setRedoImporting(true);
+      const {recordings}=await downloadRedo(snapshot.publicationId,pending.id);
+      verifyRedoParts(snapshot,pending.contributorId,recordings);
+      const {original,sourceId,spans}=await prepareIndividualVoice();
+      const current=sourceId===snapshot.finalVoiceRecording.audioId?original:await loadSavedVoiceForCaptionSync(snapshot.finalVoiceRecording.audioId);
+      const indexes=snapshot.messageParagraphs.flatMap((p,i)=>p.trim()?[i]:[]);
+      if(indexes.length!==spans.length||spans.some((span,i)=>span.contributorId!==speakerFor(indexes[i]!)))throw new Error("The original speaker boundaries could not be verified.");
+      const replacements=new Map<number,Blob>();
+      const parts=[...(snapshot.voiceParts??[])];
+      for(const take of recordings){
+        const response=await fetch(take.signedUrl,{referrerPolicy:"no-referrer"});
+        if(!response.ok)throw new Error("Couldn't download the replacement voice. Try again.");
+        const blob=await response.blob();
+        if(!blob.size||blob.size>20*1024*1024)throw new Error("The replacement recording could not be read.");
+        const joined=await joinKeepVoiceParts([blob]);
+        const partIndex=indexes.indexOf(take.index);
+        if(partIndex<0)throw new Error("The transcript changed. Send a new recording link.");
+        replacements.set(partIndex,joined.blob);
+        const audioId=newId("remote-redo-part");
+        if(!await putBlob(audioId,blob))throw new Error("Not enough device storage for the new voice.");
+        createdIds.push(audioId);
+        const audioUrl=URL.createObjectURL(blob);urls.push(audioUrl);
+        const part=parts.findIndex(p=>p.paragraphIndex===take.index&&p.contributorId===take.contributorId&&p.audioId===take.originalAudioId);
+        if(part<0)throw new Error("The original recording changed.");
+        parts[part]={...parts[part]!,audioId,audioUrl,durationSec:joined.durationSec,mimeType:take.mimeType};
+      }
+      const result=await replaceVoiceParts(current,original,spans,replacements);
+      const originalAudioId=newId("voice-redo-original"), audioId=newId("voice-redo");
+      createdIds.push(originalAudioId,audioId);
+      if(!await putBlob(originalAudioId,result.original)||!await putBlob(audioId,result.edited))throw new Error("Not enough device storage for the new voice.");
+      if(!mediaMounted.current||!redoReadyRef.current||mediaProject.current!==snapshot||publishingLock.current)return;
+      const audioUrl=URL.createObjectURL(result.edited);urls.push(audioUrl);
+      const individualVoiceSettings={...snapshot.finalVoiceRecording.individualVoiceSettings};
+      // A fresh take should start clean; keep every other speaker's adjustments.
+      delete individualVoiceSettings[pending.contributorId];
+      const speakerHandoffs=speakerHandoffsFromParts(result.spans.map(span=>span.start),result.spans.map(span=>span.contributorId));
+      const signature=snapshot.messageParagraphs.map((p,i)=>[speakerFor(i),p.trim(),parts.find(part=>part.paragraphIndex===i&&part.contributorId===speakerFor(i)&&part.textFingerprint===p.trim())?.audioId??""].join("::")).join("\n");
+      const updated:KeepProject={...snapshot,voiceParts:parts,groupVoiceSignature:signature,
+        appliedVoiceRedos:{...snapshot.appliedVoiceRedos,[pending.contributorId]:pending.id},
+        finalVoiceRecording:{audioId,audioUrl,originalAudioId,durationSec:result.durationSec,mimeType:"audio/wav",demo:false,voiceSpans:result.spans,speakerHandoffs,individualVoiceSettings},
+        captionTranscript:"",captionCues:[],captionWords:[],captionTimingEstimated:false};
+      if(snapshot.automaticContributorAlignment)Object.assign(updated,contributorStoryLayout(updated,personalStoryMoments(snapshot))??{});
+      // No stale caption/scene undo snapshots may be replayed onto the new clock.
+      undoPast.current=[];undoFuture.current=[];undoLast.current=null;setUndoVersion(v=>v+1);
+      captionSyncToken.current++;
+      setEditorPlaying(false);
+      setProject(updated);
+      committed=true;
+      if(!saveDraft(updated))toast.warning("Your new voice is saved on this device. Keep this editor open until backup completes.");
+      releaseUrls([snapshot.finalVoiceRecording.audioUrl,...(snapshot.voiceParts??[]).filter(p=>p.contributorId===pending.contributorId).map(p=>p.audioUrl)]);
+      redoErrorRef.current="";
+      toast.success(`${pending.contributorName}'s new recording is in your Keep. Re-syncing captions…`);
+      await syncFinalCaptions(result.edited,"audio/wav",result.durationSec,audioId,false,false,speakerHandoffs,snapshot.messageParagraphs.join(" "));
+    }catch(e){
+      const message=e instanceof Error?e.message:"Couldn't import the replacement recording.";
+      if(manual)throw e;
+      if(requestId&&redoErrorRef.current!==requestId+message){redoErrorRef.current=requestId+message;toast.error(message);}
+    }finally{
+      if(!committed){urls.forEach(url=>URL.revokeObjectURL(url));void deleteBlobs(createdIds);}
+      redoInFlight.current=false;setRedoImporting(false);
+    }
+  };
+  const checkRedoRef=useRef(checkVoiceRedos);
+  checkRedoRef.current=checkVoiceRedos;
+  useEffect(()=>{
+    if(!redoReady)return;
+    const poll=()=>{if(document.visibilityState!=="hidden")void checkRedoRef.current();};
+    poll();
+    const timer=window.setInterval(poll,12000);
+    window.addEventListener("focus",poll);document.addEventListener("visibilitychange",poll);
+    return()=>{window.clearInterval(timer);window.removeEventListener("focus",poll);document.removeEventListener("visibilitychange",poll);};
+  },[redoReady,project.publicationId]);
 
   const retryCaptionSync = async (troubleshooting = false): Promise<boolean> => {
     if (!rec || rec.demo || (!rec.audioId && !rec.audioUrl)) {
@@ -2351,7 +2460,7 @@ function KeepApp() {
   // Publishing happens as part of finishing, not through a separate "Update" action.
   // A published Keep is always republished under its original ID/token.
   const finishAndShare = async (updated?: KeepProject) => {
-    if (publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError) return;
+    if (redoInFlight.current || publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError) return;
     const original = updated ?? project;
     if(blockTierViolation(original)){setPublishError("Your Keep exceeds the selected package. Shorten it or upgrade before saving.");return;}
     if (captionSyncing) { setPublishError("Keep is still syncing your captions. Finish that step before sharing."); return; }
@@ -2456,6 +2565,7 @@ function KeepApp() {
     };
   }, [hydrated, screen, cloudSyncAllowed, project]);
   const toCard = () => {
+    if(redoImporting)return;
     if(blockTierViolation(project))return;
     if (mediaImportLock.current || mediaPendingError || captionSyncing) {
       toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
@@ -3194,7 +3304,7 @@ function KeepApp() {
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
           <Button variant="bare" size="sm" className="keep-studio-header__preview" aria-label="Preview" disabled={busy || publishing} onClick={openCreatorPreview}>Preview</Button>
-          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : null}</Button>
+          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing || redoImporting} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : null}</Button>
         </div>
       </div>
 
@@ -3398,16 +3508,20 @@ function KeepApp() {
         individualVoices={isTogether && rec?.audioId && !rec.demo ? {
           contributors: (project.contributors ?? []).filter(c => (project.voiceParts ?? []).some(p => p.contributorId === c.id)).map(({ id, name }) => ({ id, name })),
           settings: rec.individualVoiceSettings ?? {},
-          disabled: captionSyncing || project.restoreIncomplete || !groupReady || project.groupVoiceSignature !== groupSignature,
+          disabled: redoImporting || captionSyncing || project.restoreIncomplete || !groupReady || project.groupVoiceSignature !== groupSignature,
           onOpen: () => { setEditorPlaying(false); editorAudioRef.current?.pause(); void editorMixRef.current?.pause().catch(() => undefined); stopMusicSample(); stopVoiceSample(); setMusicSampling(""); },
           onPreview: async (id, settings) => { const { original, spans } = await prepareIndividualVoice(); return previewIndividualVoice(original, spans, id, settings); },
           onApply: applyIndividualVoice,
         } : undefined}
-        onRemoteManage={isTogether && project.voiceRecordingLocation==="remote" ? ()=>{
-          setEditorPlaying(false);setEditorExpanded(false);setEditorPanel(null);
-          setReturnToEditorAfterRecording(true);go("remoteInvite");
+        onRemoteManage={isTogether && project.voiceRecordingLocation==="remote" && project.publicationId ? ()=>{
+          setEditorPlaying(false);editorAudioRef.current?.pause();void editorMixRef.current?.pause().catch(()=>undefined);stopMusicSample();stopVoiceSample();setMusicSampling("");
+          setRemoteRedoOpen(true);
         }:undefined}
       />}
+
+      {remoteRedoOpen && project.publicationId && <KeepVoiceRedoDialog keepId={project.publicationId} recipient={project.recipientName} applied={project.appliedVoiceRedos??{}}
+        onClose={()=>setRemoteRedoOpen(false)} onRequest={requestRedo} onRefresh={()=>checkVoiceRedos(true)}/>}
+      {redoImporting&&<p role="status" className="px-4 py-2 text-xs text-[#D7C2A6]">Adding a replacement recording and rebuilding the voice timeline…</p>}
 
       </div>
       <nav className="keep-studio-tools keep-studio-tools--full" aria-label="Editing tools">

@@ -125,6 +125,8 @@ export type KeepProject = {
   /** Original contributor-local recording indexes, aligned with the assembled transcript. */
   contributionSourceIndexes?: number[];
   voiceParts?: KeepVoicePart[];
+  /** Completed replacement request IDs already imported into this draft. */
+  appliedVoiceRedos?: Record<string,string>;
   /** Snapshot of the script and parts used to build the final narration. */
   groupVoiceSignature?: string;
   /** Selected before recording; absent for drafts created with the older voice-first flow. */

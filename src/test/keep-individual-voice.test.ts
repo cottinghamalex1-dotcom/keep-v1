@@ -2,7 +2,7 @@ import { Blob as NodeBlob } from "node:buffer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 beforeEach(() => vi.stubGlobal("Blob", NodeBlob));
 afterEach(() => vi.unstubAllGlobals());
-import { DEFAULT_INDIVIDUAL_VOICE, CLEARER_VOICE, enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, processIndividualVoice, voiceSpansFromParts } from "@/lib/keep-individual-voice";
+import { DEFAULT_INDIVIDUAL_VOICE, CLEARER_VOICE, enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, processIndividualVoice, replaceVoiceParts, voiceSpansFromParts } from "@/lib/keep-individual-voice";
 
 const rate = 24000;
 function wav(samples: Float32Array) {
@@ -61,8 +61,31 @@ describe("non-destructive individual voice adjustments",()=>{
   it("returns an isolated preview from the original, with the same sample clock",async()=>{
     const original=master();
     const preview=await previewIndividualVoice(original,spans,"chad",DEFAULT_INDIVIDUAL_VOICE);
-    expect(await individualVoiceDuration(preview)).toBe(1);
+    expect(await individualVoiceDuration(preview)).toBe(2.3);
     expect(range(await raw(preview),0,1)).toEqual(range(await raw(original),1.3,2.3));
+    expect(range(await raw(preview),1.3,2.3)).toEqual(range(await raw(original),3.9,4.9));
+  });
+  it("replaces a longer recording while preserving every other speaker and edit byte-for-byte",async()=>{
+    const original=master();
+    const edited=await enhanceIndividualVoice(original,original,spans,"kristen",CLEARER_VOICE);
+    const chad=wav(sine(1000,.11,rate*2));
+    const result=await replaceVoiceParts(edited,original,spans,new Map([[1,chad]]));
+    const before=await raw(edited), after=await raw(result.edited);
+    expect(result.durationSec).toBe(5.9);
+    expect(result.spans[1]).toEqual({contributorId:"chad",start:1.3,end:3.3});
+    expect(result.spans[2]).toEqual({contributorId:"kristen",start:3.6,end:4.6});
+    expect(range(after,0,1.3)).toEqual(range(before,0,1.3));
+    expect(range(after,1.3,3.3)).toEqual(range(await raw(chad),0,2));
+    expect(range(after,3.3,5.9)).toEqual(range(before,2.3,4.9));
+    expect(range(await raw(result.original),3.6,4.6)).toEqual(range(await raw(original),2.6,3.6));
+  });
+  it("audition and apply use identical PCM even on later sections",async()=>{
+    const original=master();
+    const edited=await enhanceIndividualVoice(original,original,spans,"chad",CLEARER_VOICE);
+    const preview=await previewIndividualVoice(original,spans,"chad",CLEARER_VOICE);
+    const bytes=await raw(preview);
+    expect(range(bytes,0,1)).toEqual(range(await raw(edited),1.3,2.3));
+    expect(range(bytes,1.3,2.3)).toEqual(range(await raw(edited),3.9,4.9));
   });
   it("rejects malformed and mismatched spans before any save",async()=>{
     const original=master();
