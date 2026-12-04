@@ -3334,16 +3334,13 @@ function KeepApp() {
           }, KEEP_MUSIC_TAIL_SECONDS * 1000);
         }
       }} />}
-      <div className={`keep-studio-stage ${editorExpanded ? "items-center gap-2" : ""}`}>
-        {editorExpanded && <div className="flex w-11 shrink-0 items-center justify-center">
-          {editorPanel !== "Memories" && <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
-            onClick={toggleEditorPreview}
-            className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-            {editorPlaying ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
-          </button>}
-        </div>}
-        <div className={`keep-studio-canvas-wrap ${editorExpanded ? "flex-1" : ""}`}>
-          <div className="keep-studio-canvas relative aspect-[9/16] overflow-hidden rounded-2xl bg-card shadow-lg">
+      <div className="keep-studio-stage">
+        <div className={`keep-studio-canvas-wrap ${editorExpanded ? "gap-2" : ""}`}>
+          {/* Equal gutters keep the portrait centered; reserve 44px per side
+              plus the two gaps even when the preview is enlarged. */}
+          {editorExpanded && <div aria-hidden="true" className="min-w-11 flex-1" />}
+          <div className="keep-studio-canvas relative aspect-[9/16] overflow-hidden rounded-2xl bg-card shadow-lg"
+            style={editorExpanded ? { maxWidth: "calc(100% - 6.5rem)" } : undefined}>
             <CinematicMedia item={selected} nextItem={shown[frame + 1]} sceneKey={frame} motionIndex={frame} playing={editorPlaying && (!rec?.audioUrl || rec.demo || editorNarrationStartedRef.current)} duration={sceneDuration(shown, frame, editorDuration)} sceneElapsed={sceneElapsed(shown, frame, editorTime, editorDuration)} smoothMotion seekRevision={editorSeekRevision} className="absolute inset-0" imageClassName={`editor-image-${styleSlug(compareOriginalStyle && editorPanel === "Style" ? "Natural" : project.visualStyle)}`} />
             {activeTransitionPreview && nextEditorMoment && <KeepPhotoTransitionPreview
               key={activeTransitionPreview.id} next={nextEditorMoment} index={frame % shown.length + 1}
@@ -3371,13 +3368,21 @@ function KeepApp() {
               </button>
             </>}
           </div>
+          {editorExpanded && <div role="group" aria-label="Editor preview controls" className="flex h-full max-h-24 min-w-11 flex-1 flex-col items-center justify-center"
+            style={{ gap: "clamp(0px, calc(100cqh - 5.5rem), 0.5rem)" }}>
+            <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
+              onClick={toggleEditorPreview}
+              className="flex size-11 min-h-0 items-center justify-center overflow-hidden rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+              {editorPlaying ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
+            </button>
+            <button type="button" aria-label="Hide editing tools" aria-expanded={true} title="Close editor"
+              onClick={toggleEditingTools}
+              className="keep-studio-edit-toggle flex size-11 min-h-0 flex-col items-center justify-center gap-0.5 overflow-hidden rounded-xl border border-white/20 bg-white/5 text-white hover:bg-white/10">
+              <X className="size-4" />
+              <span className="text-[10px] leading-none [@container(max-height:64px)]:hidden">Close</span>
+            </button>
+          </div>}
         </div>
-        {editorExpanded && <button type="button" aria-label="Hide editing tools" aria-expanded={true} title="Close editor"
-          onClick={toggleEditingTools}
-          className="keep-studio-edit-toggle flex size-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-white/20 bg-white/5 text-white hover:bg-white/10">
-          <X className="size-4" />
-          <span className="text-[10px] leading-none">Close</span>
-        </button>}
       </div>
 
 

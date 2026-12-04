@@ -153,6 +153,38 @@ describe("inline editor full-film transport", () => {
     expect(screen.getByRole("button", { name: "Vintage", exact: true })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("keeps Play above Close in a single right-side control group on all five tabs, including Photos", async () => {
+    const { tools, audio } = await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    const group = screen.getByRole("group", { name: "Editor preview controls" });
+    const canvas = document.querySelector(".keep-studio-canvas")!;
+    const play = within(group).getByRole("button", { name: "Play video preview" });
+    const close = within(group).getByRole("button", { name: "Hide editing tools" });
+    expect(within(group).getAllByRole("button")).toEqual([play, close]);
+    expect(canvas.nextElementSibling).toBe(group);
+    expect(canvas.querySelector("button")).toBeNull();
+
+    fireEvent.click(within(tools).getByRole("button", { name: "Photos" }));
+    fireEvent.click(play);
+    expect(within(group).getByRole("button", { name: "Pause video preview" })).toBe(play);
+    expect(HTMLMediaElement.prototype.play).toHaveBeenCalled();
+    audio.currentTime = 11;
+    fireEvent.timeUpdate(audio);
+    expect(screen.getByRole("button", { name: "Select photo 2 of 3" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(play);
+    expect(play).toHaveAttribute("aria-label", "Play video preview");
+
+    for (const panel of ["Captions", "Music", "Voice", "Style", "Photos"]) {
+      fireEvent.click(within(tools).getByRole("button", { name: panel }));
+      expect(screen.getByRole("group", { name: "Editor preview controls" })).toBe(group);
+      expect(within(group).getAllByRole("button")).toEqual([play, close]);
+      expect(play).toHaveAttribute("aria-label", "Play video preview");
+    }
+    fireEvent.click(close);
+    expect(screen.queryByRole("group", { name: "Editor preview controls" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open editing tools" })).toBeInTheDocument();
+  });
+
   it("keeps the paused caption preview clear of playback and close controls at every caption position", async () => {
     const { tools } = await openEditor();
     fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
