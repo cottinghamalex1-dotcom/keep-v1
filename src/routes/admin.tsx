@@ -391,7 +391,7 @@ function KeepAdmin() {
                 <div><h2 id="keep-admin-support-title">Support</h2><p>Review customer reports and resolve open cases.</p></div>
               </div>
               {tickets.length === 0 ? <AdminEmpty icon={CheckCircle2} title="No support cases" description="Customer reports will appear here for review."/> : tickets.map(t => <SupportCase key={t.id} ticket={t} saving={working === t.id} onPatch={patchTicket}/>)}
-            </section> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section} section={section} refresh={directoryRefresh}/>}
+            </section> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">

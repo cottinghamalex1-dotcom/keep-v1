@@ -2,6 +2,8 @@
 
 Admin → Orders → **Test your engraver** → **Prepare Basic test SVG** → **Download Basic test SVG** works without a paid customer order. The test exports the production Basic design and its file name starts with `keep-TEST-ONLY-basic-v4`. It never approves or marks an order.
 
+Admin → Keeps → find a published Keep → **Download engraving SVG** → review the saved card and **Download Signature test SVG** (or Basic test SVG). This authenticated read-only practice workflow uses the same SVG renderer as production and the saved card's preview variant (including legacy personalized Keeps); the filename is marked TEST-ONLY with the Keep and revision. It does not create a paid order or touch fulfillment. Drafts are not exportable.
+
 For production: find the verified paid order, select **View engraving artwork**, inspect the preview and quantities, and download the corresponding Basic or Signature SVG. The dashboard reads the current _published_ Keep linked to the paid purchase, never the draft or manually entered legacy engraving note. The download rechecks the admin session, purchase status, fulfillment entitlements, and published revision. If anything changes, reload and review before downloading. The revision in the filename helps match the physical job. Existing artwork approval and fulfillment checkboxes remain separate; the download never starts a laser.
 
 ## Export characteristics

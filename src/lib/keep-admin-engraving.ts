@@ -1,11 +1,14 @@
 import {
   activeOrderStatuses,
+  isKeepAdmin,
   keepCommerceRequest,
   type Fulfillment,
   type Purchase,
 } from "./keep-commerce-client";
 import type { KeepSession } from "./keep-cloud";
 import { savedEngravingDesign, type EngravingDesign } from "./keep-engraving-svg";
+import { activeTier } from "./keep-tier-limits";
+import type { KeepOrderSelection } from "./keep-pricing";
 
 export type OrderArtwork = {
   orderReference: string;
@@ -113,4 +116,47 @@ export async function loadOrderArtwork(
 }
 
 export const sameOrderArtwork = (a: OrderArtwork, b: OrderArtwork) =>
+  JSON.stringify(a) === JSON.stringify(b);
+
+/** A separate read-only commissioning export. Never creates or changes an order,
+ * approves artwork, or changes paid production entitlements. Only the saved
+ * card fields are fetched, not the contents of the private film. */
+export type PracticeArtwork = {
+  keepId: string;
+  revision: string;
+  design: EngravingDesign;
+};
+
+export async function loadPracticeArtwork(
+  keepId: string,
+  session: KeepSession,
+): Promise<PracticeArtwork> {
+  if (await isKeepAdmin(session) !== true)
+    throw new Error("Only authorized administrators can prepare a test engraving.");
+  const [keep] = await keepCommerceRequest<
+    ({ id: string; published_at: string; keepOrder?: KeepOrderSelection | null } & Record<string, unknown>)[]
+  >(
+    "/rest/v1/keeps?select=id,published_at," +
+      "cardEngraving:published_project->cardEngraving," +
+      "cardEngravingLayout:published_project->cardEngravingLayout," +
+      "openingMessage:published_project->openingMessage," +
+      "engraveOpeningMessage:published_project->engraveOpeningMessage," +
+      "keepOrder:published_project->keepOrder&id=eq." +
+      encodeURIComponent(keepId) +
+      "&status=eq.ready&published_at=not.is.null&published_project=not.is.null&limit=1",
+    session,
+    { cache: "no-store" },
+  );
+  if (!keep?.published_at || keep.id !== keepId)
+    throw new Error("This Keep does not have a published card design yet.");
+  // Match KeepEditorCardPreview, including legacy Keeps with no active tier.
+  const variant = activeTier(keep.keepOrder ?? undefined) === "basic" ? "basic" : "signature";
+  return {
+    keepId,
+    revision: keep.published_at,
+    design: savedEngravingDesign(keep, variant),
+  };
+}
+
+export const samePracticeArtwork = (a: PracticeArtwork, b: PracticeArtwork) =>
   JSON.stringify(a) === JSON.stringify(b);

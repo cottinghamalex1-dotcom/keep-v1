@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Download, Eye } from "lucide-react";
+import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { Download, Eye, X } from "lucide-react";
 import type { KeepSession } from "@/lib/keep-cloud";
 import {
   buildEngravingSvg,
@@ -12,7 +13,7 @@ import {
   type Artwork,
   type EngravingDesign,
 } from "@/lib/keep-engraving-svg";
-import { loadOrderArtwork, sameOrderArtwork, type OrderArtwork } from "@/lib/keep-admin-engraving";
+import { loadOrderArtwork, sameOrderArtwork, loadPracticeArtwork, samePracticeArtwork, type OrderArtwork, type PracticeArtwork } from "@/lib/keep-admin-engraving";
 
 type Prepared = { design: EngravingDesign; quantity: number; artwork: Artwork };
 
@@ -71,7 +72,7 @@ function ArtworkPreview({
           {busy
             ? "Checking…"
             : sample
-              ? "Download Basic test SVG"
+              ? "Download " + (design.variant === "signature" ? "Signature" : "Basic") + " test SVG"
               : "Download " + (design.variant === "signature" ? "Signature" : "Basic") + " SVG"}
         </button>
       </div>
@@ -266,5 +267,98 @@ export function KeepAdminEngravingTest() {
         Verify NFC before and after. Never engrave the chip or antenna area.
       </p>
     </section>
+  );
+}
+
+/** Preview and download a single published Keep without creating a customer order.
+ * The commissioning output is visibly identified as TEST-ONLY (including its
+ * filename), while the engraved geometry stays identical to production. */
+export function KeepAdminPublishedEngraving({
+  keepId,
+  recipient,
+  verifiedSession,
+}: {
+  keepId: string;
+  recipient: string;
+  verifiedSession: () => Promise<KeepSession>;
+}) {
+  return (
+    <Dialog.Root>
+      <Dialog.Trigger asChild>
+        <button type="button" className="keep-admin-button" aria-label={"Download engraving SVG for " + recipient}>
+          <Download size={16} aria-hidden="true" /> Download engraving SVG
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[200] bg-[#171311]/60 backdrop-blur-[5px]" />
+        <Dialog.Content className="keep-admin keep-admin-engraving-dialog" aria-describedby={undefined}>
+          <Dialog.Close aria-label="Close engraving preview" className="keep-admin-button keep-admin-engraving-close">
+            <X size={18} aria-hidden="true" />
+          </Dialog.Close>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#8a7055]">Practice engraving · Test only</p>
+          <Dialog.Title className="font-display mt-2 text-2xl">Card artwork for {recipient}</Dialog.Title>
+          <PracticeEngravingBody keepId={keepId} recipient={recipient} verifiedSession={verifiedSession} />
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+function PracticeEngravingBody({ keepId, recipient, verifiedSession }: {
+  keepId: string;
+  recipient: string;
+  verifiedSession: () => Promise<KeepSession>;
+}) {
+  const [loaded, setLoaded] = useState<{ record: PracticeArtwork; prepared: Prepared } | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoaded(null); setBusy(true); setError("");
+    void (async () => {
+      try {
+        const record = await loadPracticeArtwork(keepId, await verifiedSession());
+        const artwork = buildEngravingSvg(record.design, await loadEngravingAssets());
+        if (active) setLoaded({ record, prepared: { design: record.design, artwork, quantity: 1 } });
+      } catch (e) {
+        if (active) setError(e instanceof Error ? e.message : "Unable to prepare test artwork.");
+      } finally {
+        if (active) setBusy(false);
+      }
+    })();
+    return () => { active = false; };
+    // The verifiedSession callback captures the current admin session; reload
+    // only on a new Keep or an explicit retry, not when a session refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keepId, revision]);
+  const download = async () => {
+    if (!loaded || busy) return;
+    setBusy(true); setError("");
+    try {
+      const fresh = await loadPracticeArtwork(keepId, await verifiedSession());
+      if (!samePracticeArtwork(loaded.record, fresh))
+        throw new Error("The published card design changed. Reload and review the latest artwork before downloading.");
+      downloadEngravingSvg(
+        loaded.prepared.artwork,
+        engravingFileName("TEST-ONLY-" + recipient.slice(0, 25) + "-" + fresh.keepId.slice(0, 8), fresh.design.variant, fresh.revision),
+      );
+    } catch (e) {
+      setLoaded(null);
+      setError(e instanceof Error ? e.message : "Unable to download test artwork.");
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-3 space-y-3">
+      <p className="text-sm leading-6">This is the saved published card design, at actual physical size, for engraving practice. No payment, order, approval or fulfillment status is changed.</p>
+      {busy && !loaded && <p role="status" className="text-sm">Preparing artwork…</p>}
+      {error && <p role="alert" className="keep-admin-error">{error}</p>}
+      {error && !busy && <button type="button" className="keep-admin-button" onClick={() => setRevision(n => n + 1)}>Reload artwork</button>}
+      {loaded && <>
+        <p className="text-xs text-[#655749]">Published: {new Date(loaded.record.revision).toLocaleString()}.</p>
+        <ArtworkPreview sample prepared={loaded.prepared} busy={busy} onDownload={() => void download()} />
+        <p className="text-xs leading-5 text-[#655749]">Import the SVG at its original size into xTool Studio. Use fill engraving, not Cut or Score. Verify the dimensions, alignment, actual blank, and NFC keep-out area before engraving.</p>
+      </>}
+    </div>
   );
 }

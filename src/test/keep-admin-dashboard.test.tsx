@@ -1,10 +1,14 @@
+import { readFileSync } from "node:fs";
+import { parse } from "opentype.js";
+import * as engravingSvg from "@/lib/keep-engraving-svg";
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "@/routeTree.gen";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
-import { loadOrderArtwork } from "@/lib/keep-admin-engraving";
+import { KEEP_CATALOG_VERSION } from "@/lib/keep-pricing";
+import { loadOrderArtwork, loadPracticeArtwork, samePracticeArtwork } from "@/lib/keep-admin-engraving";
 
 const mock = vi.hoisted(() => ({
   session: { access_token: "customer-token", refresh_token: "refresh", user: { id: "customer-1", email: "test@example.invalid" } },
@@ -205,5 +209,106 @@ describe("admin fulfillment workbench", () => {
     await waitFor(()=>expect(screen.queryByRole("heading",{name:"Order QA-101"})).toBeNull());
     fireEvent.click(screen.getByRole("button",{name:/^Shipped 1$/}));
     expect(await screen.findByRole("heading",{name:"Order QA-101"})).toBeTruthy();
+  });
+});
+
+describe("published Keep practice engraving", () => {
+  const published = {
+    id: "test-keep",
+    published_at: "2026-12-02T10:48:33Z",
+    cardEngraving: ["RECIPIENT", "FROM FAMILY", "2026"],
+    cardEngravingLayout: { title: "HAPPY BIRTHDAY", order: ["date", "title", "to", "from"] },
+    openingMessage: "You are deeply loved.",
+    engraveOpeningMessage: true,
+  };
+  it("uses a published Keep's saved card fields and legacy personalized preview without an order", async () => {
+    mock.admin.mockResolvedValue(true);
+    mock.request.mockResolvedValue([published]);
+    const artwork = await loadPracticeArtwork(published.id, mock.session);
+    expect(artwork).toEqual({
+      keepId: published.id, revision: published.published_at,
+      design: {variant:"signature", engraving: published.cardEngraving, layout: published.cardEngravingLayout, openingMessage: published.openingMessage, showOpeningMessage:true},
+    });
+    expect(mock.admin).toHaveBeenCalledWith(mock.session);
+    expect(mock.request).toHaveBeenCalledTimes(1);
+    const [path, session, options] = mock.request.mock.calls[0]!;
+    expect(path).toContain("cardEngraving:published_project->cardEngraving");
+    expect(path).toContain("id=eq.test-keep&status=eq.ready&published_at=not.is.null");
+    expect(path).not.toMatch(/keep_purchases|keep_fulfillment|messageParagraphs/);
+    expect(session).toBe(mock.session);
+    expect(options).toEqual({cache:"no-store"});
+    expect(samePracticeArtwork(artwork, structuredClone(artwork))).toBe(true);
+    expect(samePracticeArtwork(artwork, {...artwork, revision:"changed"})).toBe(false);
+    expect(samePracticeArtwork(artwork, {...artwork, design:{...artwork.design,showOpeningMessage:false}})).toBe(false);
+  });
+  it("exports Basic only for an active Basic preview; Signature and Deluxe keep their design", async () => {
+    mock.admin.mockResolvedValue(true);
+    for (const tier of ["basic","signature","deluxe"]) {
+      mock.request.mockResolvedValue([{...published, keepOrder:{tier,pricingVersion:KEEP_CATALOG_VERSION}}]);
+      const {design} = await loadPracticeArtwork(published.id, mock.session);
+      expect(design.variant).toBe(tier === "basic" ? "basic" : "signature");
+      expect(design.engraving).toEqual(tier === "basic" ? [] : published.cardEngraving);
+    }
+  });
+  it("rejects an ordinary customer, an unpublished Keep, and a mismatched ID", async () => {
+    await expect(loadPracticeArtwork(published.id, mock.session)).rejects.toThrow(/authorized administrators/);
+    expect(mock.request).not.toHaveBeenCalled();
+    mock.admin.mockResolvedValue(true);
+    mock.request.mockResolvedValue([]);
+    await expect(loadPracticeArtwork(published.id,mock.session)).rejects.toThrow(/published card design/);
+    mock.request.mockResolvedValue([{...published,id:"different"}]);
+    await expect(loadPracticeArtwork(published.id,mock.session)).rejects.toThrow(/published card design/);
+  });
+  it("previews the exact exported geometry and rechecks the saved design before a test download", async () => {
+    mock.admin.mockResolvedValue(true);
+    const font = (file: string) => {
+      const bytes = readFileSync(file);
+      return parse(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    };
+    const assets = {
+      regular: font("public/fonts/captions/KeepCaptionSerif400.ttf"),
+      italic: font("public/fonts/captions/KeepCaptionSerif400Italic.ttf"),
+      logoPath: engravingSvg.extractWordmarkPath(readFileSync("public/brand/keep-wordmark-ivory.svg", "utf8")),
+    };
+    const load = vi.spyOn(engravingSvg, "loadEngravingAssets").mockResolvedValue(assets);
+    const download = vi.spyOn(engravingSvg, "downloadEngravingSvg").mockImplementation(() => {});
+    let latest = published;
+    mock.request.mockImplementation(async (path: string) => path.includes("cardEngraving:published_project") ? [latest] : []);
+    mock.directory.mockResolvedValue({total:1, rows:[
+      {id:published.id,recipient_name:"Recipient",status:"ready",published_at:published.published_at},
+    ]});
+    try {
+      await adminRoute();
+      await screen.findByRole("heading",{name:"Admin Dashboard"});
+      fireEvent.click(screen.getByRole("button",{name:"Keeps"}));
+      fireEvent.click(await screen.findByRole("button",{name:"Download engraving SVG for Recipient"}));
+      const preview = await screen.findByRole("img",{name:"Signature engraving artwork preview"});
+      const expected = engravingSvg.buildEngravingSvg(engravingSvg.savedEngravingDesign(published,"signature"), assets);
+      expect(preview).toHaveAttribute("src", "data:image/svg+xml;charset=utf-8," + encodeURIComponent(expected.svg.replace('fill="#000000"', 'fill="#e8e2d8"')));
+      fireEvent.click(screen.getByRole("button",{name:"Download Signature test SVG"}));
+      await waitFor(()=>expect(download).toHaveBeenCalledWith(expected,expect.stringMatching(/^keep-TEST-ONLY-Recipient-test-kee-signature-v1-/)));
+      await waitFor(()=>expect(screen.getByRole("button",{name:"Download Signature test SVG"})).not.toBeDisabled());
+      latest = {...published, openingMessage:"A different opening"};
+      fireEvent.click(screen.getByRole("button",{name:"Download Signature test SVG"}));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/published card design changed/);
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(mock.request.mock.calls.every(([, , options]) => !options?.method || options.method === "GET")).toBe(true);
+    } finally {
+      load.mockRestore();
+      download.mockRestore();
+    }
+  });
+  it("shows the download control only on published rows", async () => {
+    mock.admin.mockResolvedValue(true);
+    mock.directory.mockResolvedValue({total:2, rows:[
+      {id:"test-keep",recipient_name:"Recipient",status:"ready",published_at:published.published_at},
+      {id:"draft-keep",recipient_name:"Draft",status:"draft",published_at:null},
+    ]});
+    await adminRoute();
+    await screen.findByRole("heading",{name:"Admin Dashboard"});
+    fireEvent.click(screen.getByRole("button",{name:"Keeps"}));
+    expect(await screen.findByRole("button",{name:"Download engraving SVG for Recipient"})).toBeTruthy();
+    expect(screen.queryByRole("button",{name:"Download engraving SVG for Draft"})).toBeNull();
+    expect(screen.getByText("Available once published")).toBeTruthy();
   });
 });
