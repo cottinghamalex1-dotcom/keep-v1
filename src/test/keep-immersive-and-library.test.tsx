@@ -115,7 +115,7 @@ describe("My Keeps illustrated cards",()=>{
     const collaboration=screen.getByRole("button",{name:"Contributor status"});
     expect(collaboration).toHaveClass("keep-library-more-option");
     expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
-    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributors");
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributor status");
     expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-draft-actions__drawer")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
@@ -140,7 +140,7 @@ describe("My Keeps illustrated cards",()=>{
     const collaboration=screen.getByRole("button",{name:"Contributor status"});
     expect(collaboration).toHaveClass("keep-library-more-option");
     expect(collaboration.querySelector(".keep-library-more-icon svg")).toBeInTheDocument();
-    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributors");
+    expect(collaboration.querySelector(".keep-library-more-label")).toHaveTextContent("Contributor status");
     expect(collaboration.querySelector(".keep-library-more-arrow")).toBeInTheDocument();
     expect(collaboration.closest(".keep-library-more-panel")?.id).toBe(more.getAttribute("aria-controls"));
     fireEvent.click(more);
