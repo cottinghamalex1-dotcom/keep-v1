@@ -320,8 +320,12 @@ export function KeepRecipientExperience({
   const listenLetter = useMemo(() => stage === "experience" && experience === "listen"
     ? makeTimedLetter(captionCues, paragraphs, listenSeconds, listeningSpeakers, speakerHandoffs, listeningNames)
     : [], [stage, experience, captionCues, paragraphs, listenSeconds, listeningSpeakers, speakerHandoffs, listeningNames]);
-  const listenSignatureStart = hearSignatureStartSeconds(listenLetter, listenSeconds);
-  const listenTailSeconds = Math.max(0, listenWritingSeconds - (listenSeconds - listenSignatureStart)) + HEAR_SIGNATURE_HOLD_SECONDS;
+  const listenSignatureStart = useMemo(() => hearSignatureStartSeconds(listenLetter, listenSeconds, messageParagraphs),
+    [listenLetter, listenSeconds, messageParagraphs]);
+  const listenReturnDelay = Math.max(0, listenWritingSeconds + HEAR_SIGNATURE_HOLD_SECONDS - (listenSeconds - listenSignatureStart));
+  // The UI follows the pen, not the audio file's trailing silence. Keep at
+  // least a small valid fade window in the original soundtrack envelope.
+  const listenTailSeconds = Math.max(1, listenReturnDelay);
 
   // Warm the real opening photo/video while the recipient reads their personal
   // introduction. Slow mobile downloads never require a black intermediary.
@@ -421,14 +425,13 @@ export function KeepRecipientExperience({
   },[stage,experience]);
   useEffect(() => {
     if (stage !== "experience" || experience !== "listen" || !listenComplete) return;
-    // Keep the same soundtrack running after the last word. Its gain envelope
-    // rises naturally, then fades over the five-second signature hold.
-    const tail = window.setTimeout(() => {
-      void listenMix.current?.pause();
-      setListenOutroComplete(true);
-    }, listenTailSeconds * 1000);
-    return () => window.clearTimeout(tail);
-  }, [stage, experience, listenComplete, listenTailSeconds]);
+    // The return action follows one second after the finished pen, even if
+    // the original recording ended partway through the signature. Music has
+    // its own fade deadline and never needs to restart at this handoff.
+    const reveal = window.setTimeout(() => setListenOutroComplete(true), listenReturnDelay * 1000);
+    const tail = window.setTimeout(() => { void listenMix.current?.pause(); }, listenTailSeconds * 1000);
+    return () => { window.clearTimeout(reveal); window.clearTimeout(tail); };
+  }, [stage, experience, listenComplete, listenReturnDelay, listenTailSeconds]);
 
   useEffect(() => {
     if (stage !== "experience" || experience !== "listen" || !audioUrl || !audio.current) return;
@@ -968,7 +971,7 @@ function KeepListenAndRead({ name, signature, writingSeconds, signatureStart, ou
   const resumeControl = useRef<HTMLButtonElement>(null);
   const wasPlaying = useRef(false);
   const elapsed = Math.min(seconds, progress * seconds / 100);
-  const signatureVisible = complete || (elapsed >= signatureStart && elapsed > 0);
+  const signatureVisible = complete || (elapsed + .000001 >= signatureStart && elapsed > 0);
   const [outroElapsed, setOutroElapsed] = useState(0);
   const writingRemaining = Math.max(0, writingSeconds - (seconds - signatureStart));
   // The handwriting uses the narration clock during its trailing silence.
@@ -988,6 +991,10 @@ function KeepListenAndRead({ name, signature, writingSeconds, signatureStart, ou
   }, [complete, writingRemaining]);
   const signatureElapsed = outroComplete ? writingSeconds :
     Math.max(0, elapsed - signatureStart) + (complete ? outroElapsed : 0);
+  // A long silent tail may outlast both the handwriting and the one-second
+  // hold. Reveal the action on the voice clock rather than waiting for ended.
+  const returnVisible = outroComplete || (signatureVisible &&
+    elapsed + .000001 >= signatureStart + writingSeconds + HEAR_SIGNATURE_HOLD_SECONDS);
   const introduction = !started && !listening && !complete && progress === 0;
   const immersive = listening && !complete;
   const [, redrawLead] = useState(0);
@@ -1099,16 +1106,16 @@ function KeepListenAndRead({ name, signature, writingSeconds, signatureStart, ou
   }, [wordCount, upcomingSpeaker, introduction, immersive, complete, signatureVisible]);
 
   useEffect(() => {
-    if (immersive) pauseControl.current?.focus({ preventScroll: true });
-    else if (wasPlaying.current && !complete) resumeControl.current?.focus({ preventScroll: true });
-    wasPlaying.current = immersive;
-  }, [immersive, complete]);
+    if (immersive && !returnVisible) pauseControl.current?.focus({ preventScroll: true });
+    else if (wasPlaying.current && !complete && !returnVisible) resumeControl.current?.focus({ preventScroll: true });
+    wasPlaying.current = immersive && !returnVisible;
+  }, [immersive, complete, returnVisible]);
 
   return <main className="app-shell">
     <section className={`keep-living-letter ${introduction ? "keep-living-letter--intro" : ""} ${immersive ? "keep-living-letter--playing" : ""}`}
       aria-label={`Listen and read the Keep for ${name}`}>
       <header className="keep-living-letter__header">
-        {!immersive && !complete
+        {!immersive && !complete && !returnVisible
           ? <button type="button" onClick={onBack} aria-label="Back to experiences" className="keep-living-letter__back"><ArrowLeft className="size-5" /></button>
           : <span className="size-11" aria-hidden="true" />}
         <span className="keep-wordmark !text-[29px]">Keep</span>
@@ -1159,7 +1166,7 @@ function KeepListenAndRead({ name, signature, writingSeconds, signatureStart, ou
             </div>
             {/* Reserve the button's space while writing so the sign-off never jumps. */}
             <footer className="keep-living-letter__return-slot">
-              {outroComplete && <button type="button" onClick={onBack} className="keep-living-letter__return-button">
+              {returnVisible && <button type="button" onClick={onBack} className="keep-living-letter__return-button">
                 <ArrowLeft className="size-4" /> Back to experiences
               </button>}
             </footer>
@@ -1167,7 +1174,7 @@ function KeepListenAndRead({ name, signature, writingSeconds, signatureStart, ou
         </article>
       </div>}
 
-      {immersive ? <button ref={pauseControl} type="button" className="keep-living-letter__tap"
+      {returnVisible ? null : immersive ? <button ref={pauseControl} type="button" className="keep-living-letter__tap"
         onClick={onToggle} aria-label="Pause narration" onKeyDown={e => { if (e.key === "Escape") onToggle(); }} />
         : complete ? null
         : <footer className="keep-living-letter__controls">
