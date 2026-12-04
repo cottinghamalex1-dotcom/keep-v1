@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { createKeepVoiceMix, playMusicSample, stopMusicSample } from "@/lib/keep-audio";
-import { createSoundtrackTransport } from "@/lib/keep-soundtrack-transport";
+import { createSoundtrackTransport, createStandaloneSoundtrack } from "@/lib/keep-soundtrack-transport";
 import { KEEP_VOICE_ATTACK_SECONDS } from "../../supabase/functions/keep-render/composition";
 import { soundtrackIntegrity } from "../../supabase/functions/keep-render/soundtrack";
 const param = () => ({
@@ -667,4 +667,54 @@ it("waits for the asynchronous decoder rewind before allowing music or opening t
   // audio frames are already being consumed.
   expect(gains[2]!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(1, KEEP_VOICE_ATTACK_SECONDS);
   await mix.stop();
+});
+
+it("retries optional background music from the network without changing the original track", async () => {
+  const { fetcher, sources } = harness();
+  fetcher.mockRejectedValueOnce(new Error("stale cache"));
+  const stopped = vi.fn();
+  const session = createStandaloneSoundtrack("Piano", .4, stopped);
+  try {
+    await session.play();
+    expect(fetcher.mock.calls.map(([path, options]) => [path, options.cache, options.integrity])).toEqual([
+      ["/audio/piano.mp3", "force-cache", soundtrackIntegrity("Piano")],
+      ["/audio/piano.mp3", "reload", soundtrackIntegrity("Piano")],
+    ]);
+    expect(sources).toHaveLength(1);
+    expect(sources[0]!.start).toHaveBeenCalledTimes(1);
+    expect(sources[0]!.loop).toBe(true);
+    expect(stopped).not.toHaveBeenCalled();
+  } finally { session.stop(); }
+});
+
+it("rejects an unlock that resolves without a running context", async () => {
+  const { FakeAudioContext, fetcher } = harness();
+  const original = FakeAudioContext;
+  vi.stubGlobal("AudioContext", class extends original {
+    override resume = vi.fn(async () => {});
+  });
+  const session = createStandaloneSoundtrack("Piano", .4, vi.fn());
+  try {
+    await expect(session.play()).rejects.toThrow("Music could not unlock");
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally { session.stop(); }
+});
+
+it("reports a stalled optional soundtrack rather than leaving playback active", async () => {
+  const { sources } = harness();
+  const interrupted = vi.fn();
+  const session = createStandaloneSoundtrack("Piano", .4, interrupted);
+  try {
+    await session.play();
+    vi.useFakeTimers();
+    // Start monitoring using fake timers on the subsequent user play.
+    session.pause();
+    await session.play();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(interrupted).toHaveBeenCalledWith(true);
+    expect(sources.at(-1)!.stop).toHaveBeenCalled();
+  } finally {
+    session.stop();
+    vi.useRealTimers();
+  }
 });

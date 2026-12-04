@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { ChevronDown, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, LoaderCircle, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
 import { useKeepBackgroundMusic } from "@/lib/use-keep-background-music";
 
@@ -11,7 +11,7 @@ export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Prop
   const open = expanded ?? localExpanded;
   const panelId = useId();
   const [volume, setVolume] = useState(40);
-  const { playing, error, toggle } = useKeepBackgroundMusic(musicMood, volume / 100);
+  const { playing, loading, error, toggle } = useKeepBackgroundMusic(musicMood, volume / 100);
   const track = soundtrackPath(musicMood);
 
   if (!track) return null;
@@ -23,9 +23,9 @@ export function KeepReadingMusic({ musicMood, expanded, onExpandedChange }: Prop
       <ChevronDown size={13} aria-hidden="true" />
     </button>
     <section id={panelId} hidden={!open} className="keep-read__panel keep-read__music-panel" aria-label="Optional background music">
-      <button type="button" aria-label={playing ? "Pause background music" : "Play background music"} onClick={() => void toggle()} className="keep-read__music-play">
-        {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
-        <span>{playing ? "Pause music" : "Play music"}</span>
+      <button type="button" aria-label={loading ? "Cancel music loading" : playing ? "Pause background music" : "Play background music"} onClick={() => void toggle()} className="keep-read__music-play">
+        {loading ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> : playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" />}
+        <span>{loading ? "Loading music…" : playing ? "Pause music" : "Play music"}</span>
       </button>
       <label className="keep-read__volume">
         {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}

@@ -77,7 +77,10 @@ it("opens a private, manually navigated photo gallery without creating a fourth 
   fireEvent.click(screen.getByRole("button", { name: /Want to see the photos & videos/ }));
   expect(screen.getByRole("dialog", { name: "Look through your memories" })).toBeTruthy();
   expect(screen.getByText("Moment 1 of 2")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Play background music" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Music" }));
   expect(screen.getByRole("button", { name: "Play background music" })).toBeTruthy();
+  expect(screen.getByRole("slider", { name: "Background music volume" })).toHaveValue("40");
   fireEvent.click(screen.getByRole("button", { name: "Next memory" }));
   expect(screen.getByText("Moment 2 of 2")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Close photo gallery" }));

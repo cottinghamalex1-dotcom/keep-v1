@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Music2, Pause, Play, X } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, LoaderCircle, Music2, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
 import type { PlayerMedia } from "@/components/keep-player";
 import { soundtrackPath } from "../../supabase/functions/keep-render/soundtrack";
 import { useKeepBackgroundMusic } from "@/lib/use-keep-background-music";
@@ -13,7 +13,10 @@ type Props = {
 /** A quiet, stay-as-long-as-you-like gallery over the existing recipient page. */
 export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
   const [index, setIndex] = useState(0);
-  const { playing: musicPlaying, error: musicError, toggle: toggleMusic } = useKeepBackgroundMusic(musicMood, .4);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [volume, setVolume] = useState(40);
+  const musicPanelId = useId();
+  const { playing: musicPlaying, loading: musicLoading, error: musicError, toggle: toggleMusic } = useKeepBackgroundMusic(musicMood, volume / 100);
   const touchStart = useRef<number | null>(null);
   const track = soundtrackPath(musicMood);
   const selected = media[index];
@@ -23,6 +26,8 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
+      // The range control owns arrow keys while adjusting volume.
+      if (event.target instanceof HTMLInputElement) return;
       if (event.key === "ArrowRight") setIndex(current => Math.min(media.length - 1, current + 1));
       if (event.key === "ArrowLeft") setIndex(current => Math.max(0, current - 1));
     };
@@ -74,7 +79,7 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
 
       <div className="shrink-0 px-4 pb-[max(18px,env(safe-area-inset-bottom))] pt-3 sm:px-6">
         <p className="mb-3 text-center text-xs tabular-nums text-[#7D6C5E]" aria-live="polite">Moment {index + 1} of {media.length}</p>
-        {media.length > 1 && <div className="thin-scroll mb-4 flex gap-2 overflow-x-auto pb-1" aria-label="Browse the memories">
+        {media.length > 1 && <div className="thin-scroll mb-1 flex gap-2 overflow-x-auto pb-1" aria-label="Browse the memories">
           {media.map((item, i) => <button key={i} type="button" aria-label={"Go to memory " + (i + 1)} aria-current={i === index ? "true" : undefined}
             onClick={() => setIndex(i)} className={"relative h-14 w-12 shrink-0 overflow-hidden rounded-md border-2 " + (i === index ? "border-[#927961]" : "border-transparent opacity-60")}>
             {item.kind === "image"
@@ -82,11 +87,34 @@ export function KeepMemoryGallery({ media, musicMood, onClose }: Props) {
               : <span className="flex h-full w-full items-center justify-center bg-[#292622] text-white"><Play className="size-4" /></span>}
           </button>)}
         </div>}
-        <button type="button" disabled={!track} onClick={() => void toggleMusic()} aria-pressed={musicPlaying} className="mx-auto flex min-h-11 items-center justify-center gap-2 rounded-full border border-[#D6CABF] bg-white px-5 py-2.5 text-sm text-[#463A30] disabled:opacity-50">
-          {musicPlaying ? <Pause className="size-4" /> : <Music2 className="size-4" />}
-          {musicPlaying ? "Pause background music" : "Play background music"}
-        </button>
-        {musicError && <p role="status" className="mt-2 text-center text-xs text-[#8A4638]">Music couldn’t play. You can still enjoy the memories.</p>}
+        {track && <div className="mx-auto max-w-[340px] text-[#74685C]">
+          <button type="button" aria-expanded={musicOpen} aria-controls={musicPanelId}
+            onClick={() => setMusicOpen(open => !open)}
+            className="mx-auto flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-medium">
+            <Music2 className="size-3.5" aria-hidden="true" />
+            <span>Music</span>
+            {musicLoading && <span className="text-[10px]" role="status">· Loading</span>}
+            {musicPlaying && <span className="text-[10px]" aria-label={volume === 0 ? "Muted" : "Playing"}>· {volume === 0 ? "Muted" : "On"}</span>}
+            {musicError && !musicOpen && <span className="text-[10px] text-[#8A4638]">· Retry</span>}
+            <ChevronDown className={"size-3.5 motion-safe:transition-transform " + (musicOpen ? "rotate-180" : "")} aria-hidden="true" />
+          </button>
+          <section id={musicPanelId} hidden={!musicOpen} aria-label="Optional background music">
+            <div className="flex items-center gap-3 rounded-2xl border border-[#DCD2C6] bg-[#FFFCF8] px-3 py-1.5">
+              <button type="button" aria-label={musicLoading ? "Cancel music loading" : musicPlaying ? "Pause background music" : "Play background music"}
+                onClick={() => void toggleMusic()}
+                className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#EBE4DB] text-[#514337]">
+                {musicLoading ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : musicPlaying ? <Pause className="size-4" fill="currentColor" aria-hidden="true" /> : <Play className="size-4" fill="currentColor" aria-hidden="true" />}
+              </button>
+              <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2">
+                {volume === 0 ? <VolumeX className="size-4 shrink-0" aria-hidden="true" /> : <Volume2 className="size-4 shrink-0" aria-hidden="true" />}
+                <input type="range" min="0" max="100" step="1" value={volume} aria-label="Background music volume"
+                  onChange={event => setVolume(Number(event.target.value))} className="min-w-0 flex-1 accent-[#80684F]" />
+                <span className="w-9 shrink-0 text-right text-xs tabular-nums">{volume}%</span>
+              </label>
+            </div>
+            {musicError && <p role="alert" className="mt-2 text-center text-xs text-[#8A4638]">Music couldn’t start or was interrupted. Tap play to try again.</p>}
+          </section>
+        </div>}
       </div>
     </section>
   </div>;

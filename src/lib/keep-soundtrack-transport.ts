@@ -15,6 +15,7 @@ export function createSoundtrackTransport(
   mood: string,
   initialTotal: number,
   onFocusLost?: () => void,
+  retryOriginal = false,
 ) {
   const path = soundtrackPath(mood);
   const integrity = soundtrackIntegrity(mood);
@@ -38,57 +39,69 @@ export function createSoundtrackTransport(
     if (loading) return loading;
     if (!path || !integrity)
       return Promise.reject(new Error("The original soundtrack is unavailable."));
-    const controller = new AbortController();
-    request = controller;
-    let timeout: ReturnType<typeof setTimeout>;
-    const deadline = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
-        controller.abort();
-        reject(new Error("The original music took too long to prepare. Please try again."));
-      }, 20000);
-    });
-    loading = Promise.race([
-      (async () => {
-        const response = await fetch(path, {
-          integrity,
-          signal: controller.signal,
-          cache: "force-cache",
-        });
-        if (!response.ok) throw new Error("The original soundtrack could not load.");
-        const bytes = await response.arrayBuffer();
-        // Verify directly too, for browsers that may ignore Request.integrity.
-        if (globalThis.crypto?.subtle) {
-          const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-          if ("sha256-" + btoa(String.fromCharCode(...digest)) !== integrity)
-            throw new Error("The original soundtrack failed its integrity check.");
-        }
-        if (controller.signal.aborted) throw new Error("Music preparation was cancelled.");
-        const decoded = await ctx.decodeAudioData(bytes);
-        if (controller.signal.aborted || disposed)
-          throw new Error("Music preparation was cancelled.");
-        if (
-          !soundtrackDurationMatches(mood, decoded.duration) ||
-          decoded.sampleRate !== ctx.sampleRate ||
-          decoded.numberOfChannels !== 2 ||
-          decoded.length <= 0
-        )
-          throw new Error("The original soundtrack failed its audio quality check.");
-        return decoded;
-      })(),
-      deadline,
-    ])
+    const decodeOriginal = async (cache: RequestCache) => {
+      if (disposed) throw new Error("Music preparation was cancelled.");
+      const controller = new AbortController();
+      request = controller;
+      let timeout: ReturnType<typeof setTimeout>;
+      const deadline = new Promise<never>((_, reject) => {
+        timeout = setTimeout(() => {
+          controller.abort();
+          reject(new Error("The original music took too long to prepare. Please try again."));
+        }, retryOriginal ? 10000 : 20000);
+      });
+      try {
+        return await Promise.race([
+          (async () => {
+            const response = await fetch(path, {
+              integrity,
+              signal: controller.signal,
+              cache,
+            });
+            if (!response.ok) throw new Error("The original soundtrack could not load.");
+            const bytes = await response.arrayBuffer();
+            // Verify directly too, for browsers that may ignore Request.integrity.
+            if (globalThis.crypto?.subtle) {
+              const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+              if ("sha256-" + btoa(String.fromCharCode(...digest)) !== integrity)
+                throw new Error("The original soundtrack failed its integrity check.");
+            }
+            if (controller.signal.aborted || disposed)
+              throw new Error("Music preparation was cancelled.");
+            const decoded = await ctx.decodeAudioData(bytes);
+            if (controller.signal.aborted || disposed)
+              throw new Error("Music preparation was cancelled.");
+            if (
+              !soundtrackDurationMatches(mood, decoded.duration) ||
+              decoded.sampleRate !== ctx.sampleRate ||
+              decoded.numberOfChannels !== 2 ||
+              decoded.length <= 0
+            )
+              throw new Error("The original soundtrack failed its audio quality check.");
+            return decoded;
+          })(),
+          deadline,
+        ]);
+      } finally {
+        clearTimeout(timeout!);
+        if (request === controller) request = null;
+      }
+    };
+    // Optional background music gets one fresh-network retry for stale assets,
+    // transient fetch/decode errors, timeouts or a corrupt cache. Never swap
+    // the song or bypass its integrity/PCM checks, including on retry.
+    loading = decodeOriginal("force-cache")
+      .catch((error) => {
+        if (!retryOriginal || disposed) throw error;
+        return decodeOriginal("reload");
+      })
       .then((decoded) => {
-        if (disposed || controller.signal.aborted)
-          throw new Error("Music preparation was cancelled.");
+        if (disposed) throw new Error("Music preparation was cancelled.");
         buffer = decoded;
         return decoded;
       })
       .finally(() => {
-        clearTimeout(timeout);
-        if (request === controller) {
-          request = null;
-          loading = null;
-        }
+        loading = null;
       });
     return loading;
   }
@@ -214,6 +227,7 @@ export function createSoundtrackTransport(
     play,
     pause,
     position,
+    isActive: () => !!active,
     setTotal(seconds: number) {
       total = Math.max(0, seconds);
       if (active && buffer) {
@@ -243,7 +257,7 @@ export function createSoundtrackTransport(
 export function createStandaloneSoundtrack(
   mood: string,
   volume: number,
-  onInterrupted: () => void,
+  onInterrupted: (failed?: boolean) => void,
   length = Number.MAX_SAFE_INTEGER,
 ) {
   const Context =
@@ -259,39 +273,95 @@ export function createStandaloneSoundtrack(
   let disposed = false,
     running = false,
     attempt = 0;
-  const transport = createSoundtrackTransport(ctx, gain, mood, length, () => {
+  let watchdog: ReturnType<typeof setInterval> | undefined;
+  const clearWatchdog = () => {
+    if (watchdog !== undefined) clearInterval(watchdog);
+    watchdog = undefined;
+  };
+  const interrupt = (failed = false) => {
     ++attempt;
     running = false;
-    onInterrupted();
-  });
-  const onState = () => {
-    if (running && ctx.state !== "running") {
-      running = false;
-      ++attempt;
-      transport.pause(true);
-      onInterrupted();
+    clearWatchdog();
+    transport.pause(true);
+    onInterrupted(failed);
+  };
+  const transport = createSoundtrackTransport(ctx, gain, mood, length, () => {
+    interrupt();
+  }, true);
+
+  // Invoke resume directly inside the user's tap. A suspended/interrupted
+  // WebKit context can leave resume() pending indefinitely; don't report
+  // playback until both the context and the original PCM source are ready.
+  const ensureRunning = async () => {
+    if (ctx.state === "running") return;
+    if (ctx.state === "closed") throw new Error("Music session closed.");
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        ctx.resume(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error("Music could not unlock.")), 4000);
+        }),
+      ]);
+      if ((ctx.state as AudioContextState) !== "running") throw new Error("Music could not unlock.");
+    } finally {
+      clearTimeout(timeout);
     }
   };
+  const onState = () => {
+    if (running && ctx.state !== "running") interrupt(true);
+  };
   ctx.addEventListener?.("statechange", onState);
+  const monitorPlayback = () => {
+    clearWatchdog();
+    let previousPosition = transport.position();
+    let stalledChecks = 0;
+    watchdog = setInterval(() => {
+      if (!running || disposed) return;
+      if (ctx.state !== "running" || !transport.isActive()) {
+        interrupt(true);
+        return;
+      }
+      const position = transport.position();
+      if (position > previousPosition + 0.01) stalledChecks = 0;
+      else if (++stalledChecks >= 3) {
+        // A context can claim to be running even when its render clock has
+        // frozen. Reset instead of silently showing a working Pause button.
+        interrupt(true);
+        return;
+      }
+      previousPosition = position;
+    }, 1000);
+  };
   return {
     async play() {
-      if (disposed) return;
+      if (disposed) throw new Error("Music session closed.");
+      if (running) return;
       const id = ++attempt;
       transport.reserve();
-      if (ctx.state !== "running") await ctx.resume();
+      await ensureRunning();
+      if (id !== attempt || disposed) return;
+      // Keep unlocking and preparation separate. If iOS suspends while
+      // loading/decoding, recheck after preparation before scheduling audio.
+      await transport.prepare();
+      if (id !== attempt || disposed) return;
+      await ensureRunning();
       if (id !== attempt || disposed) return;
       await transport.play();
-      if (id === attempt && !disposed) {
-        running = true;
-        if (ctx.state !== "running") onState();
-      }
+      if (id !== attempt || disposed) return;
+      if (ctx.state !== "running" || !transport.isActive())
+        throw new Error("Music source did not start.");
+      running = true;
+      monitorPlayback();
     },
     pause() {
       ++attempt;
       running = false;
+      clearWatchdog();
       transport.pause();
     },
     setVolume(value: number) {
+      if (disposed) return;
       gain.gain.setTargetAtTime(Math.max(0, Math.min(1, value)), ctx.currentTime, 0.015);
     },
     stop() {
@@ -299,6 +369,7 @@ export function createStandaloneSoundtrack(
       disposed = true;
       ++attempt;
       running = false;
+      clearWatchdog();
       ctx.removeEventListener?.("statechange", onState);
       transport.stop();
       gain.disconnect();
