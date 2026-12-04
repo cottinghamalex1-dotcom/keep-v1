@@ -1,5 +1,5 @@
 import { parse, type Font, type Path } from "opentype.js";
-import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE, engravingFields, engravingFooter, type CardEngravingLayout } from "./keep-card-engraving";
+import { BASIC_CARD_LAYOUT, BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE, engravingFields, engravingFooter, type CardEngravingLayout } from "./keep-card-engraving";
 
 // ISO ID-1 nominal dimensions. Confirm the actual supplier's blank and NFC
 // keep-out region before engraving. All coordinates below are millimeters.
@@ -189,21 +189,21 @@ export function buildEngravingSvg(design: EngravingDesign, assets: EngravingAsse
     marginY = H * 0.08;
   const innerW = W - 2 * marginX,
     innerH = H - 2 * marginY;
-  // Match KeepCardFront's inset, logo proportions, grid and footer; Basic uses
-  // the larger centered logo positioning of KeepMiniCard and never includes personal text.
-  const logoW = isBasic ? W * 0.35 : innerW * 0.21;
+  // Basic uses the measured artwork proportions from the approved card reference.
+  // Signature retains the existing inset, logo proportions, grid and footer.
+  const logoW = isBasic ? W * BASIC_CARD_LAYOUT.logoWidthPercent / 100 : innerW * 0.21;
   const logoH = (logoW * 98.5) / 231.25;
   const logoX = isBasic ? (W - logoW) / 2 : marginX;
-  const logoY = isBasic ? H * 0.12 + (H * 0.25 - logoH) / 2 : marginY + innerW * 0.015;
+  const logoY = isBasic ? H * BASIC_CARD_LAYOUT.logoCenterYPercent / 100 - logoH / 2 : marginY + innerW * 0.015;
   paths.push(
     `<path fill-rule="evenodd" transform="translate(${format(logoX)} ${format(logoY)}) scale(${format(logoW / 231.25)})" d="${logoPath}"/>`,
   );
   bounds(logoX, logoY, logoX + logoW, logoY + logoH);
   // Permanent tap cue: same geometry as KeepTapPhoneIcon. Use filled outlines
   // rather than strokes, so a fill-engrave operation includes the entire mark.
-  const tapW = W * 0.048,
+  const tapW = W * (isBasic ? BASIC_CARD_LAYOUT.tapCanvasWidthPercent / 100 : 0.048),
     tapX = isBasic ? (W - tapW) / 2 : W - marginX - tapW,
-    tapY = isBasic ? H * 0.88 - tapW : marginY + innerH * 0.015;
+    tapY = isBasic ? H * BASIC_CARD_LAYOUT.tapCenterYPercent / 100 - tapW / 2 : marginY + innerH * 0.015;
   const tapScale = tapW / 32;
   const circle = (cx: number, cy: number, r: number) =>
     `M${cx + r} ${cy}A${r} ${r} 0 1 0 ${cx - r} ${cy}A${r} ${r} 0 1 0 ${cx + r} ${cy}Z`;
@@ -247,13 +247,17 @@ export function buildEngravingSvg(design: EngravingDesign, assets: EngravingAsse
     // Fixed brand inscription only. Center the actual outlined glyph bounds
     // on the card and never use personal opening or footer data for Basic.
     assertGlyphs(italic, BASIC_CARD_TAGLINE);
-    const size = W * BASIC_CARD_TAGLINE_SIZE / 100;
+    const nominalSize = W * BASIC_CARD_TAGLINE_SIZE / 100;
     const options = { kerning: true, letterSpacing: 0.01 };
+    const nominalBounds = italic.getPath(BASIC_CARD_TAGLINE, 0, 0, nominalSize, options).getBoundingBox();
+    // Match the visible glyph width in the reference (not a nominal font or text-box width).
+    const targetWidth = W * BASIC_CARD_LAYOUT.taglineWidthPercent / 100;
+    const size = nominalSize * targetWidth / (nominalBounds.x2 - nominalBounds.x1);
     const measured = italic.getPath(BASIC_CARD_TAGLINE, 0, 0, size, options).getBoundingBox();
     addText(italic.getPath(
       BASIC_CARD_TAGLINE,
       W / 2 - (measured.x1 + measured.x2) / 2,
-      H / 2 - (measured.y1 + measured.y2) / 2,
+      H * BASIC_CARD_LAYOUT.taglineCenterYPercent / 100 - (measured.y1 + measured.y2) / 2,
       size,
       options,
     ));
@@ -355,7 +359,7 @@ export function engravingFileName(
   variant: EngravingDesign["variant"],
   revision = "sample",
 ) {
-  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${variant === "basic" ? "3" : ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
+  return `keep-${order.replace(/[^a-zA-Z0-9_-]/g, "-").slice(0, 60)}-${variant}-v${variant === "basic" ? "4" : ENGRAVING_LAYOUT_VERSION}-${revision.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}.svg`;
 }
 export function downloadEngravingSvg(artwork: Artwork, name: string) {
   const url = URL.createObjectURL(new Blob([artwork.svg], { type: "image/svg+xml;charset=utf-8" }));

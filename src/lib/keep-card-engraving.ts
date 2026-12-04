@@ -1,6 +1,16 @@
 /** The fixed, non-personalized inscription on every Basic physical card. */
 export const BASIC_CARD_TAGLINE = "Some things are worth keeping.";
-export const BASIC_CARD_TAGLINE_SIZE = 4.2; // percent of card width
+// Measured on Alex's approved Basic card reference on December 4, 2026.
+export const BASIC_CARD_LAYOUT = {
+  logoWidthPercent: 17,
+  logoCenterYPercent: 16.5,
+  taglineWidthPercent: 56.3,
+  taglineCenterYPercent: 49.6,
+  tapCanvasWidthPercent: 4.8, // visible outer circle is 4.67% of card width
+  tapCenterYPercent: 84.1,
+} as const;
+// Matching CSS font size; the physical export fits the exact outlined glyph width.
+export const BASIC_CARD_TAGLINE_SIZE = 4.17; // percent of card width
 
 /** Keep the original To/From/Date positions stable for existing films and links.
  * The optional layout adds a title and controls only the physical card order. */

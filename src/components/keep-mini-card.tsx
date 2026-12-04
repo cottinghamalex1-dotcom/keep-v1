@@ -1,4 +1,4 @@
-import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE } from "@/lib/keep-card-engraving";
+import { KeepBasicCardArtwork } from "@/components/keep-basic-card-artwork";
 import { KeepTapPhoneIcon } from "@/components/keep-tap-phone-icon";
 
 type KeepMiniCardProps = {
@@ -22,20 +22,22 @@ export function KeepMiniCard({ variant, className = "" }: KeepMiniCardProps) {
     >
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(142deg,rgba(255,255,255,.10),transparent_28%,rgba(255,255,255,.015)_70%,rgba(255,255,255,.05))]" />
       <div aria-hidden="true" className="pointer-events-none absolute inset-[3px] rounded-[5px] border border-white/[.06]" />
-      <img
-        src="/brand/keep-wordmark-ivory.svg"
-        alt=""
-        aria-hidden="true"
-        className={`absolute top-[12%] h-[25%] w-[35%] object-contain ${engraved ? "left-[9%] object-left" : "left-1/2 -translate-x-1/2 object-center"}`}
-      />
       {engraved ? (
-        <span aria-hidden="true" className="absolute top-[45%] left-[9%] font-display text-[8px] italic leading-none text-[#D9CFC2] sm:text-[10px]">
-          With love
-        </span>
+        <>
+          <img
+            src="/brand/keep-wordmark-ivory.svg"
+            alt=""
+            aria-hidden="true"
+            className="absolute left-[9%] top-[12%] h-[25%] w-[35%] object-contain object-left"
+          />
+          <span aria-hidden="true" className="absolute top-[45%] left-[9%] font-display text-[8px] italic leading-none text-[#D9CFC2] sm:text-[10px]">
+            With love
+          </span>
+          <KeepTapPhoneIcon decorative className="pointer-events-none absolute top-[12%] right-[8%] w-[4.8%] text-[#D9CFC2]" />
+        </>
       ) : (
-        <span aria-hidden="true" className="absolute left-[8%] right-[8%] top-1/2 -translate-y-1/2 text-center font-normal italic leading-none tracking-[.01em] text-[#F1EBE3]" style={{ fontFamily: '"Keep Film Playfair", Georgia, serif', fontSize: `${BASIC_CARD_TAGLINE_SIZE}cqw` }}>{BASIC_CARD_TAGLINE}</span>
+        <KeepBasicCardArtwork decorative />
       )}
-      <KeepTapPhoneIcon decorative className={`pointer-events-none absolute w-[4.8%] text-[#D9CFC2] ${engraved ? "top-[12%] right-[8%]" : "bottom-[12%] left-1/2 -translate-x-1/2"}`} />
     </div>
   );
 }

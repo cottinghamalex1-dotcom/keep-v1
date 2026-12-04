@@ -10,7 +10,7 @@ import {
   TEST_CARD,
   engravingFileName,
 } from "@/lib/keep-engraving-svg";
-import { BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE } from "@/lib/keep-card-engraving";
+import { BASIC_CARD_LAYOUT, BASIC_CARD_TAGLINE, BASIC_CARD_TAGLINE_SIZE } from "@/lib/keep-card-engraving";
 import { cardQuantities, sameOrderArtwork, type OrderArtwork } from "@/lib/keep-admin-engraving";
 import type { Fulfillment, Purchase } from "@/lib/keep-commerce-client";
 
@@ -57,26 +57,36 @@ describe("physical engraving SVG", () => {
     expect(a.svg).toBe(buildEngravingSvg({ ...TEST_CARD, variant: "basic" }, assets).svg);
     const paths = xml(a.svg).querySelectorAll("path");
     expect(paths).toHaveLength(7);
-    const size = CARD_WIDTH_MM * BASIC_CARD_TAGLINE_SIZE / 100;
+    const nominalSize = CARD_WIDTH_MM * BASIC_CARD_TAGLINE_SIZE / 100;
     const options = { kerning: true, letterSpacing: 0.01 };
+    const nominal = assets.italic.getPath(BASIC_CARD_TAGLINE, 0, 0, nominalSize, options).getBoundingBox();
+    const size = nominalSize * (CARD_WIDTH_MM * BASIC_CARD_LAYOUT.taglineWidthPercent / 100) / (nominal.x2 - nominal.x1);
     const b = assets.italic.getPath(BASIC_CARD_TAGLINE, 0, 0, size, options).getBoundingBox();
     const expected = assets.italic.getPath(
       BASIC_CARD_TAGLINE,
       CARD_WIDTH_MM / 2 - (b.x1 + b.x2) / 2,
-      CARD_HEIGHT_MM / 2 - (b.y1 + b.y2) / 2,
+      CARD_HEIGHT_MM * BASIC_CARD_LAYOUT.taglineCenterYPercent / 100 - (b.y1 + b.y2) / 2,
       size, options,
     );
+    const visible = expected.getBoundingBox();
+    expect(visible.x2 - visible.x1).toBeCloseTo(48.1928, 3);
+    expect((visible.x1 + visible.x2) / 2).toBeCloseTo(42.8, 3);
+    expect((visible.y1 + visible.y2) / 2).toBeCloseTo(53.98 * 0.496, 3);
     expect(paths[6]?.getAttribute("d")).toBe(expected.toPathData(4));
     expect(a.svg).not.toContain("PRIVATE");
-    expect(engravingFileName("ORDER", "basic")).toContain("-basic-v3-");
+    expect(engravingFileName("ORDER", "basic")).toContain("-basic-v4-");
     const logoTransform = paths[0]?.getAttribute("transform") ?? "";
     const tapTransform = xml(a.svg).querySelector("g")?.getAttribute("transform") ?? "";
     const logoCoords = logoTransform.match(/translate\(([\d.]+) ([\d.]+)\)/);
     const tapCoords = tapTransform.match(/translate\(([\d.]+) ([\d.]+)\)/);
-    expect(Number(logoCoords?.[1])).toBeCloseTo(CARD_WIDTH_MM * 0.325, 4);
-    expect(Number(logoCoords?.[2])).toBeLessThan(CARD_HEIGHT_MM / 2);
+    const logoWidth = 14.552;
+    const logoHeight = logoWidth * 98.5 / 231.25;
+    const logoScale = Number(logoTransform.match(/scale\(([\d.]+)\)/)?.[1]);
+    expect(logoScale * 231.25).toBeCloseTo(logoWidth, 3);
+    expect(Number(logoCoords?.[1])).toBeCloseTo((CARD_WIDTH_MM - logoWidth) / 2, 4);
+    expect(Number(logoCoords?.[2]) + logoHeight / 2).toBeCloseTo(CARD_HEIGHT_MM * 0.165, 4);
     expect(Number(tapCoords?.[1])).toBeCloseTo(CARD_WIDTH_MM * (1 - 0.048) / 2, 4);
-    expect(Number(tapCoords?.[2])).toBeCloseTo(CARD_HEIGHT_MM * 0.88 - CARD_WIDTH_MM * 0.048, 4);
+    expect(Number(tapCoords?.[2]) + CARD_WIDTH_MM * 0.048 / 2).toBeCloseTo(CARD_HEIGHT_MM * 0.841, 4);
   });
   it("preserves the footer geometry exactly when the opening message is toggled", () => {
     const off = xml(buildEngravingSvg({ ...TEST_CARD, showOpeningMessage: false }, assets).svg);
