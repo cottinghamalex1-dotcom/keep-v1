@@ -124,6 +124,58 @@ describe("inline editor full-film transport", () => {
     expect(audio.currentTime).toBeCloseTo(10.02);
   });
 
+  it("paints fractional scrubber progress on animation frames without waiting for native timeupdate or route renders", async () => {
+    const { audio } = await openEditor();
+    const scrubber = screen.getByRole("slider", { name: "Seek through your Keep" }) as HTMLInputElement;
+    vi.useFakeTimers();
+    fireEvent.change(scrubber, { target: { value: "12" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Play preview" })); });
+    for (const time of [12.02, 12.04, 12.06, 12.08, 12.10, 12.12, 12.14, 12.16, 13, 14, 15]) {
+      audio.currentTime = time;
+      // Safari may dispatch timeupdate infrequently. The native clock is
+      // still sampled every paint, including between editor state commits.
+      act(() => vi.advanceTimersByTime(20));
+      expect(Number(scrubber.value)).toBeCloseTo(time, 2);
+    }
+    expect(screen.getByLabelText("Preview playback")).toHaveTextContent("0:15 / 0:30");
+
+    // Genuine buffering must not make a synthetic clock run ahead.
+    fireEvent.waiting(audio);
+    act(() => vi.advanceTimersByTime(500));
+    expect(scrubber).toHaveValue("15");
+
+    // A pause and manual seek take effect immediately, with no stale repaint.
+    fireEvent.click(screen.getByRole("button", { name: "Pause preview" }));
+    fireEvent.change(scrubber, { target: { value: "4.25" } });
+    act(() => vi.advanceTimersByTime(100));
+    expect(audio.currentTime).toBe(4.25);
+    expect(scrubber).toHaveValue("4.25");
+    expect(screen.getByLabelText("Preview playback")).toHaveTextContent("0:04 / 0:30");
+  });
+
+  it("defaults new Keeps to one-line short captions", async () => {
+    const fresh = project();
+    expect(fresh.captionLines).toBe(1);
+    expect(fresh.captionWordsPerCue).toBe(3);
+    const { tools } = await openEditor(fresh);
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    fireEvent.click(within(tools).getByRole("button", { name: "Captions" }));
+    fireEvent.click(screen.getByText("More caption tools"));
+    expect(screen.getByRole("combobox", { name: "Maximum caption lines" })).toHaveValue("1");
+    expect(screen.getByRole("button", { name: "Short", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  });
+
+  it("preserves explicit saved caption line and length choices", async () => {
+    const old = { ...project(), captionLines: 3, captionWordsPerCue: 8 };
+    const reopened = await openEditor(old);
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    fireEvent.click(within(reopened.tools).getByRole("button", { name: "Captions" }));
+    fireEvent.click(screen.getByText("More caption tools"));
+    expect(screen.getByRole("combobox", { name: "Maximum caption lines" })).toHaveValue("3");
+    expect(screen.getByRole("button", { name: "Long", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("uses the actual recording duration rather than prematurely ending on stale saved timing", async () => {
     const saved = project();
     saved.finalVoiceRecording = { ...saved.finalVoiceRecording!, durationSec: 12 };
