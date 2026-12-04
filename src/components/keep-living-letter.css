@@ -208,3 +208,41 @@
   .keep-living-letter__play { width: 52px; height: 52px; }
   .keep-living-letter--intro .keep-living-letter__play { width: 60px; height: 60px; }
 }
+
+@font-face {
+  font-family: "Keep Signature";
+  src: url("/fonts/Allura-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* The sign-off looks like a personal handwritten letter, not the body text.
+   Let each connected word reveal in place, with space for its ink flourish. */
+.keep-living-letter__signature {
+  margin: 1.35em 0 .3em;
+  font-family: "Keep Signature", "Snell Roundhand", "Segoe Script", cursive;
+  color: #E9D7BF;
+  font-size: clamp(38px, 10vw, 54px);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: 0;
+  overflow-wrap: normal;
+}
+.keep-living-letter__signature-line {
+  margin: .12em 0;
+}
+.keep-living-letter__signature-ink {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  animation: keep-signature-write linear both;
+  clip-path: inset(-.25em 110% -.25em -.15em);
+}
+@keyframes keep-signature-write {
+  from { clip-path: inset(-.25em 110% -.25em -.15em); }
+  to { clip-path: inset(-.25em -.15em -.25em -.15em); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .keep-living-letter__signature-ink { animation: none; clip-path: none; }
+}

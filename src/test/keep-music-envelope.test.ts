@@ -60,3 +60,14 @@ it.each([0.8, 2.8, 7.5, 14])("eases through the voice handoff without gain jumps
     expect(points.find(([time]) => time === e.voiceEnd)?.[1]).toBe(under);
   }
 });
+
+it("extends only Hear's musical tail without changing the rise or spoken-word timing", () => {
+  const tail = 9;
+  const standard = musicEnvelope(2.8, 55);
+  const hear = musicEnvelope(2.8, 55, 2.5, 3, tail);
+  expect(hear.voiceEnd).toBe(standard.voiceEnd);
+  expect(hear.outroRise).toBe(standard.outroRise);
+  expect(hear.outroFadeStart).toBeGreaterThan(standard.outroFadeStart);
+  expect(hear.outroEnd).toBeCloseTo(hear.voiceEnd + tail);
+  expect(musicGainPoints(2.8, 55, .24, .07, .24, 2.5, 3, tail).at(-1)).toEqual([hear.outroEnd, 0]);
+});

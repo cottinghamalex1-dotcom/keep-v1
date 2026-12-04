@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import { KeepPublishedExperience } from "@/components/keep-published-experience";
 import { newProject } from "@/lib/keep-project";
+import { hearSignatureWritingSeconds, HEAR_SIGNATURE_HOLD_SECONDS } from "@/lib/keep-immersive-reading";
 import type { PublishedProject } from "@/lib/keep-publish";
 
 const props = {
@@ -16,7 +17,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new Error("NotAllowedError"));
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
 
 describe("personal Keep cover on repeat visits", () => {
   it("keeps the first-open cinematic invitation, with discreet access to all modes before any playback", async () => {
@@ -122,7 +123,11 @@ describe("personal Keep cover on repeat visits", () => {
     expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Hear their words" }));
+    vi.useFakeTimers();
     fireEvent.ended(container.querySelector("audio")!);
+    expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
+    act(() => vi.advanceTimersByTime((hearSignatureWritingSeconds(props.from) + HEAR_SIGNATURE_HOLD_SECONDS) * 1000));
+    vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
     expect(screen.getByRole("button", { name: "Read their letter" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();

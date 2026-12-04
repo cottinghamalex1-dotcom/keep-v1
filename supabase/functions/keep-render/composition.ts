@@ -80,7 +80,7 @@ export const KEEP_MUSIC_LEAD_SECONDS = 2.8;
 export const KEEP_MUSIC_TAIL_SECONDS = 6.5;
 export const LEGACY_KEEP_MUSIC_TAIL_SECONDS = 4.5;
 
-export function musicEnvelope(introSeconds: number, voiceDuration: number, fadeInSeconds = 2.5, fadeOutSeconds = 3) {
+export function musicEnvelope(introSeconds: number, voiceDuration: number, fadeInSeconds = 2.5, fadeOutSeconds = 3, tailSeconds = KEEP_MUSIC_TAIL_SECONDS) {
   const intro = Math.max(0, introSeconds);
   const voiceEnd = intro + Math.max(1, voiceDuration);
   return {
@@ -90,16 +90,16 @@ export function musicEnvelope(introSeconds: number, voiceDuration: number, fadeI
     voiceStart: intro,
     voiceEnd,
     outroRise: voiceEnd + 0.72,
-    outroFadeStart: voiceEnd + Math.max(0.8, KEEP_MUSIC_TAIL_SECONDS - Math.max(1.1, Math.min(3.7, fadeOutSeconds))),
-    outroEnd: voiceEnd + KEEP_MUSIC_TAIL_SECONDS,
+    outroFadeStart: voiceEnd + Math.max(0.8, tailSeconds - Math.max(1.1, Math.min(3.7, fadeOutSeconds))),
+    outroEnd: voiceEnd + tailSeconds,
   };
 }
 
 /** Sample a raised-cosine ramp so both playback and MP4 rendering use
  * gently eased, continuous gain at the narration handoff. The soundtrack
  * remains one uninterrupted source; only its amplitude changes. */
-export function musicGainPoints(introSeconds: number, voiceDuration: number, level: number, under: number, outro: number, fadeIn?: number, fadeOut?: number): Array<[number, number]> {
-  const e = musicEnvelope(introSeconds, voiceDuration, fadeIn, fadeOut);
+export function musicGainPoints(introSeconds: number, voiceDuration: number, level: number, under: number, outro: number, fadeIn?: number, fadeOut?: number, tailSeconds = KEEP_MUSIC_TAIL_SECONDS): Array<[number, number]> {
+  const e = musicEnvelope(introSeconds, voiceDuration, fadeIn, fadeOut, tailSeconds);
   const points: Array<[number, number]> = [[0, 0], [e.introPeak, level], [e.duckStart, level]];
   const steps = 16;
   for (let step = 1; step <= steps; step++) {

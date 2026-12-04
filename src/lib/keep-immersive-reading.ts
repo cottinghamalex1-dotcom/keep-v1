@@ -151,6 +151,33 @@ function alignedScriptBreaks(script: string[], breaks: number[], spoken: LetterW
   return breaks.map(index => map[index] ?? m);
 }
 
+function groupSentences(words: LetterWord[], breaks: Set<number>): LetterWord[][] {
+  const groups: LetterWord[][] = [];
+  let passage: LetterWord[] = [];
+  words.forEach((word, index) => {
+    if (passage.length && breaks.has(index)) {
+      groups.push(passage);
+      passage = [];
+    }
+    passage.push(word);
+  });
+  if (passage.length) groups.push(passage);
+  return groups;
+}
+
+/** The actual sender attribution is supplied by the published Keep.
+ * Format the app's ampersand-joined contributors as a letter sign-off. */
+export function hearSignature(from: string): string {
+  const names = from.trim().replace(/\s+/gu, " ").split(/\s+&\s+/u).filter(Boolean);
+  if (names.length < 2) return names[0] ?? "";
+  return names.slice(0, -1).join(", ") + " and " + names.at(-1);
+}
+
+export const HEAR_SIGNATURE_HOLD_SECONDS = 5;
+export function hearSignatureWritingSeconds(signature: string): number {
+  return Math.max(2.4, Math.min(5.5, (Array.from(signature).length + 10) * .09));
+}
+
 /**
  * Build one continuous letter from the original timed speech. A caption cue
  * may cover a phrase rather than individual words; distribute its words
@@ -180,8 +207,8 @@ export function makeTimedLetter(
   if (!corrected.length) {
     const groups = paragraphs.map(split).filter(words => words.length);
     const total = groups.reduce((sum, words) => sum + words.length, 0);
-    // Retain the authored paragraph layout, using actual take boundaries for
-    // older recordings without captions whenever those boundaries are saved.
+    // Keep actual take boundaries for timing, but don't assume the stored
+    // paragraphs are complete sentences: older Keeps can store cue fragments.
     const anchors = [{word:0,time:0}, ...(handoffs.length === script.breaks.length
       ? script.breaks.map((word,i) => ({word,time:handoffs[i]!})) : []), {word:total,time:seconds}];
     const at = (offset: number) => {
@@ -192,19 +219,15 @@ export function makeTimedLetter(
     };
     const names = new Map([[0, script.firstName], ...script.breaks.map((word,i) => [word, script.turnNames[i]!] as [number, string])]);
     let count = 0;
-    return groups.map(words => {
+    const fallback = groups.flatMap(words => {
       const speakerName = names.get(count);
       const start = at(count);
       count += words.length;
       const passage = timed(words, start, at(count));
       if (speakerName && passage[0]) passage[0].speakerName = speakerName;
       return passage;
-    }).flatMap(passage => {
-      // Preserve the original estimated word times, even when one authored
-      // paragraph becomes several separate sentences.
-      const breaks = sentenceBreaks(passage.map(word => word.text));
-      return [0, ...breaks].map((start, i) => passage.slice(start, breaks[i] ?? passage.length));
     });
+    return groupSentences(fallback, new Set([...script.breaks, ...sentenceBreaks(script.words)]));
   }
 
   const words = corrected.flatMap(cue => {
@@ -226,7 +249,7 @@ export function makeTimedLetter(
       const authored = normalizedWord(script.words[scriptIndex] ?? "");
       return !!authored && authored === normalizedWord(words[spokenIndex]?.text ?? "");
     };
-    if (matches(offset, index) && (matches(offset - 1, index - 1) || matches(offset + 1, index + 1))) {
+    if (matches(offset, index) && matches(offset - 1, index - 1)) {
       sentenceBoundaries.add(index);
     }
   });
@@ -257,17 +280,7 @@ export function makeTimedLetter(
     });
   }
 
-  const letter: LetterWord[][] = [];
-  let passage: LetterWord[] = [];
-  for (const [index, word] of words.entries()) {
-    if ((boundaries.has(index) || sentenceBoundaries.has(index)) && passage.length) {
-      letter.push(passage);
-      passage = [];
-    }
-    passage.push(word);
-  }
-  if (passage.length) letter.push(passage);
-  return letter;
+  return groupSentences(words, new Set([...boundaries, ...sentenceBoundaries]));
 }
 
 /** A seek, pause, or buffering state is always derived from the voice clock. */
