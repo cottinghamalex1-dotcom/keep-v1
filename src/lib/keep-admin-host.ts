@@ -14,6 +14,6 @@ export function adminHostResponse(request: Request): Response | null {
   if (isAdminPath) return null;
   if (url.pathname === "/") return Response.redirect(ADMIN_URL, 302);
   // Production assets are normally served before the server entry; allow only known static assets.
-  if (/^\/(?:assets|fonts)\//.test(url.pathname) || ["/favicon.svg", "/robots.txt"].includes(url.pathname)) return null;
+  if (/^\/(?:assets|fonts)\//.test(url.pathname) || ["/favicon.svg", "/robots.txt", "/brand/keep-wordmark.svg"].includes(url.pathname)) return null;
   return Response.redirect(ADMIN_URL, 302);
 }

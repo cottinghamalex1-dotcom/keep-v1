@@ -5,6 +5,7 @@ import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirect
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
+import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { KeepAdminEngraving, KeepAdminEngravingTest } from "@/components/keep-admin-engraving";
@@ -254,24 +255,17 @@ function KeepAdmin() {
   ];
   const visibleOrders = queue.filter(row => [row.order_reference, row.shipping_email, row.recipient_name, purchases.find(p => p.id === row.purchase_id)?.purchaser_email].some(v => String(v ?? "").toLowerCase().includes(orderSearch.trim().toLowerCase())));
 
-  return <main className="keep-admin">
+  return <main className={gate === "ready" ? "keep-admin" : "keep-admin keep-admin--auth"}>
     <div className="keep-admin-shell">
       <header className="keep-admin-header">
-        <div className="keep-admin-brand" aria-label="Keep Admin">Keep <span className="keep-admin-brand-tag">Admin</span></div>
-        {gate === "ready" ? <button type="button" className="keep-admin-return" disabled={!!working} onClick={logout}><LogOut size={16} aria-hidden="true"/> Sign out</button> : <span className="keep-admin-return"><LockKeyhole size={15} aria-hidden="true"/> Private workspace</span>}
+        <div className="keep-admin-brand" aria-label="Keep Admin">
+          <span className="keep-wordmark" aria-hidden="true">Keep</span>
+          <span className="keep-admin-brand-tag">Admin</span>
+        </div>
+        {gate === "ready" ? <button type="button" className="keep-admin-button keep-admin-sign-out" disabled={!!working} onClick={logout}><LogOut size={16} aria-hidden="true"/> Sign out</button> : <span className="keep-admin-secure-badge"><LockKeyhole size={13} strokeWidth={1.7} aria-hidden="true"/> Private access</span>}
       </header>
-      {gate !== "ready" ? <section className="keep-admin-gate keep-admin-panel">
-        <span className="keep-admin-icon"><LockKeyhole aria-hidden="true" size={23}/></span>
-        <h1>{gate === "checking" ? "Checking secure access…" : gate === "login" ? "Admin sign in required" : "Admin access unavailable"}</h1>
-        <p>{gate === "login" ? "Sign in with your authorized administrator credentials. This workspace is separate from My Keeps." : "Only a verified, approved Keep administrator can view customer data."}</p>
-        {error && <p role="alert" className="keep-admin-error">{error}</p>}
-        {gate === "login" && <form className="keep-admin-login" onSubmit={e => void login(e)}>
-          <label className={label}>Administrator email<input className={control} type="email" name="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required disabled={signingIn}/></label>
-          <label className={label}>Password<input className={control} type="password" name="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={signingIn}/></label>
-          <button className="keep-admin-button keep-admin-button--primary" type="submit" disabled={signingIn}>{signingIn ? "Signing in…" : "Sign in to Admin"}</button>
-        </form>}
-        {gate === "denied" && <button className="keep-admin-button keep-admin-button--primary" type="button" onClick={logout}>Return to admin sign in</button>}
-      </section> : <>
+      {gate !== "ready" ? <KeepAdminSignIn gate={gate} email={email} password={password} busy={signingIn} error={error}
+        onEmailChange={setEmail} onPasswordChange={setPassword} onSubmit={e => void login(e)} onReturn={logout}/> : <>
         <div className="keep-admin-heading">
           <div>
             <h1>Admin Dashboard</h1>
