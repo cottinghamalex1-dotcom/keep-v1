@@ -46,6 +46,8 @@ import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepVoiceTransition } from "@/components/keep-voice-transition";
 import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
+import { KeepEditorQualityDialog } from "@/components/keep-editor-quality-dialog";
+import { repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
@@ -400,6 +402,8 @@ function KeepApp() {
   const [orphanVoices, setOrphanVoices] = useState<{id:string;size:number;mimeType:string;recordedAt:number}[]>([]);
   const [recoveryPreview, setRecoveryPreview] = useState<{id:string;url:string;blob:Blob;durationSec:number}|null>(null);
   const [captionSyncing, setCaptionSyncing] = useState(false);
+  const [editorQualityOpen, setEditorQualityOpen] = useState(false);
+  const editorQualityContinuing = useRef(false);
   const [captionSyncError, setCaptionSyncError] = useState(false);
   const [captionSyncErrorMessage, setCaptionSyncErrorMessage] = useState("");
   const [captionSyncProgress, setCaptionSyncProgress] = useState<{completed: number; total: number} | null>(null);
@@ -1383,7 +1387,7 @@ function KeepApp() {
   // when the exact saved draft is idle, and only once per request.
   const redoReady = hydrated && !viewingDemo && screen==="editor" && isTogether && project.voiceRecordingLocation==="remote" &&
     !!project.publicationId && !!rec?.audioId && groupReady && project.groupVoiceSignature===groupSignature &&
-    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy;
+    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy && !editorQualityOpen;
   const redoReadyRef=useRef(false);
   redoReadyRef.current=redoReady;
   const requestRedo=async(contributorId:string)=>{
@@ -2581,20 +2585,20 @@ function KeepApp() {
       toast.info((mediaImportLock.current || mediaPendingError) ? "Finish adding your photos and videos before continuing." : "Keep is still syncing your captions.");
       return;
     }
-    // A published Keep may contain clips saved under earlier video rules.
-    // Preserve their framing when revisiting final touches; newly uploaded
-    // long clips still enter framing review directly from the import flow.
-    if (!project.publicationToken && personalMedia.some(needsKeepVideoTrim)) {
-      toast.info("Choose your favorite 3–5 seconds of each longer video before saving.");
-      beginFramingReview("editor");
-      return;
-    }
-    if(isTogether && project.voiceRecordingLocation==="remote" && (!rec?.audioUrl || !groupReady || project.groupVoiceSignature!==groupSignature)){
-      toast.info("Collect and combine all remote recordings before finishing this Keep.");
-      setReturnToEditorAfterRecording(true);
-      go("remoteInvite");
-      return;
-    }
+    setEditorPlaying(false);
+    cancelEditorIntro();
+    clearEditorOutro();
+    editorAudioRef.current?.pause();
+    void editorMixRef.current?.pause().catch(() => undefined);
+    stopMusicSample(); stopVoiceSample(); setMusicSampling("");
+    setPhotoTransitionPreview(null);
+    editorQualityContinuing.current = false;
+    setEditorQualityOpen(true);
+  };
+  const approveEditorQuality = () => {
+    if (editorQualityContinuing.current || redoImporting || mediaImportLock.current || mediaPendingError || captionSyncing || project.restoreIncomplete || (isTogether && (!groupReady || project.groupVoiceSignature !== groupSignature)) || blockTierViolation(project)) return;
+    editorQualityContinuing.current = true;
+    setEditorQualityOpen(false);
     const next = tier!=="basic" && !project.publicationToken && !project.cardEngravingLayout && !engraving[0]?.trim()
       ? { ...project, cardEngraving: [(name || "YOUR KEEP").toUpperCase(), engraving[1] || "", engraving[2] || ""], cardEngravingLayout: engravingLayout() }
       : project;
@@ -2604,6 +2608,46 @@ function KeepApp() {
     // final words and physical card before saving its next revision.
     setPublishError("");
     go("card");
+  };
+  const repairEditorIssue = async (issue: QualityIssue): Promise<boolean> => {
+    if (!issue.fix) return false;
+    if (issue.fix === "captions") {
+      const synced = await retryCaptionSync(true);
+      if (synced) { flushSync(() => { setCaptionSyncError(false); setPublishError(""); }); seekEditor(0, true); }
+      return synced;
+    }
+    if (issue.fix === "restore") {
+      const latest = mediaProject.current;
+      const session = await activeKeepSession();
+      if (!session) throw new Error("Sign in again to restore your original files.");
+      if (latest.draftOwnerId && latest.draftOwnerId !== session.user.id) throw new Error("Sign in to the account that owns this Keep.");
+      // Force a fresh private recovery for the affected source, not a new
+      // upload or a substitute. Recovery keeps all original source IDs.
+      const targets = new Set(latest.memories.filter(m => (issue.momentIds ?? [issue.momentId]).includes(m.id)).map(m => m.blobId ?? m.id));
+      const reset = (m: MediaItem) => targets.has(m.blobId ?? m.id) ? { ...m, url: "" } : m;
+      const candidate: KeepProject = { ...latest, memories: latest.memories.map(reset), ...(latest.selfieBaseMedia ? { selfieBaseMedia: latest.selfieBaseMedia.map(reset) } : {}), ...(latest.selfieVideos ? { selfieVideos: latest.selfieVideos.map(reset) } : {}),
+        finalVoiceRecording: issue.category === "Voice" && latest.finalVoiceRecording ? { ...latest.finalVoiceRecording, audioUrl: undefined } : latest.finalVoiceRecording };
+      const restored = await retryMissingCloudMedia(candidate, session);
+      if (!mediaMounted.current || mediaProject.current.publicationId !== latest.publicationId) return false;
+      if (restored.restoreIncomplete) throw new Error("Some original files still couldn't be recovered. Your saved Keep is safe; try again or review the affected moment.");
+      flushSync(() => setProject(previous => ({ ...previous, memories: restored.memories, selfieBaseMedia: restored.selfieBaseMedia ?? [], selfieVideos: restored.selfieVideos ?? [], finalVoiceRecording: restored.finalVoiceRecording, voiceParts: restored.voiceParts ?? [], interviewAnswers: restored.interviewAnswers, restoreIncomplete: false, restoreMissingCount: 0 })));
+      setCloudSyncAllowed(true);
+      return true;
+    }
+    flushSync(() => setProject(previous => repairEditorQuality(previous, issue.fix!)));
+    return true;
+  };
+  const reviewEditorIssue = (issue: QualityIssue) => {
+    setEditorQualityOpen(false);
+    if (issue.id === "trim-required" || issue.id === "video-trim") { beginFramingReview("editor"); return; }
+    if (issue.id === "group-voice" || (issue.category === "Voice" && issue.id === "voice-missing")) {
+      if (isTogether && project.voiceRecordingLocation === "remote") { setReturnToEditorAfterRecording(true); go("remoteInvite"); return; }
+      if (issue.id === "group-voice") { rerecordFromEditor(); return; }
+    }
+    const panel = issue.momentId ? "Memories" : issue.category;
+    setEditorPanel(panel); setEditorExpanded(true);
+    const index = project.memories.findIndex(m => m.id === issue.momentId);
+    if (index >= 0) { setFrame(index); seekEditor(sceneSeekTime(project.memories,index,editorDuration), true); }
   };
   const totalSec = rec?.durationSec ?? 150;
 
@@ -3314,7 +3358,7 @@ function KeepApp() {
           <Button variant="bare" size="icon" aria-label="Undo" disabled={!undoPast.current.length} onClick={() => stepHistory("undo")}><Undo2 className="size-4" /></Button>
           <Button variant="bare" size="icon" aria-label="Redo" disabled={!undoFuture.current.length} onClick={() => stepHistory("redo")}><Redo2 className="size-4" /></Button>
           <Button variant="bare" size="sm" className="keep-studio-header__preview" aria-label="Preview" disabled={busy || publishing} onClick={openCreatorPreview}>Preview</Button>
-          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={!!project.restoreIncomplete || publishing || busy || captionSyncing || redoImporting} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : null}</Button>
+          <Button variant="keep" size="sm" className="keep-studio-header__done" disabled={restoreRetrying || publishing || busy || captionSyncing || redoImporting} onClick={toCard}>{publishing ? "Saving…" : busy ? "Adding…" : captionSyncing ? "Syncing…" : project.publicationToken ? "Final touches" : "Done"} {publishing || busy || captionSyncing ? <Loader2 className="size-4 animate-spin" /> : null}</Button>
         </div>
       </div>
 
@@ -3554,6 +3598,8 @@ function KeepApp() {
       {redoImporting&&<p role="status" className="px-4 py-2 text-xs text-[#D7C2A6]">Adding a replacement recording and rebuilding the voice timeline…</p>}
 
       </div>
+      {editorQualityOpen && <KeepEditorQualityDialog getProject={() => mediaProject.current} captionFailed={captionSyncError} groupValid={!isTogether || (groupReady && project.groupVoiceSignature === groupSignature)}
+        onFix={repairEditorIssue} onReview={reviewEditorIssue} onContinue={approveEditorQuality} onClose={() => setEditorQualityOpen(false)} />}
       <nav className="keep-studio-tools keep-studio-tools--full" aria-label="Editing tools">
         {([{ panel: "Memories", label: "Photos", Icon: Images }, { panel: "Captions", label: "Captions", Icon: MessageCircle }, { panel: "Music", label: "Music", Icon: Music2 }, { panel: "Voice", label: "Voice", Icon: Mic }, { panel: "Style", label: "Style", Icon: Sparkles }] as const).map(({ panel, label, Icon }) => <button key={label} type="button" aria-pressed={editorPanel === panel} onClick={() => {
           stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false);

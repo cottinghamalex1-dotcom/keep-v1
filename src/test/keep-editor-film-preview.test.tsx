@@ -6,6 +6,14 @@ import { Route } from "@/routes/index";
 
 const { loadEditableKeep } = vi.hoisted(() => ({ loadEditableKeep: vi.fn() }));
 
+vi.mock("@/lib/keep-editor-quality", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/keep-editor-quality")>();
+  return { ...actual, checkEditorQuality: (project: KeepProject, options: Parameters<typeof actual.checkEditorQuality>[1]) =>
+    actual.checkEditorQuality(project, { ...options, probes: {
+      media: async item => ({ width: 1080, height: 1920, duration: item.videoDurationSec ?? 15 }),
+      audio: async (_url, _signal, mood) => ({ duration: mood ? 180 : 10, rms: mood ? .04 : .2, quietRms: .1, clipped: false }),
+    } }) };
+});
 vi.mock("@/lib/keep-cloud", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/keep-cloud")>(),
   activeKeepSession: vi.fn(async () => ({ user: { id: "creator" } })),
@@ -140,7 +148,8 @@ describe("shared creator film preview", () => {
     expect(screen.queryByRole("textbox", { name: "Custom opening message" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Final touches" }));
     expect(screen.queryByRole("heading", { name: "Frame your moments." })).not.toBeInTheDocument();
-    expect(screen.getByRole("textbox", { name: "Custom opening message" })).toHaveValue(project.openingMessage);
+    expect(await screen.findByRole("dialog", { name: "Making sure your Keep is just right." })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Custom opening message" }, { timeout: 4000 })).toHaveValue(project.openingMessage);
     expect(screen.getByRole("textbox", { name: "Your closing line" })).toHaveValue(project.closingLine);
     expect(screen.getByRole("button", { name: "Save changes & continue" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go back" }));
