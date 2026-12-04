@@ -108,6 +108,42 @@ describe("inline editor full-film transport", () => {
     expect(within(editor).getByRole("slider", { name: "Caption size" })).toHaveValue("130");
   });
 
+  it("keeps the paused caption preview clear of playback and close controls at every caption position", async () => {
+    const { tools } = await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    fireEvent.click(within(tools).getByRole("button", { name: "Captions" }));
+    const canvas = document.querySelector(".keep-studio-canvas")!;
+    const editor = screen.getByRole("region", { name: "Caption editing" });
+    const slider = within(editor).getByRole("slider", { name: "Caption size" });
+    const play = screen.getByRole("button", { name: "Play video preview" });
+    const close = screen.getByRole("button", { name: "Hide editing tools" });
+    expect(canvas).not.toContainElement(play);
+    expect(canvas).not.toContainElement(close);
+    expect(canvas.querySelector("button")).toBeNull();
+
+    fireEvent.change(slider, { target: { value: "80" } });
+    const caption = canvas.querySelector<HTMLElement>(".keep-caption-visible")!;
+    expect(caption).toHaveTextContent("You are my best friend.");
+    expect(slider).toHaveValue("80");
+    fireEvent.change(slider, { target: { value: "130" } });
+    expect(slider).toHaveValue("130");
+    const captionPositions = new Set<string>();
+    for (const position of ["top", "middle", "bottom"]) {
+      const button = within(editor).getByRole("button", { name: position, exact: true });
+      fireEvent.click(button);
+      expect(button).toHaveAttribute("aria-pressed", "true");
+      expect(canvas).toContainElement(caption);
+      captionPositions.add(caption.parentElement!.style.top);
+      expect(canvas.querySelector("button")).toBeNull();
+    }
+    expect(captionPositions.size).toBe(3);
+    fireEvent.click(play);
+    expect(canvas).not.toContainElement(screen.getByRole("button", { name: "Pause video preview" }));
+    fireEvent.click(close);
+    expect(screen.queryByRole("region", { name: "Caption editing" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open editing tools" })).toBeInTheDocument();
+  });
+
   it("demonstrates the outgoing photo transition in place without playing or moving the film", async () => {
     const { tools, audio } = await openEditor();
     fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));

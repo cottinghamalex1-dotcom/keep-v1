@@ -2145,6 +2145,16 @@ function KeepApp() {
     if (editorPlaying) setEditorPlaying(false);
     else startEditorPreview();
   };
+  const toggleEditingTools = () => {
+    if (project.restoreIncomplete) return;
+    setEditorPlaying(false);
+    editorAudioRef.current?.pause();
+    stopMusicSample();
+    setMusicSampling("");
+    setCompareOriginalStyle(false);
+    setEditorExpanded((value) => !value);
+    setEditorPanel(editorExpanded ? null : "Memories");
+  };
   const markEditorInspection = () => {
     if (!editorPlaying) editorInspectionRef.current = true;
   };
@@ -3214,8 +3224,15 @@ function KeepApp() {
           }, KEEP_MUSIC_TAIL_SECONDS * 1000);
         }
       }} />}
-      <div className="keep-studio-stage">
-        <div className="keep-studio-canvas-wrap">
+      <div className={`keep-studio-stage ${editorExpanded ? "items-center gap-2" : ""}`}>
+        {editorExpanded && <div className="flex w-11 shrink-0 items-center justify-center">
+          {editorPanel !== "Memories" && <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
+            onClick={toggleEditorPreview}
+            className="flex size-11 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+            {editorPlaying ? <Pause className="size-4" fill="currentColor" /> : <Play className="ml-0.5 size-4" fill="currentColor" />}
+          </button>}
+        </div>}
+        <div className={`keep-studio-canvas-wrap ${editorExpanded ? "flex-1" : ""}`}>
           <div className="keep-studio-canvas relative aspect-[9/16] overflow-hidden rounded-2xl bg-card shadow-lg">
             <CinematicMedia item={selected} nextItem={shown[frame + 1]} sceneKey={frame} motionIndex={frame} playing={editorPlaying && (!rec?.audioUrl || rec.demo || editorNarrationStartedRef.current)} duration={sceneDuration(shown, frame, editorDuration)} sceneElapsed={sceneElapsed(shown, frame, editorTime, editorDuration)} smoothMotion seekRevision={editorSeekRevision} className="absolute inset-0" imageClassName={`editor-image-${styleSlug(compareOriginalStyle && editorPanel === "Style" ? "Natural" : project.visualStyle)}`} />
             {activeTransitionPreview && nextEditorMoment && <KeepPhotoTransitionPreview
@@ -3230,19 +3247,27 @@ function KeepApp() {
 
             {!activeTransitionPreview && <KeepFilmCaption text={editorCaption} style={project.captionStyle} position={project.captionPosition} lines={project.captionLines} captionSize={project.captionSize} />}
 
-            {editorPanel !== "Memories" && <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
-              onClick={toggleEditorPreview}
-              className={`keep-video-play absolute left-1/2 ${editorPanel === "Captions" && project.captionPosition === "middle" ? "top-[26%]" : "top-1/2"} z-30 flex size-17 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-xl backdrop-blur-sm transition-opacity duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${editorPlaying ? "opacity-0 hover:opacity-100 focus-visible:opacity-100" : "opacity-100"}`}>
-              {editorPlaying ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-8" fill="currentColor" />}
-            </button>}
-            <button type="button" aria-label={editorExpanded ? "Hide editing tools" : "Open editing tools"} aria-expanded={editorExpanded}
-              onClick={() => { if (project.restoreIncomplete) return; setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); setMusicSampling(""); setCompareOriginalStyle(false); setEditorExpanded((value) => !value); setEditorPanel(editorExpanded ? null : "Memories"); }}
-              className="keep-studio-edit-toggle absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-xl bg-black/45 px-5 py-2 text-white backdrop-blur-sm">
-              <ChevronRight className={`size-5 transition-transform ${editorExpanded ? "rotate-90" : "-rotate-90"}`} strokeWidth={3} />
-              <span className="text-[11px] font-semibold">{editorExpanded ? "Close editor" : "Edit"}</span>
-            </button>
+            {!editorExpanded && <>
+              <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
+                onClick={toggleEditorPreview}
+                className={`keep-video-play absolute left-1/2 top-1/2 z-30 flex size-17 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/25 bg-black/55 text-white shadow-xl backdrop-blur-sm transition-opacity duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white ${editorPlaying ? "opacity-0 hover:opacity-100 focus-visible:opacity-100" : "opacity-100"}`}>
+                {editorPlaying ? <Pause className="size-7" fill="currentColor" /> : <Play className="ml-1 size-8" fill="currentColor" />}
+              </button>
+              <button type="button" aria-label="Open editing tools" aria-expanded={false}
+                onClick={toggleEditingTools}
+                className="keep-studio-edit-toggle absolute bottom-2 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-0.5 rounded-xl bg-black/45 px-5 py-2 text-white backdrop-blur-sm">
+                <ChevronRight className="size-5 -rotate-90" strokeWidth={3} />
+                <span className="text-[11px] font-semibold">Edit</span>
+              </button>
+            </>}
           </div>
         </div>
+        {editorExpanded && <button type="button" aria-label="Hide editing tools" aria-expanded={true} title="Close editor"
+          onClick={toggleEditingTools}
+          className="keep-studio-edit-toggle flex size-11 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border border-white/20 bg-white/5 text-white hover:bg-white/10">
+          <X className="size-4" />
+          <span className="text-[10px] leading-none">Close</span>
+        </button>}
       </div>
 
 
