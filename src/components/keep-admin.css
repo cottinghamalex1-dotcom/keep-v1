@@ -148,3 +148,9 @@
 .keep-admin-artwork-preview { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 16px; align-items: center; padding: 13px; background: #f1ebe3; border-radius: 12px; margin-top: 12px; }
 .keep-admin-artwork-card { display: block; width: 100%; aspect-ratio: 85.6 / 53.98; border-radius: 7px; background: #111; box-shadow: 0 4px 14px #241b1324; }
 @media (max-width: 600px) { .keep-admin-artwork-preview { grid-template-columns: minmax(0,1fr); } .keep-admin-artwork-card { max-width: 320px; margin-inline:auto; } }
+
+.keep-admin-brand-tag { font-family: "Keep Admin Sans", sans-serif; font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; margin-left: 8px; color: var(--admin-muted); }
+.keep-admin-login { text-align: left; display: grid; gap: 16px; margin-top: 24px; }
+.keep-admin-login label { display: grid; gap: 8px; }
+.keep-admin-login .keep-admin-field { width: 100%; text-transform: none; letter-spacing: normal; }
+.keep-admin-login .keep-admin-button { margin-top: 2px; }

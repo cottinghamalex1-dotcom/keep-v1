@@ -8,7 +8,7 @@ import { loadOrderArtwork } from "@/lib/keep-admin-engraving";
 
 const mock = vi.hoisted(() => ({
   session: { access_token: "customer-token", refresh_token: "refresh", user: { id: "customer-1", email: "test@example.invalid" } },
-  current: vi.fn(), admin: vi.fn(), request: vi.fn(), list: vi.fn(), directory: vi.fn(),
+  current: vi.fn(), adminCurrent: vi.fn(), login: vi.fn(), saveAdmin: vi.fn(), logoutAdmin: vi.fn(), admin: vi.fn(), request: vi.fn(), list: vi.fn(), directory: vi.fn(),
 }));
 vi.mock("@/lib/keep-commerce-client", async original => ({
   ...(await original<typeof import("@/lib/keep-commerce-client")>()),
@@ -18,6 +18,7 @@ vi.mock("@/lib/keep-commerce-client", async original => ({
 vi.mock("@/lib/keep-cloud", async original => ({
   ...(await original<typeof import("@/lib/keep-cloud")>()), activeKeepSession: mock.current,
 }));
+vi.mock("@/lib/keep-admin-auth", () => ({ activeKeepAdminSession: mock.adminCurrent, authenticateKeepAdmin: mock.login, saveKeepAdminSession: mock.saveAdmin, signOutKeepAdmin: mock.logoutAdmin }));
 async function adminRoute() {
   const router = createRouter({ routeTree, isServer:false, context:{queryClient:new QueryClient()}, history:createMemoryHistory({initialEntries:["/admin"]}) });
   await router.load();
@@ -25,26 +26,54 @@ async function adminRoute() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  mock.current.mockResolvedValue(mock.session);mock.admin.mockResolvedValue(false);mock.request.mockResolvedValue([]);
+  mock.current.mockResolvedValue(mock.session);mock.adminCurrent.mockResolvedValue(mock.session);mock.login.mockResolvedValue(mock.session);mock.logoutAdmin.mockResolvedValue(undefined);mock.admin.mockResolvedValue(false);mock.request.mockResolvedValue([]);
   mock.list.mockResolvedValue([]);mock.directory.mockResolvedValue({total:0,rows:[]});
 });
 afterEach(() => cleanup());
 
 describe("administrator route guards", () => {
   it("does not fetch any admin records when logged out", async () => {
-    mock.current.mockResolvedValue(null);
+    mock.adminCurrent.mockResolvedValue(null);
     await adminRoute();
     expect(await screen.findByText("Admin sign in required")).toBeTruthy();
-    expect(screen.getByRole("link",{name:"Sign in to Keep"}).getAttribute("href")).toBe("/app?next=admin");
+    expect(screen.getByRole("button",{name:"Sign in to Admin"})).toBeTruthy();
+    expect(screen.queryByRole("link",{name:"Back to Keep"})).toBeNull();
+    expect(mock.current).not.toHaveBeenCalled();
     expect(mock.admin).not.toHaveBeenCalled();
     expect(mock.request).not.toHaveBeenCalled();
   });
   it("denies ordinary customers before reading records", async () => {
     await adminRoute();
-    expect(await screen.findByText("Admin access unavailable")).toBeTruthy();
+    expect(await screen.findByText("Admin sign in required")).toBeTruthy();
     expect(mock.admin).toHaveBeenCalledWith(mock.session);
     expect(mock.request).not.toHaveBeenCalled();
     expect(mock.directory).not.toHaveBeenCalled();
+  });
+  it("rejects unauthorized credentials before saving a session or retrieving records", async () => {
+    mock.adminCurrent.mockResolvedValue(null);
+    await adminRoute();
+    await screen.findByText("Admin sign in required");
+    fireEvent.change(screen.getByLabelText("Administrator email"), { target: { value: "test@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Admin" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("not authorized");
+    expect(mock.saveAdmin).not.toHaveBeenCalled();
+    expect(mock.request).not.toHaveBeenCalled();
+  });
+  it("allows admin login, then signs out without touching the customer account", async () => {
+    mock.adminCurrent.mockResolvedValue(null);
+    mock.admin.mockResolvedValue(true);
+    await adminRoute();
+    await screen.findByText("Admin sign in required");
+    fireEvent.change(screen.getByLabelText("Administrator email"), { target: { value: "test@example.invalid" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to Admin" }));
+    expect(await screen.findByRole("heading", { name: "Admin Dashboard" })).toBeTruthy();
+    expect(mock.saveAdmin).toHaveBeenCalledWith(mock.session);
+    fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(await screen.findByText("Admin sign in required")).toBeTruthy();
+    expect(mock.logoutAdmin).toHaveBeenCalled();
+    expect(mock.current).not.toHaveBeenCalled();
   });
   it("allows verified administrators to browse and search backend directories", async () => {
     mock.admin.mockResolvedValue(true);
@@ -88,10 +117,12 @@ describe("customer account",()=>{
     expect(await screen.findByText("No orders yet")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Open private admin dashboard" })).toBeNull();
   });
-  it("shows the admin link only after a positive backend check", async()=>{
+  it("never embeds admin access in customer accounts, even for operators", async()=>{
     mock.admin.mockResolvedValue(true);
     render(<KeepAccountCommerce accountId={mock.session.user.id}/>);
-    expect((await screen.findByRole("link",{name:"Open private admin dashboard"})).getAttribute("href")).toBe("/admin");
+    expect(await screen.findByText("No orders yet")).toBeTruthy();
+    expect(screen.queryByRole("link",{name:"Open private admin dashboard"})).toBeNull();
+    expect(mock.admin).not.toHaveBeenCalled();
   });
 });
 

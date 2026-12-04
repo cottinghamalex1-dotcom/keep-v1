@@ -6,19 +6,19 @@ const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
 const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 export const SESSION_KEY = "keep-app-session";
 export type KeepSession = { access_token: string; refresh_token: string; expires_at?: number; expires_in?: number; user: { id: string; email?: string; user_metadata?: { first_name?: string; given_name?: string; display_name?: string; full_name?: string; name?: string } } };
-export function readKeepSession(): KeepSession | null {
-  try { const raw = localStorage.getItem(SESSION_KEY); return raw ? JSON.parse(raw) as KeepSession : null; } catch { return null; }
+export function readKeepSession(storageKey = SESSION_KEY): KeepSession | null {
+  try { const raw = localStorage.getItem(storageKey); return raw ? JSON.parse(raw) as KeepSession : null; } catch { return null; }
 }
 const pendingRefresh = new Map<string, Promise<KeepSession | null>>();
-export async function activeKeepSession(): Promise<KeepSession | null> {
-  const session = readKeepSession();
+export async function activeKeepSession(storageKey = SESSION_KEY): Promise<KeepSession | null> {
+  const session = readKeepSession(storageKey);
   if (!session?.user?.id || !session.access_token) return null;
   if (!session.expires_at || session.expires_at > Math.floor(Date.now()/1000) + 90) return session;
-  const key = session.user.id + ":" + session.refresh_token;
+  const key = storageKey + ":" + session.user.id + ":" + session.refresh_token;
   const existing = pendingRefresh.get(key);
   if (existing) return existing;
   const stillCurrent = () => {
-    const current = readKeepSession();
+    const current = readKeepSession(storageKey);
     return current?.user.id === session.user.id && current.refresh_token === session.refresh_token;
   };
   const refresh = async () => {
@@ -29,14 +29,14 @@ export async function activeKeepSession(): Promise<KeepSession | null> {
     // A late reply must never sign a user back in or replace another account.
     if (!stillCurrent()) return null;
     if (!res.ok) {
-      if ([400,401,403].includes(res.status)) { localStorage.removeItem(SESSION_KEY); return null; }
+      if ([400,401,403].includes(res.status)) { localStorage.removeItem(storageKey); return null; }
       throw new Error("Keep couldn't refresh your session. Your draft is safe; check your connection and retry.");
     }
     const renewed = await res.json();
     if (!stillCurrent()) return null;
     if (renewed.user?.id !== session.user.id || !renewed.access_token || !renewed.refresh_token) throw new Error("Invalid session renewal. Please sign in again.");
     const next: KeepSession = { ...renewed, expires_at: Math.floor(Date.now()/1000) + renewed.expires_in };
-    localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    localStorage.setItem(storageKey, JSON.stringify(next));
     return next;
   };
   const promise = refresh().finally(() => pendingRefresh.delete(key));

@@ -1,5 +1,7 @@
 import { activeKeepSession, type KeepSession } from "@/lib/keep-cloud";
 
+import { activeKeepAdminSession } from "@/lib/keep-admin-auth";
+
 const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
 const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 export const activeOrderStatuses = new Set(["paid", "reserved", "approved", "in_production", "shipped"]);
@@ -97,7 +99,7 @@ export type AdminDirectorySection = "customers" | "keeps" | "drafts" | "contribu
 export type AdminDirectoryPage = { total: number; rows: Record<string, string | number | boolean | null>[] };
 
 export async function listAdminDirectory(section: AdminDirectorySection, offset: number, search: string): Promise<AdminDirectoryPage> {
-  const session = await activeKeepSession();
+  const session = await activeKeepAdminSession();
   if (!session) throw new Error("Please sign in again.");
   return keepCommerceRequest<AdminDirectoryPage>("/rest/v1/rpc/keep_admin_overview", session, {
     method: "POST", body: JSON.stringify({ p_section: section, p_offset: offset, p_search: search }),
