@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { KeepDetailsDialog } from "@/components/keep-details-dialog";
+import { KeepShareWithContributors } from "@/components/keep-share-with-contributors";
 import { KeepEditorCardPreview } from "@/components/keep-editor-card-preview";
 import { KeepGiftSummary } from "@/components/keep-gift-activity";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
@@ -174,6 +175,7 @@ export function KeepLibraryActions({
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           {collaboration}
+          <KeepShareWithContributors keepId={keep.id} recipient={keep.recipient_name??""} project={keep.published_project} variant="library" />
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
           {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />

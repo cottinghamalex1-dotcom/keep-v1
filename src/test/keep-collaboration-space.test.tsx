@@ -75,11 +75,10 @@ describe("shared collaboration space",()=>{
     vi.mocked(resolveRemoteInvitation).mockResolvedValue(details({readOnly:true,collaboration:{published:true,people:people.map(p=>({...p,memories:"submitted",approval:"approved",recording:"complete"}))}}));
     vi.mocked(viewFinishedCollaboration).mockResolvedValue({project:{} as never});
     render(<KeepRemoteContributor/>);
-    fireEvent.click(await screen.findByRole("button",{name:"Watch our finished Keep"}));
     expect(await screen.findByText("Private contributor film")).toBeInTheDocument();
     expect(viewFinishedCollaboration).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button",{name:"Back to collaboration"}));
-    expect(await screen.findByRole("button",{name:"Watch our finished Keep"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Back to collaboration"})).not.toBeInTheDocument();
+    expect(screen.queryByText("Recipient tracking enabled")).not.toBeInTheDocument();
   });
   it("shows the same group progress to the creator",async()=>{
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:false,people:people.map(p=>({...p,isYou:p.isCreator}))}});
@@ -111,7 +110,8 @@ describe("collaboration final handoff",()=>{
     expect(screen.getByText(/No more steps are required from you/)).toBeInTheDocument();
     vi.mocked(resolveRemoteInvitation).mockResolvedValue({...completed,collaboration:{published:true,people:completePeople}});
     fireEvent.click(screen.getByRole("button",{name:"Check for finished Keep"}));
-    expect(await screen.findByRole("button",{name:"Watch our finished Keep"})).toBeInTheDocument();
+    vi.mocked(viewFinishedCollaboration).mockResolvedValue({project:{} as never});
+    expect(await screen.findByText("Private contributor film")).toBeInTheDocument();
   });
   it("returns the creator to their Keep while a guest is still recording",()=>{
     const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator,recording:p.isCreator?"complete":"pending"}))}});

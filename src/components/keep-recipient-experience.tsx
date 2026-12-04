@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type RefObject, type ReactNode } from "react";
 import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
 import { ArrowLeft, ArrowRight, BookOpen, Headphones, Images, LayoutGrid, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,8 @@ type Props = {
   /** Only the real published viewing route supplies this milestone callback. */
   onFirstExperience?: () => void;
   onRefreshMedia?: (() => void) | undefined;
+  contributorName?: string;
+  contributorDetails?: ReactNode;
 };
 
 const emptyCues: CaptionCue[] = [];
@@ -126,6 +128,8 @@ export function KeepRecipientExperience({
   onCreatorContinue,
   onFirstExperience,
   onRefreshMedia,
+  contributorName,
+  contributorDetails,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
   const identity: KeepCoverDetails = coverDetails ?? { from, date: year, occasion: subtitle };
@@ -152,7 +156,7 @@ export function KeepRecipientExperience({
   }
   const [firstWatchCompletion, setFirstWatchCompletion] = useState(false);
   const [stage, setStage] = useState<"reveal" | "choose" | "experience" | "ending">(
-    creatorPreview && initialExperience ? "experience" : visited ? "choose" : "reveal"
+    creatorPreview && initialExperience ? "experience" : visited || contributorDetails ? "choose" : "reveal"
   );
   const reported = useRef(false);
   const reportExperience = () => {
@@ -519,7 +523,7 @@ export function KeepRecipientExperience({
           if (attempt !== autoplayAttempt.current) return;
           setRenderedStarting(false);
           setIntroHandoff(false);
-          setStage(publicCover ? "choose" : "reveal");
+          setStage(publicCover || contributorDetails ? "choose" : "reveal");
           leaveKeepFullscreen();
         });
         enterKeepFullscreen();
@@ -556,7 +560,7 @@ export function KeepRecipientExperience({
       setGalleryOpen(false);
       // The returning recipient's cover is already the invitation. Play from
       // the beginning in the same gesture, rather than asking for a second tap.
-      if (publicCover) { if(preferOnline && onlineAvailable) flushSync(()=>setUseSavedFilm(false)); enter(); return; }
+      if (publicCover || (contributorDetails && onlineAvailable)) { if(preferOnline && onlineAvailable) flushSync(()=>setUseSavedFilm(false)); enter(); return; }
       if(preferOnline && onlineAvailable)setUseSavedFilm(false);
       // Preserve the editor/contributor preview's existing cover flow.
       setIntroHandoff(false);
@@ -787,7 +791,7 @@ export function KeepRecipientExperience({
             setRenderedStarting(false);
             if (watching) reportExperience();
           }}
-          onError={() => { ++autoplayAttempt.current; renderedStartGuard.current = null; setRenderedStarting(false); if (preferOnline && useSavedFilm) { onlinePlaybackFailed(); } else if (cinematicActive) { setIntroHandoff(false); setStage(publicCover ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
+          onError={() => { ++autoplayAttempt.current; renderedStartGuard.current = null; setRenderedStarting(false); if (preferOnline && useSavedFilm) { onlinePlaybackFailed(); } else if (cinematicActive) { setIntroHandoff(false); setStage(publicCover || contributorDetails ? "choose" : "reveal"); leaveKeepFullscreen(); } }} onEnded={finishFilm}
           className={`bg-black object-contain ${renderedCinematic ? "keep-rendered-portrait-frame" : "h-full w-full"} ${publicCover && renderedStarting && !renderedCinematic ? "opacity-0 pointer-events-none" : ""}`} aria-label="Finished Keep film with seeking controls" />
         {watching && !renderedCinematic && <button type="button" onClick={backToChoose} aria-label="Back to experiences"
           className="absolute left-4 top-[max(16px,env(safe-area-inset-top))] flex size-11 items-center justify-center rounded-full border border-white/20 bg-black/40 text-white backdrop-blur-md focus-visible:outline-2 focus-visible:outline-white">
@@ -912,6 +916,9 @@ export function KeepRecipientExperience({
               <span className="keep-completion-replay__label">Watch it again</span>
               <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
             </button>
+          </> : contributorDetails ? <>
+            <button type="button" className="keep-completion-replay" onClick={backToChoose}><span className="keep-completion-replay__mark"><LayoutGrid size={18}/></span><span className="keep-completion-replay__label">More ways to experience it</span><ArrowRight size={18}/></button>
+            <button type="button" className="keep-completion-replay keep-completion-replay--tertiary" onClick={()=>choose("watch")}><span className="keep-completion-replay__mark"><RotateCcw size={18}/></span><span className="keep-completion-replay__label">Watch it again</span><ArrowRight size={18}/></button>
           </> : <button type="button" className="keep-completion-replay" onClick={() => {setUseSavedFilm(false);setStage(filmOnlyPreview ? "experience" : "choose");}}>
             <span className="keep-completion-replay__mark" aria-hidden="true"><RotateCcw size={18} strokeWidth={1.5} /></span>
             <span className="keep-completion-replay__label">Experience it again</span>
@@ -921,6 +928,30 @@ export function KeepRecipientExperience({
         </footer>
       </section>
     </main>;
+  }
+
+  if (stage === "choose" && contributorDetails) {
+    return <><main className="mx-auto min-h-dvh max-w-xl bg-[#F7F5F2] px-5 pb-12 pt-[max(24px,env(safe-area-inset-top))] text-[#30271F] sm:px-6">
+      <header className="flex items-center justify-between border-b border-[#D8D0C7] pb-4"><span className="keep-wordmark">Keep</span><span className="text-xs text-[#786553]">Private contributor experience</span></header>
+      <section className="relative isolate mt-5 flex min-h-[270px] flex-col justify-end overflow-hidden rounded-[24px] bg-[#24211e] p-6 text-[#faf7f1] sm:min-h-[330px]">
+        {coverPhotoUrl&&<img src={coverPhotoUrl} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover"/>}
+        <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-b from-black/20 via-black/35 to-black/90"/>
+        <p className="text-[10px] font-medium uppercase tracking-[.23em] text-[#F4EDE2]">Our finished Keep</p>
+        <h1 className="mt-2 break-words font-display text-[clamp(36px,9vw,52px)] leading-[1.05]">A Keep for {name}.</h1>
+        <p className="mt-3 text-sm leading-6 text-[#F4EDE2]">Thank you{contributorName?`, ${contributorName}`:""}, for helping make this gift so meaningful.</p>
+        <button type="button" className="mt-5 flex min-h-14 w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 text-left text-sm font-medium text-[#171513]" onClick={()=>choose("watch")}><span className="flex items-center gap-3"><Play size={17} fill="currentColor"/> Watch our Keep</span><ArrowRight size={17}/></button>
+      </section>
+      {playbackIssue&&<p role="alert" className="mt-4 text-sm text-muted-foreground">{playbackIssue}</p>}
+      {playbackIssue&&onRefreshMedia&&<button className="mt-3 min-h-11 text-sm underline" onClick={onRefreshMedia}>Reload your Keep</button>}
+      <h2 className="mb-3 mt-7 font-display text-[27px]">More ways to experience it.</h2>
+      <div className="space-y-2">
+        <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-4 text-left" onClick={()=>choose("listen")}><span className="flex items-center gap-3"><Headphones size={20}/><span><strong className="block font-normal">Hear our Keep</strong><small className="mt-1 block font-normal text-muted-foreground">Listen to our voices and follow the words</small></span></span><ArrowRight size={18}/></Button>
+        <Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-4 text-left" onClick={()=>choose("read")}><span className="flex items-center gap-3"><BookOpen size={20}/><span><strong className="block font-normal">Read our Keep</strong><small className="mt-1 block font-normal text-muted-foreground">Read the full message</small></span></span><ArrowRight size={18}/></Button>
+        {!!media?.length&&<Button variant="quiet" className="keep-editorial-surface h-auto w-full justify-between p-4 text-left" onClick={openGallery}><span className="flex items-center gap-3"><Images size={20}/><span><strong className="block font-normal">See our memories</strong><small className="mt-1 block font-normal text-muted-foreground">Revisit the photos &amp; videos</small></span></span><ArrowRight size={18}/></Button>}
+      </div>
+      {contributorDetails}
+      <p className="mt-7 text-center font-display text-lg italic text-muted-foreground">Some things are worth keeping.</p>
+    </main>{galleryOpen&&!!media?.length&&<KeepMemoryGallery media={media} musicMood={musicMood} onClose={()=>setGalleryOpen(false)}/>}</>;
   }
 
   if (stage === "choose") {

@@ -109,8 +109,11 @@ export const resumeOwnerCollaboration = (token:string) =>
 
 export const fetchOwnerCollaboration = (keepId:string) =>
   callRemoteOwner<{collaboration:CollaborationProgress|null}>({action:"owner-collaboration",keepId});
+export type FinishedCollaboration = {project:PublishedProject; cardVariant?:"basic"|"signature"};
 export const viewFinishedCollaboration = (token:string) =>
-  callApi<{project:PublishedProject}>({action:"view-finished",token});
+  callApi<FinishedCollaboration>({action:"view-finished",token});
+export const finishedContributorLink = (keepId:string, contributorId:string) =>
+  callRemoteOwner<{url:string}>({action:"owner-finished-link",keepId,contributorId});
 
 export const resolveRemoteInvitation = (token:string) =>
   callApi<RemoteInviteDetails>({action:"resolve",token});

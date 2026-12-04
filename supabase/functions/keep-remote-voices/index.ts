@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
-import { collaborationProgress, publishedMember, type CollaborationDraft, type FilmStatus } from "./collaboration.ts";
+import { collaborationProgress, publishedCollaborationPeople, publishedMember, type CollaborationDraft, type FilmStatus } from "./collaboration.ts";
 import { ownRecordingUnlocked, parseSelfDraft, selfDraftDecision, personalLengthGuide } from "./independent.ts";
 import { reusableInviteToken, reusableInviteId, verifyReusableInviteToken } from "./invite-links.ts";
 
@@ -219,12 +219,40 @@ Deno.serve(async req => {
         return error("This invitation cannot open the creator's editor.",403);
       return answer({keepId:keep.id});
     }
-    if(["owner-create","owner-list","owner-download","owner-media","owner-revoke","owner-release","owner-review","owner-collaboration"].includes(action)) {
+    if(["owner-create","owner-list","owner-download","owner-media","owner-revoke","owner-release","owner-review","owner-collaboration","owner-finished-link"].includes(action)) {
       const user=await ownerUser(req);
       if(!user) return error("Sign in to Keep before inviting someone.",401);
       const keepId=small(body.keepId,80);
       const keep=await ownedKeep(keepId,user.id);
       if(!keep) return error("This Keep could not be found in your account.",404);
+
+      if(action==="owner-finished-link"){
+        // Only the authenticated owner may prepare a link for a person in the
+        // verified published roster (not a draft, recipient or arbitrary name).
+        const published=keep.status==="ready"&&keep.published_at?keep.published_project:undefined;
+        const people=publishedCollaborationPeople(published);
+        const person=people.slice(1).find(p=>p.id===small(body.contributorId,120));
+        if(!person)return error("This contributor is not part of a finished Keep.",404);
+        const query=()=>admin.from("keep_remote_invites").select("id,token_hash").eq("keep_id",keepId).eq("owner_id",user.id).eq("contributor_id",person.id).maybeSingle();
+        let {data:invite,error:issue}=await query();
+        if(issue)throw issue;
+        if(!invite){
+          // In-person contributors may not have an invitation. Create a
+          // viewing-only row with an expired editing window. Do not renew,
+          // overwrite, or rotate the token of any existing invitation.
+          const {error:insertError}=await admin.from("keep_remote_invites").insert({
+            keep_id:keepId,owner_id:user.id,contributor_id:person.id,contributor_name:person.name,
+            creator_name:people[0].name,recipient_name:small(published?.recipientName,80)||"someone special",
+            occasion:small(published?.occasion,80),script_parts:[],token_hash:await tokenHash(randomToken()),
+            expires_at:new Date(0).toISOString(),
+          });
+          // A concurrent click may have inserted the same contributor. Reload
+          // that row instead of issuing a second token or replacing the link.
+          ({data:invite,error:issue}=await query());
+          if(issue||!invite){if(insertError)throw insertError;return error("Couldn't prepare the contributor link. Try again.",503);}
+        }
+        return answer({url:await reusableUrl(invite)});
+      }
 
       if(action==="owner-collaboration") {
         const {data,error:issue}=await admin.from("keep_remote_invites").select("*").eq("keep_id",keepId).eq("owner_id",user.id);
@@ -420,10 +448,16 @@ Deno.serve(async req => {
     // verified invitation, even after the editing window. Revoked links still
     // fail lookup. Expired invitations can never edit, record, or upload.
     const expired=new Date(invite.expires_at).getTime()<=Date.now();
-    const keepForSpace=action==="resolve"||action==="view-finished"?await ownedKeep(invite.keep_id,invite.owner_id):null;
+    const keepForSpace=await ownedKeep(invite.keep_id,invite.owner_id);
     const published=keepForSpace?.status==="ready"&&keepForSpace.published_at?keepForSpace.published_project:undefined;
-    const canView=!!published&&publishedMember(published,invite.contributor_id)&&!!(invite.creative_story||invite.script_review_required||(keepForSpace?.draft_project as CollaborationDraft|null)?.collaborativeCreative);
-    if((action==="resolve"||action==="view-finished")&&!keepForSpace)return error("This Keep is no longer available.",404);
+    const canView=!!published&&publishedMember(published,invite.contributor_id);
+    if(!keepForSpace)return error("This Keep is no longer available.",404);
+    const draft=keepForSpace.draft_project as CollaborationDraft|null;
+    // Finished invitations are view-only, even when their older recording
+    // window has not yet expired. Selective revisions still use the existing
+    // draft workflow when the creator deliberately changes the saved script.
+    if(action!=="resolve"&&action!=="view-finished"&&canView&&collaborationProgress(draft,[],[],invite.contributor_id,published)?.published)
+      return error("This Keep is finished. Your contributor link is now for viewing only.",403);
     if(expired&&!canView)return error("This private invitation has expired or is no longer available.",404);
     if(action==="view-finished"){
       if(!canView||!keepForSpace?.recipient_token)return error("Your finished Keep is not available yet.",404);
@@ -436,7 +470,10 @@ Deno.serve(async req => {
       });
       if(!response.ok)return error("Your finished Keep could not open. Please try again.",response.status===404?404:503);
       const resolved=await response.json();
-      return answer({project:resolved.project});
+      // A concurrent new publication may have removed this contributor.
+      if(!publishedMember(resolved.project,invite.contributor_id))return error("This contributor is no longer part of this Keep.",404);
+      // Keep the card design accurate without disclosing checkout preferences.
+      return answer({project:resolved.project,cardVariant:published?.keepOrder?.tier==="basic"?"basic":"signature"});
     }
     let collaboration=null;
     if(action==="resolve"&&keepForSpace){
@@ -449,7 +486,7 @@ Deno.serve(async req => {
         if(!collaboration)return error("This contributor is no longer part of this Keep.",404);
       }
     }
-    if(expired&&canView)return answer({
+    if(canView&&(expired||collaboration?.published))return answer({
       creatorName:invite.creator_name,recipientName:invite.recipient_name,occasion:invite.occasion,
       contributorName:invite.contributor_name,expiresAt:invite.expires_at,mediaCount:0,
       parts:[],collaboration,readOnly:true,

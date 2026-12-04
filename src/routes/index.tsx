@@ -2537,7 +2537,7 @@ function KeepApp() {
       }
       // Publishing already verified the saved media and preserved the viewing token.
       // The saved confirmation never waits for a separate MP4.
-      window.location.assign(keepCheckoutPath(result.keepId));
+      window.location.assign(keepCheckoutPath(result.keepId)+(complete.voiceMode==="together" && (complete.contributors?.length??0)>1?"&contributors=1":""));
     } catch (error) {
       if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
       const message = error instanceof Error ? error.message : "Couldn't save your Keep. Please try again.";
