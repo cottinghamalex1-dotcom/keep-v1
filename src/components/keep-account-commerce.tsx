@@ -1,26 +1,23 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, LoaderCircle, LockKeyhole, Package } from "lucide-react";
+import { LoaderCircle, Package } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
-import { isKeepAdmin, listOwnPurchases, type Purchase } from "@/lib/keep-commerce-client";
+import { listOwnPurchases, type Purchase } from "@/lib/keep-commerce-client";
 import "./keep-account.css";
 
 export function KeepAccountCommerce({ accountId }: { accountId: string }) {
-  const [admin, setAdmin] = useState(false);
   const [orders, setOrders] = useState<Purchase[] | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     let active = true;
-    setAdmin(false); setOrders(null); setError("");
+    setOrders(null); setError("");
     void (async () => {
       try {
         const session = await activeKeepSession();
         if (!session || session.user.id !== accountId) return;
-        const [gate, purchases] = await Promise.allSettled([isKeepAdmin(session), listOwnPurchases(session)]);
+        const purchases = await listOwnPurchases(session);
         if (!active) return;
-        setAdmin(gate.status === "fulfilled" && gate.value === true);
-        if (purchases.status === "fulfilled") setOrders(purchases.value);
-        else setError("We couldn't load your orders. Try again.");
+        setOrders(purchases);
       } catch { if (active) setError("Please sign in again to see your orders."); }
     })();
     return () => { active = false; };
@@ -30,7 +27,6 @@ export function KeepAccountCommerce({ accountId }: { accountId: string }) {
       <span className="keep-account-icon"><Package className="size-5" aria-hidden="true" /></span>
       <div><p className="keep-account-eyebrow">Physical Keeps</p><h2 id="keep-account-orders" className="keep-account-title">Your orders</h2></div>
     </div>
-    {admin && <a href="/admin" className="keep-account-primary keep-account-admin-link"><span className="flex items-center gap-2"><LockKeyhole className="size-4" aria-hidden="true" />Open private admin dashboard</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" /></a>}
     {error ? <div role="alert" className="keep-account-order-empty"><p className="keep-account-feedback--error text-sm">{error}</p><button className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div> :
       orders === null ? <p role="status" className="keep-account-order-loading"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Checking your orders…</p> :
       orders.length === 0 ? <div className="keep-account-order-empty"><strong>No orders yet</strong><p className="keep-account-copy">Your verified Keep purchases will appear here. You can continue creating during prelaunch.</p></div> :

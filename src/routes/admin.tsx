@@ -1,7 +1,8 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Film, Gift, Headphones, Heart, Image, LockKeyhole, MessageCircle, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, type LucideIcon } from "lucide-react";
-import { activeOrderStatuses, currentKeepUser, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
+import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Film, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, MessageCircle, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, type LucideIcon } from "lucide-react";
+import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
+import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
@@ -133,6 +134,9 @@ function OrderCard({ row, purchase, keepToken, onPatch, saving, verifiedSession 
 function KeepAdmin() {
   const [session, setSession] = useState<KeepSession|null>(null);
   const [gate, setGate] = useState<"checking"|"login"|"denied"|"ready">("checking");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [signingIn, setSigningIn] = useState(false);
   const [queue, setQueue] = useState<Fulfillment[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -165,19 +169,39 @@ function KeepAdmin() {
     let cancelled=false;
     void (async()=>{
       try {
-        const current=await currentKeepUser();
+        const current=await activeKeepAdminSession();
         if(cancelled)return;
         if(!current){setGate("login");return;}
         setSession(current);
-        if(await isKeepAdmin(current)!==true){setGate("denied");return;}
+        if(await isKeepAdmin(current)!==true){await signOutKeepAdmin();setSession(null);setGate("login");return;}
         await load(current);
         if(!cancelled)setGate("ready");
       }catch(e){if(!cancelled){setError(e instanceof Error?e.message:"Could not load the admin dashboard");setGate("denied");}}
     })();
     return ()=>{cancelled=true;};
   },[]);
+  const login = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (signingIn) return;
+    setSigningIn(true); setError("");
+    try {
+      const current = await authenticateKeepAdmin(email, password);
+      if (await isKeepAdmin(current) !== true) throw new Error("This account is not authorized for Keep Admin.");
+      saveKeepAdminSession(current); setSession(current);
+      await load(current); setGate("ready");
+    } catch (e) {
+      await signOutKeepAdmin(); setSession(null);
+      setError(e instanceof Error ? e.message : "Could not sign in.");
+      setGate("login");
+    } finally { setPassword(""); setSigningIn(false); }
+  };
+  const logout = () => {
+    // Remove the private dashboard immediately, even if network logout is slow.
+    setGate("login"); setSession(null); setQueue([]); setPurchases([]); setTickets([]); setTokens({}); setError("");
+    void signOutKeepAdmin();
+  };
   const verifiedSession = async () => {
-    const current = await currentKeepUser();
+    const current = await activeKeepAdminSession();
     if (!current || current.user.id !== session?.user.id || await isKeepAdmin(current)!==true) {setGate("denied");throw new Error("Your administrator session has expired.");}
     setSession(current); return current;
   };
@@ -233,15 +257,20 @@ function KeepAdmin() {
   return <main className="keep-admin">
     <div className="keep-admin-shell">
       <header className="keep-admin-header">
-        <Link to="/app" className="keep-admin-brand" aria-label="Keep home">Keep</Link>
-        <Link to="/app" className="keep-admin-return">Back to Keep <ArrowUpRight aria-hidden="true" size={15}/></Link>
+        <div className="keep-admin-brand" aria-label="Keep Admin">Keep <span className="keep-admin-brand-tag">Admin</span></div>
+        {gate === "ready" ? <button type="button" className="keep-admin-return" disabled={!!working} onClick={logout}><LogOut size={16} aria-hidden="true"/> Sign out</button> : <span className="keep-admin-return"><LockKeyhole size={15} aria-hidden="true"/> Private workspace</span>}
       </header>
       {gate !== "ready" ? <section className="keep-admin-gate keep-admin-panel">
         <span className="keep-admin-icon"><LockKeyhole aria-hidden="true" size={23}/></span>
         <h1>{gate === "checking" ? "Checking secure access…" : gate === "login" ? "Admin sign in required" : "Admin access unavailable"}</h1>
-        <p>{gate === "login" ? "Use your Keep account to access the dashboard." : "Only a verified, approved Keep administrator can view customer data."}</p>
+        <p>{gate === "login" ? "Sign in with your authorized administrator credentials. This workspace is separate from My Keeps." : "Only a verified, approved Keep administrator can view customer data."}</p>
         {error && <p role="alert" className="keep-admin-error">{error}</p>}
-        <a href={gate === "login" ? "/app?next=admin" : "/app"} className="keep-admin-button keep-admin-button--primary">{gate === "login" ? "Sign in to Keep" : "Return to your account"}</a>
+        {gate === "login" && <form className="keep-admin-login" onSubmit={e => void login(e)}>
+          <label className={label}>Administrator email<input className={control} type="email" name="email" autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)} required disabled={signingIn}/></label>
+          <label className={label}>Password<input className={control} type="password" name="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required disabled={signingIn}/></label>
+          <button className="keep-admin-button keep-admin-button--primary" type="submit" disabled={signingIn}>{signingIn ? "Signing in…" : "Sign in to Admin"}</button>
+        </form>}
+        {gate === "denied" && <button className="keep-admin-button keep-admin-button--primary" type="button" onClick={logout}>Return to admin sign in</button>}
       </section> : <>
         <div className="keep-admin-heading">
           <div>

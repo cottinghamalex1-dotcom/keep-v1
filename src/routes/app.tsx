@@ -2,7 +2,6 @@ import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
-import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
 import { resolveKeepAccountName } from "@/lib/keep-account-name";
 import { KeepAppMenu } from "@/components/keep-app-menu";
@@ -132,7 +131,7 @@ function KeepDashboard() {
     const destination = new URLSearchParams(window.location.search).get("next");
     // The My Keeps entry opens this same sign-in card, then returns to the collection.
     if (destination === "my-keeps") { window.location.replace("/my-keeps"); return; }
-    if (destination === "admin" || destination === "support") window.location.replace("/" + destination);
+    if (destination === "support") window.location.replace("/" + destination);
     if (destination === "collaboration") {
       const token = sessionStorage.getItem(COLLABORATION_SIGN_IN_TOKEN);
       sessionStorage.removeItem(COLLABORATION_SIGN_IN_TOKEN);
@@ -261,7 +260,6 @@ function KeepDashboard() {
         }}
         onSignOut={signOut}>
         <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
-        <KeepDeliveryAdmin key={session.user.id} accountId={session.user.id} />
       </KeepAccountDashboard>}
     </>}
   </div>
