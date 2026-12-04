@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, Database, ExternalLink, Search } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Database, ExternalLink, GripVertical, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { listAdminDirectory, type AdminDirectorySection, type AdminDirectoryPage } from "@/lib/keep-commerce-client";
 import { KeepAdminPublishedEngraving } from "@/components/keep-admin-engraving";
 import type { KeepSession } from "@/lib/keep-cloud";
@@ -18,6 +18,31 @@ export const directorySections: { key: AdminDirectorySection; title: string; des
   { key: "interviews", title: "Interviews", description: "Interview completion activity, answer counts and duration.", columns: [["keep_id","Keep ID"],["owner_id","Owner ID"],["answers","Answers"],["total_seconds","Duration (s)"],["updated_at","Updated"]] },
   { key: "activity", title: "Gift activity", description: "First experiences, deliveries and notification status.", columns: [["keep_id","Keep ID"],["first_experienced_at","First experience"],["delivered_at","Delivered"],["email_state","Email status"],["email_sent_at","Email sent"],["purchase_id","Order ID"]] },
 ];
+
+// Persist only column keys, never customer records or private URLs. Scope to the admin account.
+const layoutStorageKey = (accountId: string) => "keep-admin-keeps-column-order-v1:" + accountId;
+
+function restoreColumnOrder(defaults: Column[], stored: unknown): Column[] {
+  const remaining = new Map(defaults);
+  const ordered: Column[] = [];
+  if (Array.isArray(stored)) {
+    for (const key of stored) {
+      if (typeof key === "string" && remaining.has(key)) {
+        ordered.push([key, remaining.get(key)!]);
+        remaining.delete(key);
+      }
+    }
+  }
+  // New columns remain available, even when a layout was saved before they existed.
+  return [...ordered, ...remaining.entries()];
+}
+
+function readColumnOrder(defaults: Column[], accountId: string): Column[] {
+  if (!accountId || typeof window === "undefined") return defaults;
+  try {
+    return restoreColumnOrder(defaults, JSON.parse(localStorage.getItem(layoutStorageKey(accountId)) ?? "null"));
+  } catch { return defaults; }
+}
 
 function formatValue(key: string, value: string | number | boolean | null | undefined) {
   if (value === null || value === undefined || value === "") return "—";
@@ -101,8 +126,61 @@ function KeepRecordDetails({ row }: { row: DirectoryRow }) {
   </>;
 }
 
-export function KeepAdminDirectory({ section, refresh, verifiedSession }: { section: AdminDirectorySection; refresh: number; verifiedSession: () => Promise<KeepSession> }) {
+export function KeepAdminDirectory({ section, refresh, verifiedSession, accountId }: { section: AdminDirectorySection; refresh: number; verifiedSession: () => Promise<KeepSession>; accountId: string }) {
   const definition = directorySections.find(d => d.key === section)!;
+  const customizable = section === "keeps";
+  const [columns, setColumns] = useState<Column[]>(() => customizable ? readColumnOrder(definition.columns, accountId) : definition.columns);
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [layoutStatus, setLayoutStatus] = useState("");
+  const [draggedColumn, setDraggedColumn] = useState<string | null>(null);
+  const [dropColumn, setDropColumn] = useState<string | null>(null);
+  const orderedColumns = customizable ? columns : definition.columns;
+
+  function saveLayout(next: Column[]) {
+    setColumns(next);
+    try {
+      if (!accountId) throw new Error("No administrator account");
+      localStorage.setItem(layoutStorageKey(accountId), JSON.stringify(next.map(([key]) => key)));
+      setLayoutStatus("Layout saved on this device.");
+    } catch {
+      setLayoutStatus("Layout updated for this session. Browser storage is unavailable.");
+    }
+  }
+
+  function moveColumn(key: string, target: number) {
+    const index = orderedColumns.findIndex(([columnKey]) => columnKey === key);
+    if (index < 0 || target < 0 || target >= orderedColumns.length || index === target) return;
+    const next = [...orderedColumns];
+    const [column] = next.splice(index, 1);
+    next.splice(target, 0, column);
+    saveLayout(next);
+  }
+
+  function beginColumnDrag(event: DragEvent<HTMLElement>, key: string) {
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", key);
+    setDraggedColumn(key);
+  }
+
+  function endColumnDrag() {
+    setDraggedColumn(null);
+    setDropColumn(null);
+  }
+
+  function overColumn(event: DragEvent<HTMLElement>, key: string) {
+    if (!draggedColumn) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    setDropColumn(key);
+  }
+
+  function dropOnColumn(event: DragEvent<HTMLElement>, index: number) {
+    if (!draggedColumn) return;
+    event.preventDefault();
+    moveColumn(draggedColumn, index);
+    endColumnDrag();
+  }
+
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -131,15 +209,37 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession }: { sect
       <label className="keep-admin-search"><Search aria-hidden="true" size={18}/><input className="keep-admin-field" aria-label={"Search " + definition.title.toLowerCase()} placeholder="Search records…" value={query} maxLength={160} onChange={e => setQuery(e.target.value)}/></label>
       <button className="keep-admin-button keep-admin-button--primary">Search</button>
       {search && <button type="button" className="keep-admin-button" onClick={() => {setQuery("");setSearch("");setOffset(0);}}>Clear</button>}
+      {customizable && <button type="button" className="keep-admin-button" aria-expanded={layoutOpen} aria-controls="keep-admin-column-layout" onClick={() => setLayoutOpen(open => !open)}><SlidersHorizontal size={16} aria-hidden="true"/> Customize columns</button>}
     </form>
+    {customizable && layoutOpen && <section id="keep-admin-column-layout" className="keep-admin-panel keep-admin-column-layout" aria-labelledby="keep-admin-column-title">
+      <div className="keep-admin-column-heading">
+        <div><h3 id="keep-admin-column-title">Column layout</h3><p>Change the order of your spreadsheet. Drag a column or use the arrows. The top item appears farthest left.</p></div>
+        <button type="button" className="keep-admin-button" onClick={() => saveLayout(definition.columns)}><RotateCcw size={14} aria-hidden="true"/> Reset to default</button>
+      </div>
+      <ol className="keep-admin-column-list">
+        {orderedColumns.map(([key,label], index) => <li key={key} data-drop-target={dropColumn === key && draggedColumn !== key} data-dragging={draggedColumn === key}
+          onDragOver={event => overColumn(event, key)} onDrop={event => dropOnColumn(event, index)}>
+          <span className="keep-admin-column-grip" draggable onDragStart={event => beginColumnDrag(event,key)} onDragEnd={endColumnDrag} title={"Drag " + label}><GripVertical size={18} aria-hidden="true"/></span>
+          <span className="keep-admin-column-number" aria-hidden="true">{index + 1}</span>
+          <span className="keep-admin-column-name">{label === "Engraving" ? "Engraving / SVG" : label}</span>
+          <button type="button" className="keep-admin-column-arrow" aria-label={"Move " + label + " left"} title="Move left" disabled={index === 0} onClick={() => moveColumn(key,index-1)}><ArrowUp size={17} aria-hidden="true"/></button>
+          <button type="button" className="keep-admin-column-arrow" aria-label={"Move " + label + " right"} title="Move right" disabled={index === orderedColumns.length - 1} onClick={() => moveColumn(key,index+1)}><ArrowDown size={17} aria-hidden="true"/></button>
+        </li>)}
+      </ol>
+      <div className="keep-admin-column-footer"><p>{layoutStatus || "Your layout is remembered in this browser."}</p><button type="button" className="keep-admin-button keep-admin-button--primary" onClick={() => setLayoutOpen(false)}>Done</button></div>
+    </section>}
+    {customizable && <p className="sr-only" role="status">{layoutStatus}</p>}
     {loading && <p role="status" className="keep-admin-panel text-sm">Loading records…</p>}
     {error && <p role="alert" className="keep-admin-error">{error}</p>}
     {data && <><p role="status" className="keep-admin-record-count">{data.total.toLocaleString()} matching records</p>
       {data.rows.length === 0 ? <div className="keep-admin-empty keep-admin-panel"><span className="keep-admin-icon"><Database size={25} aria-hidden="true"/></span><h3>No records found</h3><p>New records will appear here automatically.</p></div> :
-        <div className="keep-admin-table-wrap"><table className="keep-admin-table"><thead><tr>{definition.columns.map(([key,label]) => <th scope="col" key={key} className="whitespace-nowrap px-4 py-3 font-medium">{label}</th>)}</tr></thead>
+        <div className="keep-admin-table-wrap"><table className="keep-admin-table"><thead><tr>{orderedColumns.map(([key,label], index) => <th scope="col" key={key} className="whitespace-nowrap px-4 py-3 font-medium" data-drop-target={customizable && dropColumn === key && draggedColumn !== key}
+          onDragOver={customizable ? event => overColumn(event,key) : undefined} onDrop={customizable ? event => dropOnColumn(event,index) : undefined}>
+          {customizable ? <span className="keep-admin-draggable-header" draggable onDragStart={event => beginColumnDrag(event,key)} onDragEnd={endColumnDrag} title={"Drag to reorder " + label}><GripVertical size={13} aria-hidden="true"/>{label}</span> : label}
+        </th>)}</tr></thead>
           <tbody>{data.rows.map((row,index) => (
             <tr key={String(row["id"] ?? row["keep_id"] ?? index) + index}>
-              {definition.columns.map(([key]) => (
+              {orderedColumns.map(([key]) => (
                 <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">
                   {key === "engraving" && section === "keeps" ? (
                     row["status"] === "ready" && typeof row["published_at"] === "string" && typeof row["id"] === "string"

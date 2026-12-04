@@ -109,6 +109,78 @@ describe("administrator route guards", () => {
     expect(within(selector).queryByRole("option", {name:"Film renders"})).toBeNull();
     expect(within(selector).queryByRole("option", {name:"Interviews"})).toBeNull();
   });
+  it("lets admins drag table headers or move columns using arrows and remembers the resulting table layout", async () => {
+    mock.admin.mockResolvedValue(true);
+    mock.directory.mockImplementation(async(section:string) => section === "keeps" ? {total:1,rows:[
+      {id:"keep-1",owner_id:"owner-1",recipient_name:"Test recipient",occasion:"Birthday",status:"ready",published_at:"2026-12-04T12:00:00Z",viewing_token:"test-token",contributors:2}
+    ]} : {total:0,rows:[]});
+    const storageKey = "keep-admin-keeps-column-order-v1:" + mock.session.user.id;
+    localStorage.removeItem(storageKey);
+    const headers = () => screen.getAllByRole("columnheader").map(header => header.textContent?.trim());
+    try {
+      await adminRoute();
+      fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
+      await screen.findByRole("columnheader",{name:"Recipient"});
+      const original = headers();
+      expect(original.slice(0,4)).toEqual(["Recipient","Keep ID","Owner ID","Occasion"]);
+      // Drag the SVG column all the way to the left.
+      const transfer = {effectAllowed:"",dropEffect:"",setData:vi.fn()};
+      fireEvent.dragStart(screen.getByTitle("Drag to reorder Engraving"),{dataTransfer:transfer});
+      fireEvent.dragOver(screen.getByRole("columnheader",{name:"Recipient"}),{dataTransfer:transfer});
+      fireEvent.drop(screen.getByRole("columnheader",{name:"Recipient"}),{dataTransfer:transfer});
+      expect(headers()[0]).toBe("Engraving");
+      const row = screen.getAllByRole("row")[1];
+      expect(within(row).getAllByRole("cell")[0]).toContainElement(within(row).getByRole("button",{name:"Download engraving SVG for Test recipient"}));
+      // Arrows provide touch and keyboard-friendly ordering.
+      fireEvent.click(screen.getByRole("button",{name:"Customize columns"}));
+      const panel = screen.getByRole("region",{name:"Column layout"});
+      expect(within(panel).getByRole("button",{name:"Move Engraving left"})).toBeDisabled();
+      fireEvent.click(within(panel).getByRole("button",{name:"Move Occasion left"}));
+      expect(headers().slice(0,5)).toEqual(["Engraving","Recipient","Keep ID","Occasion","Owner ID"]);
+      expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("Birthday");
+      expect(within(panel).getByText("Layout saved on this device.")).toBeTruthy();
+      const order = headers();
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(["engraving","recipient_name","id","occasion","owner_id","status","viewing_token","contributors","published_at","updated_at"]);
+      fireEvent.click(within(panel).getByRole("button",{name:"Done"}));
+      expect(screen.queryByRole("region",{name:"Column layout"})).toBeNull();
+      fireEvent.click(screen.getByRole("button",{name:"Customers"}));
+      expect(screen.queryByRole("button",{name:"Customize columns"})).toBeNull();
+      fireEvent.click(screen.getByRole("button",{name:"Keeps"}));
+      await screen.findByRole("columnheader",{name:"Engraving"});
+      expect(headers()).toEqual(order);
+      // Remount the whole route to simulate a fresh browser load.
+      cleanup();
+      await adminRoute();
+      fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
+      await screen.findByRole("columnheader",{name:"Engraving"});
+      expect(headers()).toEqual(order);
+      fireEvent.click(screen.getByRole("button",{name:"Customize columns"}));
+      fireEvent.click(screen.getByRole("button",{name:"Reset to default"}));
+      expect(headers()).toEqual(original);
+    } finally { localStorage.removeItem(storageKey); }
+  });
+
+  it("restores valid saved column keys, discards duplicates and unknown keys, and appends any missing columns", async () => {
+    mock.admin.mockResolvedValue(true);
+    mock.directory.mockResolvedValue({total:1,rows:[{id:"keep-1",recipient_name:"Test recipient",status:"draft"}]});
+    const storageKey = "keep-admin-keeps-column-order-v1:" + mock.session.user.id;
+    localStorage.setItem(storageKey, JSON.stringify(["engraving","unknown","engraving","occasion",null]));
+    try {
+      await adminRoute();
+      fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
+      await screen.findByRole("columnheader",{name:"Recipient"});
+      expect(screen.getAllByRole("columnheader").map(header => header.textContent?.trim())).toEqual([
+        "Engraving","Occasion","Recipient","Keep ID","Owner ID","Status","Experience","Contributors","Published","Updated"
+      ]);
+      cleanup();
+      localStorage.setItem(storageKey, "{broken");
+      await adminRoute();
+      fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
+      await screen.findByRole("columnheader",{name:"Recipient"});
+      expect(screen.getAllByRole("columnheader")[0]).toHaveTextContent("Recipient");
+    } finally { localStorage.removeItem(storageKey); }
+  });
+
   it("opens a Keep or owner ID and shows the precise owner and private card URL", async () => {
     mock.admin.mockResolvedValue(true);
     mock.directory.mockImplementation(async(section:string, _offset:number, search:string) => {
