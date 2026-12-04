@@ -108,6 +108,51 @@ describe("inline editor full-film transport", () => {
     expect(within(editor).getByRole("slider", { name: "Caption size" })).toHaveValue("130");
   });
 
+  it("resets every More section on tab changes and editor re-entry without changing saved settings", async () => {
+    const { tools } = await openEditor({ ...project(), visualStyle: "Cool" });
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    const panels = [
+      ["Photos", "More photo tools"],
+      ["Captions", "More caption tools"],
+      ["Music", "More music & mixing"],
+      ["Voice", "More voice & music settings"],
+      ["Style", "Explore 4 more looks"],
+    ] as const;
+    const visit = (panel: string, label: string) => {
+      fireEvent.click(within(tools).getByRole("button", { name: panel }));
+      const summary = screen.getByText(label).closest("summary")!;
+      const details = summary.closest("details")!;
+      expect(details.open).toBe(false);
+      expect(summary.nextElementSibling).not.toHaveClass("border-t");
+      return { summary, details };
+    };
+    for (const [panel, label] of panels) {
+      const { summary, details } = visit(panel, label);
+      fireEvent.click(summary);
+      expect(details.open).toBe(true);
+      fireEvent.click(summary);
+      expect(details.open).toBe(false);
+      fireEvent.click(summary);
+      expect(details.open).toBe(true);
+    }
+    for (const [panel, label] of panels) {
+      const { summary, details } = visit(panel, label);
+      fireEvent.click(summary);
+      expect(details.open).toBe(true);
+      if (panel === "Style") {
+        expect(screen.getByRole("button", { name: "Cool", exact: true })).toHaveAttribute("aria-pressed", "true");
+        fireEvent.click(screen.getByRole("button", { name: "Vintage", exact: true }));
+        expect(details.open).toBe(true);
+      }
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Hide editing tools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    expect(screen.getByText("More photo tools").closest("details")?.open).toBe(false);
+    const { summary } = visit("Style", "Explore 4 more looks");
+    fireEvent.click(summary);
+    expect(screen.getByRole("button", { name: "Vintage", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("keeps the paused caption preview clear of playback and close controls at every caption position", async () => {
     const { tools } = await openEditor();
     fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));

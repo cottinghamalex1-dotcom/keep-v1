@@ -62,11 +62,11 @@ export function KeepMusicEditor({ advanced, tracks, selected, sampling, sampleLo
     <button type="button" onClick={onHearWithVoice} className="keep-studio-secondary-action mt-3 w-full justify-center">
       <Play className="size-3.5" fill="currentColor" /> Hear with your voice
     </button>
-    <details open={advanced || undefined} className="keep-studio-more mt-2">
+    <details className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         <span className="inline-flex items-center gap-2"><Music2 className="size-4" /> {advanced===false?"More music":"More music & mixing"}</span><ChevronDown className="size-4" />
       </summary>
-      <div className="space-y-3 border-t border-[#51463E] pt-3">
+      <div className="space-y-3 pt-3">
         {!!otherTracks.length && <div className="grid grid-cols-2 gap-2">
           {otherTracks.map(track => <div key={track.name} className={`flex items-center gap-1.5 rounded-lg border p-2 ${selected === track.name ? "border-[#D2BA99]" : "border-[#554A40]"}`}>
             <button type="button" onClick={() => onSelect(track.name)} className="min-w-0 flex-1 truncate text-left text-[11px]">{track.name}</button>

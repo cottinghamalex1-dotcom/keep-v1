@@ -69,12 +69,12 @@ export function KeepVoiceEditor({ advanced, hasVoice, duration, playing, tone, v
       </button>)}</div></div>)}
     </div>
 
-    {advanced!==false && <details open={advanced || undefined} className="keep-studio-more mt-3">
+    {advanced!==false && <details className="keep-studio-more mt-3">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         <span className="flex items-center gap-2"><Volume2 className="size-4" /> More voice & music settings</span>
         <ChevronDown className="size-4 transition-transform" />
       </summary>
-      <div className="space-y-3 border-t border-[#51463E] pb-1 pt-3">
+      <div className="space-y-3 pb-1 pt-3">
         {volumeSlider("Voice volume", "voice", voiceVolume)}
         {volumeSlider("Music volume", "music", musicVolume)}
         <label className="flex items-center justify-between gap-3 rounded-lg border border-[#51463E] p-2.5 text-[11px] text-[#E8DCCF]">
