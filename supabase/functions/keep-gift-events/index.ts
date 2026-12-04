@@ -116,7 +116,7 @@ async function sendReady(keepId:string,ownerId:string) {
   if(keep?.published_project?.voiceMode!=="together"||!keep.recipient_token)return;
   // The resolver verifies the exact manifest and signs every owned source.
   const resolved=await fetch(url+"/functions/v1/keep-publish",{
-    method:"POST",headers:{apikey:anonKey,"Content-Type":"application/json"},
+    method:"POST",headers:{apikey:anonKey,Authorization:"Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),"Content-Type":"application/json"},
     body:JSON.stringify({action:"resolve",token:keep.recipient_token,includeArchive:false}),
     signal:AbortSignal.timeout(20_000),
   });
@@ -149,12 +149,18 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>32_000) return fail("Request too large",413);
     let body;try{body=JSON.parse(raw);}catch{return fail("Invalid request");}
     if(body?.action==="first-experience"){
-      if(!uuid(body.token)) return fail("Invalid viewing link",404);
+      const validation=await fetch(url+"/functions/v1/keep-publish",{
+        method:"POST",headers:{apikey:anonKey,Authorization:"Bearer "+Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),"Content-Type":"application/json"},
+        body:JSON.stringify({action:"validate-view",token:body.token}),signal:AbortSignal.timeout(10_000),
+      });
+      if(!validation.ok)return fail("Viewing link expired",410);
+      const {keepId}=await validation.json();
+      if(!uuid(keepId))return fail("Invalid viewing link",404);
       // A signed-in creator's views must not count. An invalid/expired supplied
       // login fails closed rather than misclassifying the creator as a recipient.
       const viewer=await identity(req);
       if(req.headers.has("Authorization")&&!viewer) return fail("Session could not be verified",401);
-      const keep=ensure(await admin.from("keeps").select("id,owner_id").eq("recipient_token",body.token).eq("status","ready").not("published_at","is",null).maybeSingle());
+      const keep=ensure(await admin.from("keeps").select("id,owner_id").eq("id",keepId).eq("status","ready").not("published_at","is",null).maybeSingle());
       if(!keep) return fail("Keep unavailable",404);
       if(viewer?.user.id!==keep.owner_id) {
         ensure(await admin.from("keep_first_experiences").upsert({keep_id:keep.id},{onConflict:"keep_id",ignoreDuplicates:true}));

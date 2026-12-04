@@ -1,5 +1,4 @@
 import type { CollaborationProgress } from "../../supabase/functions/keep-remote-voices/collaboration";
-import type { PublishedProject } from "./keep-publish";
 export type { CollaborationProgress, CollaborationPerson } from "../../supabase/functions/keep-remote-voices/collaboration";
 import type { CreativeStory } from "./keep-project";
 import { activeKeepSession, type KeepSession } from "./keep-cloud";
@@ -109,8 +108,6 @@ export const resumeOwnerCollaboration = (token:string) =>
 
 export const fetchOwnerCollaboration = (keepId:string) =>
   callRemoteOwner<{collaboration:CollaborationProgress|null}>({action:"owner-collaboration",keepId});
-export const viewFinishedCollaboration = (token:string) =>
-  callApi<{project:PublishedProject}>({action:"view-finished",token});
 
 export const resolveRemoteInvitation = (token:string) =>
   callApi<RemoteInviteDetails>({action:"resolve",token});

@@ -50,7 +50,7 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   if (!keep?.id || !keep.recipient_token || !keep.published_project?.musicMood)
     throw new Error("This Keep hasn't been saved yet. Return to the editor and save it first.");
   // Verify source media on resumed checkout as well; never check or start a render.
-  const resolved = await publicationRequest({action:"resolve",token:keep.recipient_token,includeArchive:false});
+  const resolved = await publicationRequest({action:"resolve-owner",keepId:keep.id,includeArchive:false},session);
   if(!resolved?.project?.voiceUrl || !resolved.project.memories?.length ||
     resolved.project.memories.some((moment:{url?:string})=>!moment.url))
     throw new Error("Your saved Keep could not be verified. Return to your editor or try again.");

@@ -416,7 +416,7 @@ Deno.serve(async req => {
     const token=small(body.token,100);
     const invite=await loadInvite(token,action==="resolve"||action==="view-finished");
     if(!invite) return error("This private invitation has expired or is no longer available.",404);
-    // A completed contributor can revisit a published Keep using their original
+    // A completed contributor can revisit the collaboration status using their original
     // verified invitation, even after the editing window. Revoked links still
     // fail lookup. Expired invitations can never edit, record, or upload.
     const expired=new Date(invite.expires_at).getTime()<=Date.now();
@@ -427,16 +427,8 @@ Deno.serve(async req => {
     if(expired&&!canView)return error("This private invitation has expired or is no longer available.",404);
     if(action==="view-finished"){
       if(!canView||!keepForSpace?.recipient_token)return error("Your finished Keep is not available yet.",404);
-      // Reuse the existing publication resolver (validates the manifest, signs
-      // only its published media, and checks the exact film revision). Never
-      // disclose the recipient token or trigger the recipient's first-view event.
-      const response=await fetch(endpoint+"/functions/v1/keep-publish",{
-        method:"POST",headers:{apikey:publishable,"Content-Type":"application/json"},
-        body:JSON.stringify({action:"resolve",token:keepForSpace.recipient_token}),
-      });
-      if(!response.ok)return error("Your finished Keep could not open. Please try again.",response.status===404?404:503);
-      const resolved=await response.json();
-      return answer({project:resolved.project});
+      // A contribution invitation is not a permanent viewing credential.
+      return error("Ask the creator to send you a fresh 10-minute viewing link, or tap the Keep card.",410);
     }
     let collaboration=null;
     if(action==="resolve"&&keepForSpace){

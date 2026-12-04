@@ -11,9 +11,9 @@ afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstub
 
 describe("recipient resolution", () => {
   it("retries a transient 503 with a fresh read-only resolution", async () => {
-    const fetcher=vi.fn().mockResolvedValueOnce(reply(503,{error:"Unavailable"})).mockResolvedValueOnce(reply(200,{project}));
+    const fetcher=vi.fn().mockResolvedValueOnce(reply(503,{error:"Unavailable"})).mockResolvedValueOnce(reply(200,{project,serverNow:1000,expiresAt:601000}));
     vi.stubGlobal("fetch",fetcher);
-    expect(await resolveRecipientKeep("link",new AbortController().signal)).toEqual(project);
+    expect(await resolveRecipientKeep("link",new AbortController().signal)).toEqual({project,serverNow:1000,expiresAt:601000});
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(JSON.parse(fetcher.mock.calls[1]![1].body)).toEqual({action:"resolve",token:"link"});
   });

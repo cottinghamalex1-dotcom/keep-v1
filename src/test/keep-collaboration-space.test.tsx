@@ -3,10 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeepRemoteContributor } from "@/routes/contribute";
 import { KeepCollaborationProgress, KeepCollaborationSpace, nextContribution } from "@/components/keep-collaboration-space";
 import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
-import { fetchOwnerCollaboration, resolveRemoteInvitation, saveRemoteStory, reviewRemoteParts, viewFinishedCollaboration, type RemoteInviteDetails, type CollaborationProgress } from "@/lib/keep-remote";
+import { fetchOwnerCollaboration, resolveRemoteInvitation, saveRemoteStory, reviewRemoteParts, type RemoteInviteDetails, type CollaborationProgress } from "@/lib/keep-remote";
 vi.mock("@/lib/keep-remote",()=>({
   fetchOwnerCollaboration:vi.fn(),resolveRemoteInvitation:vi.fn(),saveRemoteStory:vi.fn(),reviewRemoteParts:vi.fn(),
-  viewFinishedCollaboration:vi.fn(),uploadRemoteMedia:vi.fn(),uploadRemoteRecording:vi.fn(),
+  uploadRemoteMedia:vi.fn(),uploadRemoteRecording:vi.fn(),
 }));
 vi.mock("@/components/keep-published-experience",()=>({KeepPublishedExperience:({onFirstExperience}:{onFirstExperience?:()=>void})=><div>{onFirstExperience?"Recipient tracking enabled":"Private contributor film"}</div>}));
 
@@ -71,15 +71,12 @@ describe("shared collaboration space",()=>{
     fireEvent.click(screen.getByRole("button",{name:"Refresh group progress"}));
     expect(await screen.findByRole("button",{name:"Record my voice"})).toBeInTheDocument();
   });
-  it("lets even a read-only invitation watch the published Keep without recording a recipient view",async()=>{
+  it("keeps the published collaboration progress available without making the invitation a permanent viewing key",async()=>{
     vi.mocked(resolveRemoteInvitation).mockResolvedValue(details({readOnly:true,collaboration:{published:true,people:people.map(p=>({...p,memories:"submitted",approval:"approved",recording:"complete"}))}}));
-    vi.mocked(viewFinishedCollaboration).mockResolvedValue({project:{} as never});
     render(<KeepRemoteContributor/>);
-    fireEvent.click(await screen.findByRole("button",{name:"Watch our finished Keep"}));
-    expect(await screen.findByText("Private contributor film")).toBeInTheDocument();
-    expect(viewFinishedCollaboration).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button",{name:"Back to collaboration"}));
-    expect(await screen.findByRole("button",{name:"Watch our finished Keep"})).toBeInTheDocument();
+    expect(await screen.findByText(/Ask the creator to send you a private 10-minute viewing link/)).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Watch our finished Keep"})).toBeNull();
+    expect(screen.getByRole("button",{name:"Check group progress"})).toBeInTheDocument();
   });
   it("shows the same group progress to the creator",async()=>{
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:false,people:people.map(p=>({...p,isYou:p.isCreator}))}});
@@ -96,7 +93,7 @@ describe("collaboration final handoff",()=>{
   it("shows the creator a finish action and keeps extra media optional",()=>{
     const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator}))}});
     const finish=vi.fn(),media=vi.fn(),next=vi.fn();
-    render(<KeepCollaborationSpace invite={owner} onFinish={finish} onMedia={media} onWatch={vi.fn()} onContinue={next} onRefresh={vi.fn()} refreshing={false} error=""/>);
+    render(<KeepCollaborationSpace invite={owner} onFinish={finish} onMedia={media} onContinue={next} onRefresh={vi.fn()} refreshing={false} error=""/>);
     fireEvent.click(screen.getByRole("button",{name:"Finish our Keep"}));
     expect(finish).toHaveBeenCalledOnce();
     expect(next).not.toHaveBeenCalled();
@@ -111,7 +108,7 @@ describe("collaboration final handoff",()=>{
     expect(screen.getByText(/No more steps are required from you/)).toBeInTheDocument();
     vi.mocked(resolveRemoteInvitation).mockResolvedValue({...completed,collaboration:{published:true,people:completePeople}});
     fireEvent.click(screen.getByRole("button",{name:"Check for finished Keep"}));
-    expect(await screen.findByRole("button",{name:"Watch our finished Keep"})).toBeInTheDocument();
+    expect(await screen.findByRole("button",{name:"Check group progress"})).toBeInTheDocument();
   });
   it("returns the creator to their Keep while a guest is still recording",()=>{
     const owner=details({...completed,contributorName:"Alex",collaboration:{published:false,people:completePeople.map(p=>({...p,isYou:p.isCreator,recording:p.isCreator?"complete":"pending"}))}});
@@ -170,6 +167,6 @@ describe("contributor-first progress tracker",()=>{
     expect(screen.getByRole("heading",{name:"Waiting for contributions"})).toBeInTheDocument();
   });
   it("does not call a saved but unfinished publication a finished film",()=>{
-    expect(nextContribution(details({collaboration:{people:completed,published:true,creatorStage:"finish",filmStatus:"rendering"}})).label).toBe("Watch our saved Keep");
+    expect(nextContribution(details({collaboration:{people:completed,published:true,creatorStage:"finish",filmStatus:"rendering"}})).label).toBe("Check group progress");
   });
 });

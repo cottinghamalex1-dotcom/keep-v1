@@ -12,7 +12,7 @@ export const productionStages = ["artwork","engrave","quality","program","test",
 export const stageActions = {
   engrave: { field:"engraved", label:"Confirm cards engraved", instruction:"Engrave the approved SVG variants in the quantities shown. Confirm all cards are engraved before continuing." },
   quality: { field:"card_quality_checked", label:"Pass engraving inspection", instruction:"Inspect every card against the approved artwork: correct text, logo, count, alignment and legibility; no scratches, discoloration or damaged edges. If anything fails, put the order on hold." },
-  program: { field:"nfc_written", label:"Confirm NFC programmed", instruction:"Write the permanent Keep viewing link to every card. Do not link to a draft or the admin dashboard." },
+  program: { field:"nfc_written", label:"Confirm NFC programmed", instruction:"Write the permanent NFC card credential to every card. Do not share it with customers. Do not link to a draft or the admin dashboard." },
   test: { field:"nfc_tested", label:"Pass NFC test", instruction:"Tap each card with an NFC-enabled phone. Verify the correct recipient's published Keep opens and its media plays. Do not rely on one card from a multi-card order." },
   pack: { field:"packed", label:"Confirm packed", instruction:"Count all cards, protect the finish, include the intended inserts, and seal the shipping box. Measure and weigh the finished parcel." },
 } as const;

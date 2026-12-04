@@ -12,13 +12,11 @@ import { KEEP_TARGET_LENGTH, keepLengthPolicy, countKeepWords, estimateKeepSecon
 import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
-import { viewFinishedCollaboration, resolveRemoteInvitation, resumeOwnerCollaboration, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
+import { resolveRemoteInvitation, resumeOwnerCollaboration, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
 
 import { KeepCollaborationSpace, isCollaborationCreator } from "@/components/keep-collaboration-space";
-import { KeepPublishedExperience } from "@/components/keep-published-experience";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { keepCollaborationFinishPath, COLLABORATION_SIGN_IN_TOKEN } from "@/lib/keep-entry-intent";
-import type { PublishedProject } from "@/lib/keep-publish";
 
 export const Route=createFileRoute("/contribute")({
   head:()=>({meta:[
@@ -44,7 +42,6 @@ function KeepRemoteContributorFlow() {
   const [spaceError,setSpaceError]=useState("");
   const [ownerOpening,setOwnerOpening]=useState(false);
   const [ownerError,setOwnerError]=useState("");
-  const [finishedProject,setFinishedProject]=useState<PublishedProject|null>(null);
   const [error,setError]=useState("");
   const [sending,setSending]=useState(false);
   const [currentIndex,setCurrentIndex]=useState(0);
@@ -94,23 +91,17 @@ function KeepRemoteContributorFlow() {
   },[token]);
   const hasSpace=!!invite?.collaboration;
   useEffect(()=>{
-    if(!spaceOpen||!hasSpace||finishedProject)return;
+    if(!spaceOpen||!hasSpace)return;
     const poll=()=>{if(document.visibilityState!=="hidden")void refreshSpace();};
     const timer=window.setInterval(poll,15000);
     window.addEventListener("focus",poll);
     return()=>{window.clearInterval(timer);window.removeEventListener("focus",poll);};
-  },[spaceOpen,hasSpace,finishedProject,refreshSpace]);
+  },[spaceOpen,hasSpace,refreshSpace]);
   const returnToSpace=()=>{
     setSpaceOpen(true);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);
-    setReviewed(false);setCompletionOpen(false);setError("");setOwnerError("");setFinishedProject(null);
+    setReviewed(false);setCompletionOpen(false);setError("");setOwnerError("");
     void refreshSpace();
     window.scrollTo(0,0);
-  };
-  const openFinished=async()=>{
-    setSpaceRefreshing(true);setSpaceError("");
-    try{const {project}=await viewFinishedCollaboration(token);setFinishedProject(project);window.scrollTo(0,0);}
-    catch(issue){setSpaceError(issue instanceof Error?issue.message:"Couldn't open the finished Keep. Try again.");}
-    finally{setSpaceRefreshing(false);}
   };
   const openOwnerKeep=async()=>{
     if(!invite||!isCollaborationCreator(invite)||ownerOpening)return;
@@ -224,13 +215,9 @@ function KeepRemoteContributorFlow() {
     <p role="alert" className="mt-3 max-w-xs text-sm leading-6 text-[#79695B]">{error||"Ask the creator for a new private link."}</p>
     <button type="button" onClick={()=>void load()} className="mt-6 flex min-h-12 items-center gap-2 rounded-xl border border-[#BEAD9C] px-5 text-xs"><RefreshCw className="size-4"/>Try again</button>
   </main>;
-  if(finishedProject)return <>
-    <div className="sticky top-0 z-[70] flex items-center justify-center border-b border-[#D8D0C7] bg-[#F7F5F2] px-4 py-2"><button type="button" onClick={returnToSpace} className="flex min-h-10 items-center gap-2 text-xs font-medium text-[#6E5946]"><ArrowLeft size={16}/> Back to collaboration</button></div>
-    <KeepPublishedExperience project={finishedProject} experienceKey="collaboration"/>
-  </>;
   if(invite.collaboration&&spaceOpen)return <KeepCollaborationSpace invite={invite} helpMenu={<KeepCreativeHelp stage="collaboration" mode="Remote contributor" issue={spaceError?"Collaboration":undefined} onRetry={()=>void refreshSpace()} disabled={ownerOpening}/>}
     onRefresh={()=>void refreshSpace()} refreshing={spaceRefreshing} error={spaceError}
-    onWatch={()=>void openFinished()} onFinish={()=>void openOwnerKeep()} finishing={ownerOpening} finishError={ownerError}
+    onFinish={()=>void openOwnerKeep()} finishing={ownerOpening} finishError={ownerError}
     onContinue={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(false);setMediaMode(false);setStarted(false);setCurrentIndex(invite.parts.find(p=>!p.completed)?.index??0);window.scrollTo(0,0);}}
     onMedia={()=>{spaceRequest.current++;setSpaceRefreshing(false);setSpaceOpen(false);setSpaceMediaOnly(true);setMediaMode(true);window.scrollTo(0,0);}}/>;
   if(!spaceMediaOnly&&invite.creativeStory&&!invite.parts.length)return <KeepRemoteCreativeGuest token={token} invite={invite} onUpdate={setInvite} onRefresh={refreshCreative} {...(hasSpace?{onReturnToSpace:returnToSpace}:{})}/>;

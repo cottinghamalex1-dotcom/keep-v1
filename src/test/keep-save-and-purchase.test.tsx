@@ -38,16 +38,16 @@ describe("online-first saving and purchase handoff",()=>{
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?keep=private&preview=true");
-    expect(screen.getByRole("button",{name:"Copy viewing link"})).toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
+    expect(screen.getByRole("button",{name:"Copy 10-minute viewing link"})).toBeInTheDocument();
     const summary=screen.getByText("Previously saved film");
     const details=summary.closest("details")!;
     details.open=true;
     fireEvent(details,new Event("toggle"));
     expect(await screen.findByRole("link",{name:"Download previously saved film"})).toHaveAttribute("href","https://example.test/private.mp4");
     expect(fetchMock.mock.calls[0]![0]).toContain("/keep-publish");
-    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({action:"resolve",token:"private"});
-    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?keep=private&preview=true");
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({action:"resolve-owner",keepId});
+    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
   });
   it("does not block checkout if the optional archive lookup fails",async()=>{
     const fetchMock=vi.fn().mockRejectedValue(new Error("offline"));
@@ -70,7 +70,7 @@ describe("online-first saving and purchase handoff",()=>{
       .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",memories:[{url:"/moment.jpg"}]}}));
     vi.stubGlobal("fetch",fetchMock);
     expect(await loadCheckoutKeep(keepId)).toEqual(keep);
-    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"resolve",token:"private",includeArchive:false});
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"resolve-owner",keepId,includeArchive:false});
     expect(fetchMock.mock.calls.every(([url])=>!String(url).includes("/keep-render"))).toBe(true);
   });
   it("uses the selected verified cover rather than the first photo",async()=>{

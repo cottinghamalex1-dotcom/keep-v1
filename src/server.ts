@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { RECIPIENT_HEADERS, recipientCardRedirect } from "./lib/keep-view-access";
 import { adminHostResponse } from "./lib/keep-admin-host";
 
 type ServerEntry = {
@@ -50,9 +51,17 @@ export default {
     try {
       const adminResponse = adminHostResponse(request);
       if (adminResponse) return adminResponse;
+      const cardResponse=await recipientCardRedirect(request);
+      if(cardResponse)return cardResponse;
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
+      const normalized=await normalizeCatastrophicSsrResponse(response);
+      if(new URL(request.url).pathname==="/recipient"){
+        const headers=new Headers(normalized.headers);
+        for(const [name,value] of Object.entries(RECIPIENT_HEADERS))headers.set(name,value);
+        return new Response(normalized.body,{status:normalized.status,statusText:normalized.statusText,headers});
+      }
+      return normalized;
     } catch (error) {
       console.error(error);
       return new Response(renderErrorPage(), {
