@@ -876,8 +876,14 @@ export function KeepRecipientExperience({
   }
 
   if (stage === "experience" && experience === "read") {
+    const hasScript = messageParagraphs?.some(text => text.trim());
+    // Keep speaker labels aligned with the non-blank script passages.
+    // Caption-only legacy Keeps do not have reliable contributor assignments.
+    const captionOnly = !hasScript && captionCues.some(cue => cue.text?.trim());
+    const readSpeakers = hasScript && speakerNames ? listeningNames : captionOnly ? undefined : speakerNames;
     return <KeepReadLetter name={name} from={from} year={year} paragraphs={paragraphs}
-      speakerNames={speakerNames} musicMood={musicMood} creatorPreview={creatorPreview}
+      speakerNames={readSpeakers} speakerIds={hasScript ? listeningSpeakers : undefined}
+      musicMood={musicMood} creatorPreview={creatorPreview}
       onBack={backToChoose} onFinish={backToChoose} />;
   }
 

@@ -86,3 +86,39 @@ it("does not show a dangling comma or blank signature when no sender is known", 
   expect(screen.getByText("With love")).toHaveClass("keep-read__signoff");
   expect(container.querySelector(".keep-read__signature")).toBeNull();
 });
+
+it("gives each complete sentence its own paragraph without repeating contributor headings", () => {
+  const first = 'Dr. Smith helped me. You said "I love you!" You are my favorite person.';
+  const long = "You have helped me " + Array(30).fill("really").join(" ") + " grow.";
+  const { container } = render(<KeepReadLetter {...props}
+    paragraphs={[first, "", long + "\nThank you? Always.", "I love you. Happy birthday!"]}
+    speakerNames={["Alex", "Ignored", "Kristen", "Chad"]} />);
+  const passages = [...container.querySelectorAll(".keep-read__passage")];
+  expect(passages.map(p => p.querySelector(".keep-read__speaker")?.textContent))
+    .toEqual(["Alex", "Kristen", "Chad"]);
+  expect(passages.map(p => [...p.querySelectorAll(".keep-read__paragraph")].map(el => el.textContent))).toEqual([
+    ["Dr. Smith helped me.", 'You said "I love you!"', "You are my favorite person."],
+    [long, "Thank you?", "Always."],
+    ["I love you.", "Happy birthday!"],
+  ]);
+  expect(container.querySelectorAll(".keep-read__paragraph--opening")).toHaveLength(1);
+});
+
+it("keeps a sentence intact across a newline or abbreviation and retains its original text", () => {
+  const text = "Mrs. Smith loved  our\nfamily. I miss her… every day. Always";
+  const { container } = render(<KeepReadLetter {...props} paragraphs={[text]} />);
+  expect([...container.querySelectorAll(".keep-read__paragraph")].map(el => el.textContent)).toEqual([
+    "Mrs. Smith loved  our\nfamily.", "I miss her… every day.", "Always",
+  ]);
+});
+
+it("joins same-speaker fragments into full sentences but preserves real contributor handoffs", () => {
+  const { container } = render(<KeepReadLetter {...props}
+    paragraphs={["You are my", "favorite person. I love you.", "Thank you!"]}
+    speakerNames={["Alex", "Alex", "Alex"]} speakerIds={["first", "first", "second"]} />);
+  const passages = [...container.querySelectorAll(".keep-read__passage")];
+  expect(passages.map(p => [...p.querySelectorAll(".keep-read__paragraph")].map(el => el.textContent))).toEqual([
+    ["You are my favorite person.", "I love you."], ["Thank you!"],
+  ]);
+  expect(passages.map(p => p.querySelector(".keep-read__speaker")?.textContent)).toEqual(["Alex", "Alex"]);
+});

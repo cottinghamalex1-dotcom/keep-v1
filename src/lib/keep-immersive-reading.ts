@@ -108,6 +108,15 @@ function sentenceBreaks(words: string[]): number[] {
   });
 }
 
+/** Use the same boundaries for the static letter, preserving the authored
+ * wording, punctuation, and whitespace within every sentence. */
+export function splitLetterSentences(text: string): string[] {
+  const words = [...text.matchAll(/\S+/gu)];
+  if (!words.length) return [];
+  const offsets = [0, ...sentenceBreaks(words.map(word => word[0])).map(index => words[index]!.index!), text.length];
+  return offsets.slice(1).map((end, i) => text.slice(offsets[i], end).trim());
+}
+
 const normalizedWord = (word: string) => word.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
 /** Align older published Keeps' actual caption transcript to the saved script.
