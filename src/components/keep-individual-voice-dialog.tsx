@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, Play, Square } from "lucide-react";
+import { acquirePlaybackSession, releasePlaybackSession } from "@/lib/keep-audio";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { CLEARER_VOICE, DEFAULT_INDIVIDUAL_VOICE, normalizeIndividualVoice, hasIndividualVoiceSettings, type IndividualVoiceSettings } from "@/lib/keep-individual-voice";
 
@@ -27,6 +28,7 @@ export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: Ind
   const live = useRef(true);
   const audioContext = useRef<AudioContext | null>(null);
   const audioSource = useRef<AudioBufferSourceNode | null>(null);
+  const sessionOwner = useRef({});
   // Invalidate asynchronous decoding if a setting or contributor changes.
   const previewRequest = useRef(0);
   const invalidatePlayback = useCallback(() => {
@@ -38,6 +40,7 @@ export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: Ind
       try { source.stop(); } catch { /* Already ended. */ }
       source.disconnect();
     }
+    releasePlaybackSession(sessionOwner.current);
   }, []);
   const stopPreview = () => { invalidatePlayback(); setPreview(null); };
   useEffect(() => {
@@ -63,7 +66,8 @@ export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: Ind
     try {
       const AudioContextClass = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioContextClass) throw new Error("Voice preview isn't supported in this browser.");
-      const context = audioContext.current ?? new AudioContextClass();
+      acquirePlaybackSession(sessionOwner.current);
+      const context = audioContext.current ?? new AudioContextClass({ latencyHint: "playback" });
       audioContext.current = context;
       // The audio context must be unlocked during the actual tap (especially
       // on iOS), before downloading/processing/decoding the selected sample.
@@ -81,6 +85,7 @@ export function KeepIndividualVoiceDialog({ controls, onClose }: { controls: Ind
         if (audioSource.current !== source) return;
         audioSource.current = null;
         source.disconnect();
+        releasePlaybackSession(sessionOwner.current);
         if (current()) setPreview(null);
       };
       source.start();

@@ -43,6 +43,8 @@ describe("individual voice editor pop-up",()=>{
     let resolve!: (blob:Blob)=>void;
     const onPreview=vi.fn(()=>new Promise<Blob>(r=>{resolve=r;}));
     const {onApply,unmount}=renderVoicePreview(onPreview);
+    const session={type:"auto"};
+    vi.stubGlobal("navigator",{audioSession:session});
     const controls=screen.getByRole("group",{name:"Voice preview controls"});
     const volume=screen.getByRole("slider",{name:"Voice volume"});
     expect(controls.compareDocumentPosition(volume)&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -52,6 +54,7 @@ describe("individual voice editor pop-up",()=>{
     fireEvent.change(volume,{target:{value:"10"}});
     fireEvent.click(within(controls).getByRole("button",{name:"Play preview"}));
     expect(context.resume).toHaveBeenCalledOnce();
+    expect(session.type).toBe("playback");
     expect(context.resume.mock.invocationCallOrder[0]!).toBeLessThan(onPreview.mock.invocationCallOrder[0]!);
     expect(onPreview).toHaveBeenCalledExactlyOnceWith("c",{...CLEARER_VOICE,gainDb:10});
     expect(onApply).not.toHaveBeenCalled();
@@ -62,6 +65,7 @@ describe("individual voice editor pop-up",()=>{
     expect(screen.queryByText("Press play")).not.toBeInTheDocument();
     fireEvent.change(volume,{target:{value:"12"}});
     expect(source.stop).toHaveBeenCalledOnce();
+    expect(session.type).toBe("auto");
     expect(within(controls).getByRole("button",{name:"Play preview"})).toBeInTheDocument();
     fireEvent.click(within(controls).getByRole("button",{name:"Original"}));
     expect(onPreview).toHaveBeenLastCalledWith("c",DEFAULT_INDIVIDUAL_VOICE);
@@ -69,6 +73,7 @@ describe("individual voice editor pop-up",()=>{
     await waitFor(()=>expect(source.start).toHaveBeenCalledTimes(2));
     fireEvent.click(within(controls).getByRole("button",{name:"Stop original"}));
     expect(source.stop).toHaveBeenCalledTimes(2);
+    expect(session.type).toBe("auto");
     unmount();
     expect(context.close).toHaveBeenCalledOnce();
   });
