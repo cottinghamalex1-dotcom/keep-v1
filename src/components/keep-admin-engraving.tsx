@@ -8,7 +8,7 @@ import {
   downloadEngravingSvg,
   engravingFileName,
   loadEngravingAssets,
-  TEST_CARD,
+  savedEngravingDesign,
   type Artwork,
   type EngravingDesign,
 } from "@/lib/keep-engraving-svg";
@@ -71,7 +71,7 @@ function ArtworkPreview({
           {busy
             ? "Checking…"
             : sample
-              ? "Download test SVG"
+              ? "Download Basic test SVG"
               : "Download " + (design.variant === "signature" ? "Signature" : "Basic") + " SVG"}
         </button>
       </div>
@@ -215,10 +215,11 @@ export function KeepAdminEngravingTest() {
     setBusy(true);
     setError("");
     try {
+      const design = savedEngravingDesign(undefined, "basic");
       setPrepared({
-        design: TEST_CARD,
+        design,
         quantity: 1,
-        artwork: buildEngravingSvg(TEST_CARD, await loadEngravingAssets()),
+        artwork: buildEngravingSvg(design, await loadEngravingAssets()),
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to prepare test artwork.");
@@ -230,8 +231,8 @@ export function KeepAdminEngravingTest() {
     <section className="keep-admin-panel" aria-label="Engraver test">
       <h3 className="font-display text-xl">Test your engraver</h3>
       <p className="mt-1 text-xs leading-5">
-        Practice with a fictional Signature card. No customer order, payment or production status is
-        affected.
+        Download the exact Basic Keep card artwork (logo, tagline and tap symbol). No customer
+        order, payment or production status is affected.
       </p>
       {!prepared && (
         <button
@@ -241,7 +242,7 @@ export function KeepAdminEngravingTest() {
           onClick={() => void prepare()}
         >
           <Eye size={16} aria-hidden="true" />
-          {busy ? "Preparing…" : "Prepare test SVG"}
+          {busy ? "Preparing…" : "Prepare Basic test SVG"}
         </button>
       )}
       {error && (
@@ -255,7 +256,7 @@ export function KeepAdminEngravingTest() {
           prepared={prepared}
           busy={busy}
           onDownload={() =>
-            downloadEngravingSvg(prepared.artwork, engravingFileName("TEST-ONLY", "signature"))
+            downloadEngravingSvg(prepared.artwork, engravingFileName("TEST-ONLY", prepared.design.variant))
           }
         />
       )}
