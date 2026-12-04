@@ -8,7 +8,7 @@ import type { PublishedProject } from "@/lib/keep-publish";
 
 vi.mock("@/lib/keep-remote",()=>({finishedContributorLink:vi.fn()}));
 const roster={voiceMode:"together",contributors:[{id:"owner",name:"Alex"},{id:"chad",name:"Chad"},{id:"kristen",name:"Kristen"}]};
-const url="https://app.mykeepcard.com/contribute?invite=existing-private";
+const url="https://open.mykeepcard.com/recipient?view=v2.short-lived";
 beforeEach(()=>{
   localStorage.clear();vi.clearAllMocks();
   vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue(undefined);
@@ -17,7 +17,7 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 describe("finished contributor sharing",()=>{
-  it("prompts after saving, lists guests only, and prepares a personalized text with their existing link",async()=>{
+  it("prompts after saving, lists guests only, and prepares a personalized text with a fresh expiring contributor link",async()=>{
     vi.mocked(finishedContributorLink).mockResolvedValue({url});
     render(<KeepShareWithContributors keepId="keep-id" recipient="Hannah" project={roster} prompt/>);
     expect(screen.getByRole("dialog",{name:"Let them know it's ready."})).toBeInTheDocument();
@@ -28,7 +28,8 @@ describe("finished contributor sharing",()=>{
     const text=await screen.findByRole("link",{name:"Open text message"});
     expect(decodeURIComponent(text.getAttribute("href")!)).toContain("Hi Chad! Our Keep for Hannah is finished!");
     expect(decodeURIComponent(text.getAttribute("href")!)).toContain(url);
-    expect(decodeURIComponent(text.getAttribute("href")!)).not.toContain("/recipient?");
+    expect(decodeURIComponent(text.getAttribute("href")!)).not.toContain("invite=");
+    expect(decodeURIComponent(text.getAttribute("href")!)).toContain("expires 10 minutes after creation");
     fireEvent.click(screen.getByRole("button",{name:"Back to contributors"}));
     expect(screen.getByRole("button",{name:"Text Kristen"})).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:"Maybe later"}));

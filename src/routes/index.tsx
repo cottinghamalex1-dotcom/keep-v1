@@ -3700,10 +3700,10 @@ function KeepApp() {
       </div>
       <div className="mt-11 space-y-3">
         {project.publicationId && <a className="keep-premium-action flex min-h-14 items-center justify-between px-5 text-sm" href={keepCheckoutPath(project.publicationId)}>Continue to your Keep <ArrowRight className="size-5" /></a>}
-        {project.publicationToken && <ViewingLink token={project.publicationToken} />}
+        {project.publicationId && <ViewingLink keepId={project.publicationId} />}
         <Button variant="quiet" size="touch" className="w-full" onClick={() => go("editor")}>Back to editor</Button>
         <Button asChild variant="quiet" size="touch" className="w-full"><Link to="/app">Back to Keeps</Link></Button>
-        <p className="pt-2 text-center text-[11px] leading-5 text-muted-foreground">Your draft is saved as you edit. Tapping Done in the editor refreshes this same viewing link.</p>
+        <p className="pt-2 text-center text-[11px] leading-5 text-muted-foreground">Your draft is saved as you edit. Tapping Done in the editor updates your Keep without changing its card.</p>
       </div>
     </div>}
   </div></main>;

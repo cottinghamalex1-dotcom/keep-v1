@@ -9,7 +9,7 @@ import { KeepAppMenu } from "@/components/keep-app-menu";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { KeepMyKeepsCollection } from "@/components/keep-my-keeps-collection";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
-import { viewingLink } from "@/lib/keep-publish";
+import { copyTemporaryViewingLink } from "@/lib/keep-publish";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
 import { clearDraft, loadDraft, projectBlobIds } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
@@ -102,10 +102,10 @@ function MyKeeps() {
         onToggle={id=>setExpanded(expanded===id?null:id)}
         onCopy={keep=>void (async()=>{
           try {
-            await navigator.clipboard.writeText(viewingLink(keep.recipient_token));
+            const result=await copyTemporaryViewingLink(keep.id);if(!result.copied){window.prompt("Copy this private link — it expires in 10 minutes.",result.url);return;}
             setCopied(keep.id);
-            toast.success("Link copied");
-          } catch { toast.error("Copy unavailable. Open the Keep to copy its address."); }
+            toast.success("10-minute viewing link copied");
+          } catch { toast.error("Could not create a viewing link. Please try again."); }
         })()}
         onCoverChange={(keep,choice)=>{
           setKeeps(items=>items.map(item=>item.id===keep.id?{...item,cover_photo_id:choice.id}:item));

@@ -24,6 +24,6 @@ export function KeepContributorFinishedDetails({project, cardVariant="signature"
       <p className="eyebrow">THE DETAILS</p><h2 className="mt-2 font-display text-2xl">Made with love.</h2>
       <dl className="mt-4 divide-y divide-[#E9E0D6]">{fields.map(([label,value])=><div key={label} className="flex items-start justify-between gap-4 py-3 text-sm"><dt className="text-[#786554]">{label}</dt><dd className="max-w-[70%] break-words text-right font-medium">{value}</dd></div>)}</dl>
     </section>
-    <p className="flex items-start justify-center gap-2 px-3 text-center text-xs leading-5 text-[#786554]"><LockKeyhole size={14} className="mt-0.5 shrink-0"/> This is your private contributor experience. Revisit it anytime using your same link. Please keep the gift a surprise.</p>
+    <p className="flex items-start justify-center gap-2 px-3 text-center text-xs leading-5 text-[#786554]"><LockKeyhole size={14} className="mt-0.5 shrink-0"/> This is your private contributor experience. This link expires 10 minutes after creation. Ask the creator for another link to revisit it. Please keep the gift a surprise.</p>
   </div>;
 }

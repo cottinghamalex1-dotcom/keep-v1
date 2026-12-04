@@ -2,7 +2,11 @@ import { createClient } from '@supabase/supabase-js';
 import { manifestSchema, ownedPaths, publishedCoverPhotoId } from './schema.ts';
 import { authoredKeepSender, accountSenderFirstName } from './sender.ts';
 import {renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS} from './revision.ts';
+import { issueViewingGrant, verifyViewingGrant, viewingMediaSeconds, type VerifiedViewingGrant } from './access.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
+const serviceSecret=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const viewingSecret=Deno.env.get('KEEP_VIEWING_SIGNING_SECRET') || serviceSecret;
+const expiredMessage='This viewing link has expired. Tap your Keep card or ask its creator for a new 10-minute link.';
 const admin=createClient(endpoint,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,{auth:{persistSession:false}});
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,content-type','Access-Control-Allow-Methods':'POST,OPTIONS'};
 const reply=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,'Content-Type':'application/json','Cache-Control':'no-store'}});
@@ -28,18 +32,52 @@ Deno.serve(async(req:Request)=>{
     const raw=await req.text();
     if(raw.length>2_000_000) return fail('This Keep is too large to publish.',413);
     let body;try {body=JSON.parse(raw);} catch{return fail('Invalid request');}
-    if(body.action==='resolve') {
-      if(!uuid(body.token)) return fail('This viewing link is invalid.',404);
-      const {data:keep,error}=await admin.from('keeps').select('id,owner_id,published_project,cover_photo_id').eq('recipient_token',body.token).eq('status','ready').not('published_at','is',null).maybeSingle();
+    const serviceRequest=req.headers.get('Authorization')==='Bearer '+serviceSecret;
+    if(['exchange-card','share','resolve','resolve-owner','validate-view'].includes(body.action)) {
+      let grant:VerifiedViewingGrant|null=null;
+      let ownerId:string|undefined;
+      if(body.action==='share'||body.action==='resolve-owner'){
+        const authorization=req.headers.get('Authorization');
+        if(!authorization?.startsWith('Bearer '))return fail('Sign in to access your saved Keep.',401);
+        const {data:{user},error:authError}=await admin.auth.getUser(authorization.slice(7));
+        if(authError||!user)return fail('Sign in to access your saved Keep.',401);
+        ownerId=user.id;
+      }
+      if(body.action==='validate-view'){
+        if(!serviceRequest)return fail('Unauthorized',401);
+        grant=await verifyViewingGrant(viewingSecret,body.token);
+        return grant&&!grant.contributorId?reply({keepId:grant.keepId}):fail(expiredMessage,410);
+      }
+      if(body.action==='resolve'&&!serviceRequest){
+        grant=await verifyViewingGrant(viewingSecret,body.token);
+        if(!grant)return fail(expiredMessage,410);
+      }
+      const byId=body.action==='share'||(body.action==='resolve-owner'&&!!body.keepId)||!!grant;
+      const lookup=grant?.keepId??(byId?body.keepId:body.token);
+      if(!uuid(lookup))return fail('This viewing link is invalid.',404);
+      let query=admin.from('keeps').select('id,owner_id,published_project,cover_photo_id').eq(byId?'id':'recipient_token',lookup).eq('status','ready').not('published_at','is',null);
+      if(ownerId)query=query.eq('owner_id',ownerId);
+      const {data:keep,error}=await query.maybeSingle();
       if(error||!keep) return fail('This Keep is unavailable. Ask its creator for the viewing link.',404);
       const parsed=manifestSchema.safeParse(keep.published_project);
       if(!parsed.success) return fail('This Keep needs to be published again by its creator.',409);
       const project=parsed.data;
+      const requestedContributor=body.action==='share'?body.contributorId:grant?.contributorId;
+      const contributor=requestedContributor&&project.voiceMode==='together'
+        ?project.contributors?.slice(1).find(person=>person.id===requestedContributor):undefined;
+      if(requestedContributor&&!contributor)return fail('This contributor is not part of this finished Keep.',404);
+      if(body.action==='share'||body.action==='exchange-card')
+        return reply(await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id));
+      const contributorView=contributor?{name:contributor.name,cardVariant:project.keepOrder?.tier==='basic'?'basic':'signature'}:undefined;
+      const mediaSeconds=()=>grant?viewingMediaSeconds(grant.expiresAt):86400;
+      if(!mediaSeconds())return fail(expiredMessage,410);
       // Resolve older Keeps with an empty engraving without changing the saved
       // manifest, film revision, recipient link or the physical card.
       const senderName = authoredKeepSender(project) || await accountSender(keep.owner_id);
       const paths=ownedPaths(project,keep.owner_id,keep.id);
-      const {data:signed,error:signError}=await admin.storage.from('keep-media').createSignedUrls(paths,86400);
+      const secondsForMedia=mediaSeconds();
+      if(!secondsForMedia)return fail(expiredMessage,410);
+      const {data:signed,error:signError}=await admin.storage.from('keep-media').createSignedUrls(paths,secondsForMedia);
       if(signError||!signed||signed.some(s=>s.error||!s.signedUrl)) return fail('A memory could not load. Please try again.',503);
       const urls=new Map(signed.map(s=>[s.path,s.signedUrl]));
       const {voicePath,renderVoicePath:_renderVoicePath,memories,sourceFingerprint:_sourceFingerprint,keepOrder:_checkoutPreferences,...settings}=project;
@@ -59,13 +97,16 @@ Deno.serve(async(req:Request)=>{
           ({data:film}=await findFilm(await renderRevisionHash(keep.published_project,version)));
         }
         if(film?.render_path){
-          const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,86400);
+          const seconds=mediaSeconds();
+          if(!seconds)return fail(expiredMessage,410);
+          const {data:movie,error:movieError}=await admin.storage.from('keep-media').createSignedUrl(film.render_path,seconds);
           if(!movieError&&movie?.signedUrl)renderedVideoUrl=movie.signedUrl;
         }
       } catch { /* An unavailable archive must not block online playback. */ }
       // The cover is resolved from the same owner-selected ID as the library
       // thumbnails. It is not part of the immutable film revision above.
-      return reply({project:{...settings,...(senderName ? {senderName} : {}),coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
+      if(grant&&!mediaSeconds())return fail(expiredMessage,410);
+      return reply({...(grant?{expiresAt:grant.expiresAt,serverNow:Date.now()}:{}),...(contributorView?{contributor:contributorView}:{}),project:{...settings,...(senderName ? {senderName} : {}),coverPhotoId:publishedCoverPhotoId(memories,keep.cover_photo_id),voiceUrl:urls.get(voicePath),renderedVideoUrl,memories:memories.map(({storagePath,...m})=>({...m,url:urls.get(storagePath)}))}});
     }
     if(body.action!=='publish') return fail('Unknown action',404);
     const auth=req.headers.get('Authorization');

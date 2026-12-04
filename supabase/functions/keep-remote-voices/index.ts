@@ -233,25 +233,16 @@ Deno.serve(async req => {
         const people=publishedCollaborationPeople(published);
         const person=people.slice(1).find(p=>p.id===small(body.contributorId,120));
         if(!person)return error("This contributor is not part of a finished Keep.",404);
-        const query=()=>admin.from("keep_remote_invites").select("id,token_hash").eq("keep_id",keepId).eq("owner_id",user.id).eq("contributor_id",person.id).maybeSingle();
-        let {data:invite,error:issue}=await query();
-        if(issue)throw issue;
-        if(!invite){
-          // In-person contributors may not have an invitation. Create a
-          // viewing-only row with an expired editing window. Do not renew,
-          // overwrite, or rotate the token of any existing invitation.
-          const {error:insertError}=await admin.from("keep_remote_invites").insert({
-            keep_id:keepId,owner_id:user.id,contributor_id:person.id,contributor_name:person.name,
-            creator_name:people[0].name,recipient_name:small(published?.recipientName,80)||"someone special",
-            occasion:small(published?.occasion,80),script_parts:[],token_hash:await tokenHash(randomToken()),
-            expires_at:new Date(0).toISOString(),
-          });
-          // A concurrent click may have inserted the same contributor. Reload
-          // that row instead of issuing a second token or replacing the link.
-          ({data:invite,error:issue}=await query());
-          if(issue||!invite){if(insertError)throw insertError;return error("Couldn't prepare the contributor link. Try again.",503);}
-        }
-        return answer({url:await reusableUrl(invite)});
+        // Generate a new contributor-scoped viewing grant without creating or
+        // renewing a reusable recording invitation.
+        const response=await fetch(endpoint+"/functions/v1/keep-publish",{
+          method:"POST",headers:{apikey:publishable,Authorization:req.headers.get("Authorization")!,"Content-Type":"application/json"},
+          body:JSON.stringify({action:"share",keepId,contributorId:person.id}),signal:AbortSignal.timeout(15000),
+        });
+        if(!response.ok)return error("Couldn't create a private viewing link. Try again.",response.status);
+        const grant=await response.json();
+        if(typeof grant.token!=="string"||!grant.token.startsWith("v2."))return error("Couldn't create a private viewing link.",503);
+        return answer({url:"https://open.mykeepcard.com/recipient?view="+encodeURIComponent(grant.token)});
       }
 
       if(action==="owner-collaboration") {
@@ -444,7 +435,7 @@ Deno.serve(async req => {
     const token=small(body.token,100);
     const invite=await loadInvite(token,action==="resolve"||action==="view-finished");
     if(!invite) return error("This private invitation has expired or is no longer available.",404);
-    // A completed contributor can revisit a published Keep using their original
+    // A completed contributor can revisit the collaboration status using their original
     // verified invitation, even after the editing window. Revoked links still
     // fail lookup. Expired invitations can never edit, record, or upload.
     const expired=new Date(invite.expires_at).getTime()<=Date.now();
@@ -453,27 +444,17 @@ Deno.serve(async req => {
     const canView=!!published&&publishedMember(published,invite.contributor_id);
     if(!keepForSpace)return error("This Keep is no longer available.",404);
     const draft=keepForSpace.draft_project as CollaborationDraft|null;
-    // Finished invitations are view-only, even when their older recording
+    // Finished invitations are progress-only, even when their older recording
     // window has not yet expired. Selective revisions still use the existing
     // draft workflow when the creator deliberately changes the saved script.
     if(action!=="resolve"&&action!=="view-finished"&&canView&&collaborationProgress(draft,[],[],invite.contributor_id,published)?.published)
-      return error("This Keep is finished. Your contributor link is now for viewing only.",403);
+      return error("This Keep is finished. Your contributor invitation now shows collaboration progress only.",403);
     if(expired&&!canView)return error("This private invitation has expired or is no longer available.",404);
     if(action==="view-finished"){
       if(!canView||!keepForSpace?.recipient_token)return error("Your finished Keep is not available yet.",404);
-      // Reuse the existing publication resolver (validates the manifest, signs
-      // only its published media, and checks the exact film revision). Never
-      // disclose the recipient token or trigger the recipient's first-view event.
-      const response=await fetch(endpoint+"/functions/v1/keep-publish",{
-        method:"POST",headers:{apikey:publishable,"Content-Type":"application/json"},
-        body:JSON.stringify({action:"resolve",token:keepForSpace.recipient_token}),
-      });
-      if(!response.ok)return error("Your finished Keep could not open. Please try again.",response.status===404?404:503);
-      const resolved=await response.json();
-      // A concurrent new publication may have removed this contributor.
-      if(!publishedMember(resolved.project,invite.contributor_id))return error("This contributor is no longer part of this Keep.",404);
-      // Keep the card design accurate without disclosing checkout preferences.
-      return answer({project:resolved.project,cardVariant:published?.keepOrder?.tier==="basic"?"basic":"signature"});
+      // Contribution invitations remain reusable only for collaboration status;
+      // completed playback requires an owner-issued, expiring contributor grant.
+      return error("Ask the creator to send you a fresh 10-minute viewing link, or tap the Keep card.",410);
     }
     let collaboration=null;
     if(action==="resolve"&&keepForSpace){

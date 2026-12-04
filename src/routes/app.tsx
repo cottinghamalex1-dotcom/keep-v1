@@ -5,7 +5,7 @@ import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
 import { resolveKeepAccountName } from "@/lib/keep-account-name";
 import { KeepAppMenu } from "@/components/keep-app-menu";
-import { viewingLink } from "@/lib/keep-publish";
+import { copyTemporaryViewingLink } from "@/lib/keep-publish";
 import { KeepLibraryCard, type KeepLibraryItem } from "@/components/keep-library-card";
 import { additionalContributorLabel } from "@/lib/keep-library-contributors";
 import { KeepDraftActions } from "@/components/keep-library-actions";
@@ -219,7 +219,7 @@ function KeepDashboard() {
             {keeps.map(keep=><div key={keep.id}><KeepLibraryCard keep={keep} thumbnail={thumbnails[keep.id]} activity={gift.activities[keep.id]} activityFailed={gift.failed}
               expanded={expandedKeep===keep.id} copied={copiedKeep===keep.id} deleting={deletingKeep===keep.id}
               onToggle={()=>setExpandedKeep(expandedKeep===keep.id?null:keep.id)}
-              onCopy={()=>void (async()=>{try{await navigator.clipboard.writeText(viewingLink(keep.recipient_token));setCopiedKeep(keep.id);toast.success("Link copied");}catch{toast.error("Copy unavailable. Open the Keep and copy its address.");}})()}
+              onCopy={()=>void (async()=>{try{const result=await copyTemporaryViewingLink(keep.id);if(!result.copied){window.prompt("Copy this private link — it expires in 10 minutes.",result.url);return;}setCopiedKeep(keep.id);toast.success("10-minute viewing link copied");}catch{toast.error("Could not create a viewing link. Please try again.");}})()}
               onDelete={()=>void removeKeep(keep)}
               onCoverChange={choice=>{
                 setKeeps(items=>items.map(item=>item.id===keep.id?{...item,cover_photo_id:choice.id}:item));

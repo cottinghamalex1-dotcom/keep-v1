@@ -138,7 +138,7 @@ export function KeepLibraryActions({
     <div className="space-y-2.5">
       <KeepGiftSummary activity={activity} failed={activityFailed} />
       <a
-        href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`}
+        href={`/recipient?owner=${encodeURIComponent(keep.id)}`}
         target="_blank"
         rel="noopener noreferrer"
         className="keep-home-create-cta keep-library-view-button"
@@ -160,7 +160,7 @@ export function KeepLibraryActions({
           ) : (
             <Link2 className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
           )}
-          <span aria-live="polite">{copied ? "Copied!" : "Copy link"}</span>
+          <span aria-live="polite">{copied ? "Copied!" : "10-min link"}</span>
         </button>
         <button
           type="button"
@@ -172,6 +172,7 @@ export function KeepLibraryActions({
           <Ellipsis className="size-[17px]" aria-hidden="true" /> <span>More</span>
         </button>
       </div>
+      <p className="text-center text-[11px] leading-5 text-muted-foreground">Shared links expire 10 minutes after creation.</p>
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           {collaboration}

@@ -3,7 +3,7 @@ import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Download, Loader2, PenLine, Play, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { publicationRequest } from "@/lib/keep-publish";
+import { ownerPublicationRequest, ownerViewingPath } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { loadCheckoutKeep, type CheckoutKeep } from "@/lib/keep-checkout";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
@@ -63,7 +63,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
         <p className="text-[10px] font-medium uppercase tracking-[.24em] text-[#f4ede2]/85">{name ? "A Keep for" : "Made with love"}</p>
         <p className="mt-2 break-words font-display text-[clamp(34px,9vw,54px)] leading-[1.05] tracking-[-.025em]">{name || "Someone special"}</p>
       </div>
-      <a href={`/recipient?keep=${encodeURIComponent(keep.recipient_token)}&preview=true`} target="_blank" rel="noreferrer"
+      <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer"
         className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
         <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> Experience your Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
       </a>
@@ -96,13 +96,13 @@ function SavedKeepLinks({keep}: {keep: CheckoutKeep}) {
   useEffect(() => {
     if (!open || loaded) return;
     let cancelled = false;
-    void publicationRequest({action:"resolve",token:keep.recipient_token})
+    void ownerPublicationRequest(keep.id)
       .then(result => { if (!cancelled) {setArchive(result?.project?.renderedVideoUrl);setLoaded(true);} })
       .catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
   }, [open, loaded, keep.recipient_token]);
   return <div className="space-y-3">
-    <ViewingLink token={keep.recipient_token} />
+    <ViewingLink keepId={keep.id} />
     <details onToggle={e=>setOpen(e.currentTarget.open)} className="text-xs text-muted-foreground">
       <summary className="cursor-pointer py-2">Previously saved film</summary>
       {!loaded ? <p className="py-2" role="status">Checking for an archive…</p> : archive ? <a href={archive} target="_blank" rel="noreferrer" className="flex min-h-11 items-center gap-2 text-sm"><Download className="size-4" aria-hidden="true" /> Download previously saved film</a> : <p className="py-2">No downloadable archive is available. Your Keep can still be viewed and shared.</p>}

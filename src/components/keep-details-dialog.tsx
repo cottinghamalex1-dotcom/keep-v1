@@ -27,7 +27,7 @@ import {
 import { countKeepWords, formatKeepTime } from "@/lib/keep-length";
 import { engravingFieldDetails, engravingLayout, engravingValues } from "@/lib/keep-card-engraving";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
-import { publicationRequest } from "@/lib/keep-publish";
+import { ownerPublicationRequest } from "@/lib/keep-publish";
 import { normalizeCaptionSize } from "../../supabase/functions/keep-render/composition";
 
 const label = (value?: string | null) =>
@@ -100,7 +100,7 @@ function FilmStatus({ keep }: { keep: KeepLibraryItem }) {
     let cancelled=false;
     setStatus("loading");
     setArchive(false);
-    void publicationRequest({action:"resolve",token:keep.recipient_token}).then(result=>{
+    void ownerPublicationRequest(keep.id).then(result=>{
       if(cancelled)return;
       setStatus(result?.project?.voiceUrl && result?.project?.memories?.length && result.project.memories.every((m:{url?:string})=>!!m.url) ? "ready" : "unavailable");
       setArchive(!!result?.project?.renderedVideoUrl);

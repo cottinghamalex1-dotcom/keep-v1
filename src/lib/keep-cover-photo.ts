@@ -1,6 +1,6 @@
 import type { KeepLibraryItem } from "@/components/keep-library-card";
 import { activeKeepSession } from "./keep-cloud";
-import { publicationRequest } from "./keep-publish";
+import { ownerPublicationRequest } from "./keep-publish";
 
 export type KeepCoverPhoto = { id: string; url: string };
 export type KeepCoverChoice = { id: string | null; url: string };
@@ -32,7 +32,7 @@ export function selectedKeepCover(photos: readonly KeepCoverPhoto[], id?: string
 export async function loadKeepCoverPhotos(keep: KeepLibraryItem): Promise<KeepCoverPhoto[]> {
   if (keep.status !== "ready" || !keep.published_at || !keep.recipient_token) return [];
   // The existing resolver signs the private published photos. Never persist signed URLs.
-  const result = await publicationRequest({ action: "resolve", token: keep.recipient_token });
+  const result = await ownerPublicationRequest(keep.id);
   return coverPhotos(result?.project?.memories);
 }
 

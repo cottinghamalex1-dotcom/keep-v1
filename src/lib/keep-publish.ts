@@ -1,3 +1,5 @@
+import { validViewingGrant } from "./keep-view-access";
+export { exchangeCardForViewingLink } from "./keep-view-access";
 import { activeTier } from "./keep-tier-limits";
 import { activeKeepSession, type KeepSession } from './keep-cloud';
 import { getBlob } from './keep-media-store';
@@ -9,7 +11,45 @@ import { normalizeCaptionSize, CAPTION_SIZE_DEFAULT } from '../../supabase/funct
 
 const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
 const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
+// Only production/admin NFC programming may use this permanent credential.
 export const viewingLink = (token: string) => `https://open.mykeepcard.com/recipient?keep=${encodeURIComponent(token)}`;
+export const temporaryViewingLink = (token: string) => `https://open.mykeepcard.com/recipient?view=${encodeURIComponent(token)}`;
+export const ownerViewingPath = (keepId: string) => `/recipient?owner=${encodeURIComponent(keepId)}`;
+export type ContributorViewingDetails = {name:string;cardVariant:"basic"|"signature"};
+export class ViewingLinkExpired extends Error {
+  constructor() { super("Tap your Keep card or ask the creator for a new 10-minute viewing link."); this.name="ViewingLinkExpired"; }
+}
+export async function ownerPublicationRequest(keepId:string, includeArchive=true, legacyCardToken=false) {
+  const session=await activeKeepSession();
+  if(!session)throw new Error("Sign in to your Keep account to continue.");
+  return publicationRequest({action:"resolve-owner",...(legacyCardToken?{token:keepId}:{keepId}),...(!includeArchive?{includeArchive:false}:{})},session);
+}
+export async function createTemporaryViewingLink(keepId:string) {
+  const session=await activeKeepSession();
+  if(!session)throw new Error("Sign in to share your Keep.");
+  const data=await publicationRequest({action:"share",keepId},session);
+  if(!validViewingGrant(data))throw new Error("A viewing link could not be created. Please try again.");
+  return temporaryViewingLink(data.token);
+}
+/**
+ * On Safari, clipboard.write must start during the tap, before the async
+ * authenticated link request finishes. The promised Blob keeps it user-initiated.
+ * Always return the already-created temporary URL for a manual-copy fallback.
+ */
+export async function copyTemporaryViewingLink(keepId:string):Promise<{url:string;copied:boolean}> {
+  const pending=createTemporaryViewingLink(keepId);
+  void pending.catch(()=>{});
+  let copied=false;
+  if(typeof ClipboardItem!=="undefined"&&typeof navigator.clipboard?.write==="function"){
+    try{
+      await navigator.clipboard.write([new ClipboardItem({"text/plain":pending.then(url=>new Blob([url],{type:"text/plain"}))})]);
+      copied=true;
+    }catch{ /* manual fallback below */ }
+  }
+  const url=await pending;
+  if(!copied)try{await navigator.clipboard.writeText(url);copied=true;}catch{ /* manual copy */ }
+  return {url,copied};
+}
 export type PublishedProject = Pick<KeepProject, 'recipientName' | 'openingMessage' | 'closingLine' | 'engraveOpeningMessage' | 'occasion' | 'messageParagraphs' | 'readMemoryOrder' | 'musicMood' | 'voiceMusicBalance' | 'voiceVolume' | 'musicVolume' | 'audioMix' | 'captionStyle' | 'captionPosition' | 'captionLines' | 'captionSize' | 'captionCues' | 'visualStyle' | 'cardEngraving' | 'cardEngravingLayout' | 'voiceMode' | 'contributors' | 'paragraphSpeakers' | 'keepOrder'> & {
   senderName?: string; memories: MediaItem[]; voiceUrl?: string; renderedVideoUrl?: string; voiceDuration: number; coverPhotoId?: string | null; speakerHandoffs?: number[];
 };
@@ -22,7 +62,7 @@ async function boundedFetch(url: string, init: RequestInit, timeoutMs = 120_000)
 }
 export async function publicationRequest(body: unknown, session?: KeepSession | null) {
   const res = await boundedFetch(endpoint + '/functions/v1/keep-publish', {
-    method: 'POST', headers: { apikey: publicKey, 'Content-Type': 'application/json', ...(session ? { Authorization: 'Bearer ' + session.access_token } : {}) }, body: JSON.stringify(body),
+    method: 'POST', headers: { apikey: publicKey, 'Content-Type': 'application/json', ...(session ? { Authorization: 'Bearer ' + session.access_token } : {}) }, body: JSON.stringify(body),cache:'no-store',referrerPolicy:'no-referrer',
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || 'Your Keep could not be loaded. Please try again.');
@@ -34,7 +74,7 @@ export async function publicationRequest(body: unknown, session?: KeepSession | 
  * a missing/private link. Each attempt obtains fresh short-lived media URLs.
  * Do not use this retry policy for publication writes.
  */
-export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<PublishedProject> {
+export async function resolveRecipientKeep(token: string, signal: AbortSignal, timeoutMs = 12_000): Promise<{project:PublishedProject;expiresAt:number;serverNow:number;contributor?:ContributorViewingDetails}> {
   const connectionError = "Your Keep is taking longer to open. Check your connection and try again.";
   for (let attempt = 0; attempt < 2; attempt++) {
     if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
@@ -47,7 +87,7 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
       try {
         response = await fetch(endpoint + "/functions/v1/keep-publish", {
           method: "POST", headers: { apikey: publicKey, "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "resolve", token }), signal: controller.signal, cache: "no-store",
+          body: JSON.stringify({ action: "resolve", token }), signal: controller.signal, cache: "no-store", referrerPolicy:"no-referrer",
         });
         data = await response.json();
       } catch {
@@ -57,6 +97,7 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
       }
       if (signal.aborted) throw new DOMException("Opening cancelled", "AbortError");
       if (!response.ok) {
+        if(response.status===410)throw new ViewingLinkExpired();
         if (attempt === 0 && (response.status === 408 || response.status >= 500)) continue;
         throw new Error(typeof data?.error === "string" ? data.error : connectionError);
       }
@@ -66,7 +107,11 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
         if (attempt === 0) continue;
         throw new Error("Your Keep couldn’t load fully. Please try again.");
       }
-      return data.project as PublishedProject;
+      if(!Number.isFinite(data.expiresAt)||!Number.isFinite(data.serverNow)||data.expiresAt<=data.serverNow||data.expiresAt-data.serverNow>600_000)
+        throw new ViewingLinkExpired();
+      const contributor=data.contributor;
+      if(token.startsWith("v2.")&&(!contributor||typeof contributor.name!=="string"||!["basic","signature"].includes(contributor.cardVariant)))throw new ViewingLinkExpired();
+      return {project:data.project as PublishedProject,expiresAt:data.expiresAt,serverNow:data.serverNow,...(contributor?{contributor}: {})};
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener("abort", cancel);
@@ -202,6 +247,6 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
     const rendered = await renderKeepVoice(voice, tone);
     renderVoicePath = await upload(rendered, 'voice-treated');
   }
-  progress('Creating your permanent link…');
+  progress('Connecting your Keep to its card…');
   return publicationRequest({action:'publish',keepId,project:{...publicationSettings(p),sourceFingerprint,memories,voicePath,...(renderVoicePath ? {renderVoicePath} : {})}}, session);
 }

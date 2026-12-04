@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, ArrowUpRight, CreditCard, Gift, Heart, LockKeyhole, Sparkles } from "lucide-react";
-import { viewingLink } from "@/lib/keep-publish";
+import { ownerViewingPath } from "@/lib/keep-publish";
 
 export type CollectionCard = {
   id: string;
@@ -122,7 +122,7 @@ export function KeepCardCollection({ kind, cards, keeps, onBack }: Props) {
                   </div>
                 </div>
                 {linked ? (
-                  <a href={viewingLink(linked.recipient_token)} target="_blank" rel="noopener noreferrer"
+                  <a href={ownerViewingPath(linked.id)} target="_blank" rel="noopener noreferrer"
                     className="mt-4 flex min-h-12 w-full items-center justify-between rounded-xl border border-[#2B2521] bg-[#211C19] px-4 text-[12px] font-medium text-[#FAF4ED] transition-colors hover:bg-[#3A3029] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8C745B]">
                     View this Keep <ArrowUpRight className="size-4" aria-hidden="true" />
                   </a>

@@ -27,7 +27,7 @@ describe("premium Given and Received collections", () => {
     expect(screen.getByText("Activated")).toBeInTheDocument();
     const openLink = screen.getByRole("link", { name: /View this Keep/i });
     expect(openLink).toHaveAttribute("target", "_blank");
-    expect(openLink.getAttribute("href")).toContain("valid-secret-token");
+    expect(openLink.getAttribute("href")).toBe("/recipient?owner=keep-hannah");
     expect(screen.getByRole("link", { name: /See all my Keeps/i })).toHaveAttribute("href", "/my-keeps");
     fireEvent.click(screen.getByRole("button", { name: "Back to home" }));
     expect(onBack).toHaveBeenCalledOnce();

@@ -51,9 +51,9 @@ describe("Your Keeps editorial collection", () => {
     const options = screen.getByRole("button", { name: "Options for Mom" }).closest("article")!;
     expect(within(options).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/?edit=mom");
     const open = within(options).getByRole("link", { name: "View Keep" });
-    expect(open).toHaveAttribute("href", "/recipient?keep=recipient-mom-token&preview=true");
+    expect(open).toHaveAttribute("href", "/recipient?owner="+published.id);
     expect(open).toHaveAttribute("target", "_blank");
-    fireEvent.click(within(options).getByRole("button", { name: "Copy link" }));
+    fireEvent.click(within(options).getByRole("button", { name: "10-min link" }));
     expect(within(options).queryByRole("button", { name: /Delete this Keep/i })).not.toBeInTheDocument();
     expect(within(options).queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
     fireEvent.click(within(options).getByRole("button", { name: "More" }));
@@ -102,7 +102,7 @@ describe("Your Keeps editorial collection", () => {
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Continue editing/i })).toHaveAttribute("href", "/?edit=new");
     expect(screen.queryByRole("link", { name: "View Keep" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "10-min link" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("button", { name: "Preview Keep Card" })).not.toBeInTheDocument();
   });

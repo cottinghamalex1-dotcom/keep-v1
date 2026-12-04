@@ -21,9 +21,9 @@ function AccountFeedback({ feedback }: { feedback: Feedback | null }) {
   </p>;
 }
 const questions = [
-  ["Can I update a Keep after sharing it?", "Yes. Open your creation, make your edits and finish again. The same permanent link stays connected."],
+  ["Can I update a Keep after sharing it?", "Yes. Open your creation, make your edits and finish again. The same physical card stays connected. New viewing links show the updated Keep."],
   ["Can I remove a Keep?", "Yes. Open its arrow menu under Your Creations or My Keeps and choose Delete this Keep. Deleting is permanent and disables shared links."],
-  ["How do NFC cards work?", "Program your Keep's permanent viewing link onto the NFC card. Tapping the card opens the recipient's experience in their browser."],
+  ["How do NFC cards work?", "Your physical NFC card opens a fresh 10-minute viewing window each time it is tapped. You can also create a temporary link from My Keeps to share remotely."],
 ];
 
 export function KeepAccountDashboard({ displayName, email, created, published, drafts, given, received, onSaveName, onChangePassword, onExport, onSignOut, children }: Props) {
@@ -105,7 +105,7 @@ export function KeepAccountDashboard({ displayName, email, created, published, d
         <span className="keep-account-icon"><ShieldCheck className="size-5" aria-hidden="true" /></span>
         <div><p className="keep-account-eyebrow">Privacy &amp; access</p><h2 id="keep-account-security" className="keep-account-title">Security</h2></div>
       </div>
-      <p className="keep-account-copy">Only you can manage your saved Keeps. Anyone with a recipient's permanent viewing link can open that gift.</p>
+      <p className="keep-account-copy">Only you can manage your saved Keeps. Anyone with the physical card or an unexpired viewing link can open that gift.</p>
       <button type="button" aria-expanded={editingPassword} aria-controls="keep-account-password-form" disabled={savingPassword} onClick={() => {
         setEditingPassword(value => !value); setPasswordFeedback(null); setPassword(""); setConfirm("");
       }} className="keep-account-action-row">
@@ -131,7 +131,7 @@ export function KeepAccountDashboard({ displayName, email, created, published, d
         <div><Gift className="size-4 shrink-0" aria-hidden="true" /><dt>Physical cards given</dt><dd className="font-display">{given}</dd></div>
         <div><Heart className="size-4 shrink-0" aria-hidden="true" /><dt>Physical cards received</dt><dd className="font-display">{received}</dd></div>
       </dl>
-      <p className="keep-account-copy">Your Keeps are saved in your account. Share their permanent viewing links with the people you choose. Deleting a published Keep disables its viewing link and any NFC card programmed with it.</p>
+      <p className="keep-account-copy">Your Keeps are saved in your account. Create a fresh 10-minute viewing link whenever you want to share with someone. Deleting a published Keep disables its links and associated NFC cards.</p>
       <button type="button" onClick={onExport} className="keep-account-action-row"><span><Download className="size-4" aria-hidden="true" />Download my Keep details</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" /></button>
       <p className="keep-account-note">Downloads a JSON copy of your metadata and written transcripts, including your current saved draft. Photos, videos and recorded audio are not included.</p>
     </section>
