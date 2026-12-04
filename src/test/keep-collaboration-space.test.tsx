@@ -83,7 +83,7 @@ describe("shared collaboration space",()=>{
   it("shows the same group progress to the creator",async()=>{
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:false,people:people.map(p=>({...p,isYou:p.isCreator}))}});
     render(<KeepOwnerCollaboration keepId="keep-id" recipientName="Grandma" variant="library"/>);
-    fireEvent.click(screen.getByRole("button",{name:"Contributors"}));
+    fireEvent.click(screen.getByRole("button",{name:"Contributor status"}));
     expect(await screen.findByRole("article",{name:"Alex (you)"})).toBeInTheDocument();
     expect(fetchOwnerCollaboration).toHaveBeenCalledWith("keep-id");
   });
@@ -148,8 +148,8 @@ describe("contributor-first progress tracker",()=>{
     const publishedPeople=completed.map(p=>({...p,isYou:p.isCreator,recordingsSaved:0,recordingsTotal:0}));
     vi.mocked(fetchOwnerCollaboration).mockResolvedValue({collaboration:{published:true,people:publishedPeople}});
     render(<KeepOwnerCollaboration keepId="old-keep" recipientName="Hannah" compact/>);
-    fireEvent.click(screen.getByRole("button",{name:"Contributors"}));
-    expect(await screen.findByRole("dialog",{name:"Contributors"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Contributor status"}));
+    expect(await screen.findByRole("dialog",{name:"Contributor status"})).toBeInTheDocument();
     expect(await screen.findByText("2 of 2 contributions complete")).toBeInTheDocument();
     for(const person of publishedPeople){
       const card=screen.getByRole("article",{name:person.name+(person.isYou?" (you)":"")});
