@@ -21,7 +21,7 @@ type Props = {
 };
 const format = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 
-export function KeepCaptionEditor({ advanced, playing = false, onPause,
+export function KeepCaptionEditor({ playing = false, onPause,
   cues, time, style, position, maxLines, captionSize, wordsPerCue, syncing, syncError, timingEstimated, hasSplitPhraseTiming, hasVoice, canRestore, syncProgress, syncErrorMessage,
   onClose, onSeek, onChangeCaption, onChangeCaptionTime, onChangeStyle, onChangePosition,
   onChangeLines, onChangeSize, onRegroup, onRestore, onRetrySync, onResync, onTroubleshoot, troubleshooting,
@@ -170,11 +170,11 @@ export function KeepCaptionEditor({ advanced, playing = false, onPause,
         </div>
       </div>}
     </div>}
-    <details open={advanced || undefined} className="keep-studio-more mt-2">
+    <details className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         More caption tools <ChevronDown className="size-4" />
       </summary>
-      <div className="space-y-3 border-t border-[#51463E] pt-3">
+      <div className="space-y-3 pt-3">
         {timingEstimated && <p className="text-[11px] leading-5 text-[#DFCCB5]">Caption timing is estimated. You can fine-tune it below.</p>}
         <label className="block text-[11px]">Maximum caption lines
           <select value={maxLines} onChange={event => onChangeLines(Number(event.target.value))} aria-label="Maximum caption lines" className="mt-1.5 min-h-10 w-full rounded-lg border border-[#5D4F44] px-3">

@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { ChevronLeft, ChevronRight, Images, Play, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Images, Play, Plus, Trash2, X } from "lucide-react";
 import { KeepMomentAssignment } from "@/components/keep-moment-assignment";
 import { KeepMomentFramingDialog } from "@/components/keep-framing-review";
 import type { MomentFraming } from "@/lib/keep-framing";
@@ -29,7 +29,7 @@ type Props = {
   onTransition: (transition: Transition) => void;
   onRemove: () => void;
 };
-export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
+export function KeepPhotosEditor({ timing, timingBounds, onTiming, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
   onMove, onContributorMoments, unusedCount, contributors, allMoments, onAssignContributor, onReviewFraming, onOpenFraming, onTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
   const selected = moments[selectedIndex];
@@ -77,11 +77,11 @@ export function KeepPhotosEditor({ advanced, timing, timingBounds, onTiming, mom
         {!!unusedCount && <p>{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Find them in Assign photos &amp; videos.</p>}
       </div>}
     </div>
-    <details open={advanced || undefined} className="keep-studio-more mt-2">
+    <details className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] text-[#D7C2A6]">
-        More photo tools <ChevronRight className="size-4" />
+        More photo tools <ChevronDown className="size-4" />
       </summary>
-      <div className="space-y-3 border-t border-[#51463E] pt-3">
+      <div className="space-y-3 pt-3">
         {timing!==undefined && timingBounds && onTiming && <div className="block text-[12px]">Time on screen <span className="float-right text-[#D7C2A6]">{timing.toFixed(1)} seconds</span>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <button type="button" aria-label="Shorten photo time" disabled={timing<=timingBounds.min+.001} onClick={()=>onTiming(timing-0.5)} className="keep-studio-secondary-action justify-center disabled:opacity-40">− 0.5 sec</button>

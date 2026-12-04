@@ -38,11 +38,11 @@ export function KeepStyleEditor({ looks, currentLook, moment, compareOriginal, o
       {compareOriginal ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
       {compareOriginal ? "Return to selected look" : "Hold to compare? Tap to see original"}
     </button>
-    {!!more.length && <details className="keep-studio-more mt-2" open={more.some(look => look.name === currentLook)}>
+    {!!more.length && <details className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] font-medium text-[#D7C2A6]">
         Explore {more.length} more looks <ChevronDown className="size-4" />
       </summary>
-      <div className="grid grid-cols-4 gap-2 border-t border-[#51463E] pt-3">{more.map(lookButton)}</div>
+      <div className="grid grid-cols-4 gap-2 pt-3">{more.map(lookButton)}</div>
     </details>}
     {current && <p className="mt-2 text-[11px] leading-4 text-[#BDB3AA]">{current.note}</p>}
   </section>;

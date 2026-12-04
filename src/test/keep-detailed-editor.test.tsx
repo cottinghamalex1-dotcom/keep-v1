@@ -68,6 +68,9 @@ describe("detailed editing and older drafts", () => {
         onRemove={vi.fn()}
       />,
     );
+    const more = screen.getByText("More photo tools");
+    expect(more.closest("details")?.open).toBe(false);
+    fireEvent.click(more);
     fireEvent.click(screen.getByRole("button", { name: "Lengthen photo time" }));
     expect(onTiming).toHaveBeenCalledWith(8.5);
     expect(screen.queryByRole("slider", { name: "Photo position" })).not.toBeInTheDocument();

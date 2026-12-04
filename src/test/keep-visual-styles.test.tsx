@@ -30,7 +30,10 @@ describe("eight distinct visual looks", () => {
       onLook={onLook} onCompare={onCompare} onClose={vi.fn()} />);
     const featured=screen.getByLabelText("Film look options");
     expect(within(featured).getAllByRole("button").map(button=>button.textContent)).toEqual(names.slice(0,4));
-    expect(screen.getByText("Explore 4 more looks").closest("details")?.open).toBe(true);
+    const more = screen.getByText("Explore 4 more looks");
+    expect(more.closest("details")?.open).toBe(false);
+    fireEvent.click(more);
+    expect(more.closest("details")?.open).toBe(true);
     for(const name of names) {
       const button=screen.getByRole("button",{name});
       expect(button.querySelector("img")).toHaveClass("editor-image-"+slug(name));
