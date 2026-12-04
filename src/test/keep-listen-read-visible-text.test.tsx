@@ -117,17 +117,26 @@ describe("Listen and Read: visible spoken words", () => {
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(screen.queryByRole("slider")).not.toBeInTheDocument();
 
-    voice.currentTime = 30;
-    fireEvent.ended(voice);
+    voice.currentTime = 12;
+    fireEvent.timeUpdate(voice);
     expect(screen.getByText("Keep", { selector: ".keep-wordmark" })).toBe(logo);
     expect(logo.parentElement).toBe(header);
     expect(container.querySelector(".keep-living-letter")).toBe(livingLetter);
     expect(letter.textContent).toContain(first);
     expect(letter.textContent).toContain(second);
     expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
     expect(container.querySelector(".keep-living-letter__signature")).toHaveTextContent("With love,Alex");
-    act(() => vi.advanceTimersByTime((hearSignatureWritingSeconds("Alex") + HEAR_SIGNATURE_HOLD_SECONDS) * 1000));
+    // The saved script confirms the last caption, despite the recording's
+    // remaining silence. The return follows the pen, not the file length.
+    voice.currentTime = 12 + hearSignatureWritingSeconds("Alex") + HEAR_SIGNATURE_HOLD_SECONDS - .01;
+    fireEvent.timeUpdate(voice);
+    expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
+    voice.currentTime += .01;
+    fireEvent.timeUpdate(voice);
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
+    voice.currentTime = 30;
+    fireEvent.ended(voice);
     expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
     expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
@@ -485,7 +494,7 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     ]);
   });
 
-  it("writes the actual sender attribution and holds the original music until five seconds after the writing", async () => {
+  it("writes the actual sender attribution and holds the original music until one second after the writing", async () => {
     vi.useFakeTimers();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
@@ -495,11 +504,11 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
       restartMusic: vi.fn(), setNarrationDuration: vi.fn(), seekNarration: vi.fn(),
     };
     const createMix = vi.spyOn(keepAudio, "createKeepVoiceMix").mockReturnValue(mix);
-    const {container} = render(<KeepRecipientExperience {...props} from="Alex & Kristen & Chad" creatorPreview initialExperience="listen" />);
+    const {container} = render(<KeepRecipientExperience {...props} captionCues={[]} from="Alex & Kristen & Chad" creatorPreview initialExperience="listen" />);
     const names = "Alex, Kristen and Chad";
     expect(hearSignature("Alex & Kristen & Chad")).toBe(names);
     const writeMs = hearSignatureWritingSeconds(names) * 1000;
-    expect(createMix.mock.calls[0]?.[9]).toBeCloseTo(writeMs/1000 + 5);
+    expect(createMix.mock.calls[0]?.[9]).toBeCloseTo(writeMs/1000 + 1);
     expect(container.querySelector(".keep-living-letter__signature")).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole("button", {name:"Play narration"})); });
     await act(async () => { await vi.advanceTimersByTimeAsync(keepAudio.KEEP_MUSIC_LEAD_SECONDS * 1000); });
@@ -511,7 +520,7 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(writeMs + 20); });
     expect(ink.every(word => word.style.clipPath === "none" && word.style.visibility !== "hidden")).toBe(true);
     expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
-    await act(async () => { await vi.advanceTimersByTimeAsync(4979); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(979); });
     expect(mix.pause).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(2); });
@@ -530,7 +539,7 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     const endingCues = [{text: "Happy birthday Hannah.", start: 24, end: 28}];
     const names = "Alex, Kristen and Chad";
     const writeSeconds = hearSignatureWritingSeconds(names);
-    const tail = writeSeconds - 1.9 + HEAR_SIGNATURE_HOLD_SECONDS;
+    const tail = writeSeconds - 2 + HEAR_SIGNATURE_HOLD_SECONDS;
     const mix = {
       context: {} as AudioContext, play: vi.fn(async () => {}), pause: vi.fn(async () => {}), stop: vi.fn(async () => {}),
       setLevels: vi.fn(), setTrackMutes: vi.fn(), setVoiceTone: vi.fn(), setMuted: vi.fn(),
@@ -544,13 +553,15 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(keepAudio.KEEP_MUSIC_LEAD_SECONDS * 1000); });
     const audio = container.querySelector("audio")!;
     const seek = (seconds: number) => { audio.currentTime = seconds; fireEvent.timeUpdate(audio); };
-    seek(27.9);
+    seek(27.999);
     expect(container.querySelector(".keep-living-letter__signature")).not.toBeInTheDocument();
-    seek(28.25);
+    seek(28);
     const signature = container.querySelector(".keep-living-letter__signature");
     expect(signature).toBeInTheDocument();
     expect(mix.pause).not.toHaveBeenCalled();
     const withWord = signature!.querySelector<HTMLElement>(".keep-living-letter__signature-ink")!;
+    expect(withWord.style.visibility).toBe("hidden");
+    seek(28.25);
     const startedClip = withWord.style.clipPath;
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
     expect(withWord.style.clipPath).toBe(startedClip);
@@ -558,7 +569,7 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     expect(withWord.style.clipPath).toBe("none");
     seek(30);
     fireEvent.ended(audio);
-    await act(async () => { await vi.advanceTimersByTimeAsync(Math.ceil((writeSeconds - 1.9) * 1000) + 20); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(Math.round((writeSeconds - 2) * 1000) + 20); });
     const ink = Array.from(signature!.querySelectorAll<HTMLElement>(".keep-living-letter__signature-ink"));
     for (const word of ink.filter(w => /d$/.test(w.textContent ?? ""))) {
       expect(word.style.clipPath).toBe("none");
@@ -566,16 +577,59 @@ describe("Hear your Keep sentence layout and handwritten closing", () => {
     }
     expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
     expect(mix.pause).not.toHaveBeenCalled();
-    await act(async () => { await vi.advanceTimersByTimeAsync(4981); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(979); });
+    expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
+    expect(mix.pause).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2); });
     expect(screen.getByRole("button", {name:"Back to experiences"})).toBeInTheDocument();
     expect(mix.pause).toHaveBeenCalledOnce();
+  });
+
+  it("shows the return exactly one second after the ink finishes during a longer silent tail, without stopping the score", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const mix = {
+      context: {} as AudioContext, play: vi.fn(async () => {}), pause: vi.fn(async () => {}), stop: vi.fn(async () => {}),
+      setLevels: vi.fn(), setTrackMutes: vi.fn(), setVoiceTone: vi.fn(), setMuted: vi.fn(),
+      restartMusic: vi.fn(), setNarrationDuration: vi.fn(), seekNarration: vi.fn(),
+    };
+    const createMix = vi.spyOn(keepAudio, "createKeepVoiceMix").mockReturnValue(mix);
+    const names = "Alex, Kristen and Chad";
+    const writeSeconds = hearSignatureWritingSeconds(names);
+    const {container} = render(<KeepRecipientExperience {...props} captionCues={[{text:"Happy birthday Hannah.",start:22,end:25}]}
+      messageParagraphs={["Happy birthday Hannah."]} from="Alex & Kristen & Chad" creatorPreview initialExperience="listen" />);
+    expect(createMix.mock.calls[0]?.[9]).toBe(1);
+    await act(async () => { fireEvent.click(screen.getByRole("button", {name:"Play narration"})); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(keepAudio.KEEP_MUSIC_LEAD_SECONDS * 1000); });
+    const audio = container.querySelector("audio")!;
+    const at = (t: number) => { audio.currentTime = t; fireEvent.timeUpdate(audio); };
+    at(24.999);
+    expect(container.querySelector(".keep-living-letter__signature")).not.toBeInTheDocument();
+    at(25);
+    expect(container.querySelector(".keep-living-letter__signature")).toBeInTheDocument();
+    at(25 + writeSeconds);
+    const ink = Array.from(container.querySelectorAll<HTMLElement>(".keep-living-letter__signature-ink"));
+    expect(ink.every(word => word.style.clipPath === "none")).toBe(true);
+    expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
+    at(25 + writeSeconds + .999);
+    expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
+    at(25 + writeSeconds + 1);
+    expect(mix.play).toHaveBeenCalledOnce();
+    expect(mix.pause).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", {name:"Pause narration"})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Back to experiences"}));
+    expect(mix.stop).toHaveBeenCalledOnce();
   });
 
   it("waits for narration completion if there is no trustworthy final caption timing", () => {
     expect(hearSignatureStartSeconds([], 30)).toBe(30);
     expect(hearSignatureStartSeconds([[{text:"Incomplete",start:8,end:9}]], 30)).toBe(30);
-    expect(hearSignatureStartSeconds([[{text:"Hannah.",start:27.7,end:28}]], 30)).toBeCloseTo(28.1);
+    expect(hearSignatureStartSeconds([[{text:"Hannah.",start:27.7,end:28}]], 30)).toBe(28);
     expect(hearSignatureStartSeconds([[{text:"Hannah.",start:29.7,end:30}]], 30)).toBe(30);
-    expect(hearSignatureStartSeconds([[{text:"Hannah.",start:26,end:26.5}]], 30)).toBeCloseTo(27.8);
+    expect(hearSignatureStartSeconds([[{text:"Hannah.",start:26,end:26.5}]], 30)).toBe(26.5);
+    const ending = [[{text:"Happy",start:20,end:20.2},{text:"birthday",start:20.2,end:20.6},{text:"Hannah.",start:20.6,end:21}]];
+    expect(hearSignatureStartSeconds(ending, 30, ["Happy birthday Hannah!"])).toBe(21);
+    expect(hearSignatureStartSeconds(ending, 30, ["Happy birthday Hannah! We love you."])).toBe(30);
   });
 });

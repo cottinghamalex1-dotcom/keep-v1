@@ -173,19 +173,26 @@ export function hearSignature(from: string): string {
   return names.slice(0, -1).join(", ") + " and " + names.at(-1);
 }
 
-export const HEAR_SIGNATURE_HOLD_SECONDS = 5;
+export const HEAR_SIGNATURE_HOLD_SECONDS = 1;
 export function hearSignatureWritingSeconds(signature: string): number {
   return Math.max(2.4, Math.min(5.5, (Array.from(signature).length + 10) * .09));
 }
 
-/** Start the pen after the final timed word rather than waiting for the
- * recording's trailing silence. Never trust an unexpectedly early final
- * caption as proof the narration is finished (legacy captions can be
- * incomplete). Bound the overlap so the recording always finishes normally. */
-export function hearSignatureStartSeconds(letter: LetterWord[][], duration: number): number {
+/** Start at the exact end of the final spoken caption, with no added pause.
+ * A very early final cue needs independent confirmation from the saved script:
+ * otherwise it could be an incomplete legacy caption track, not silence.
+ * When timing is unavailable or untrustworthy, wait for the recording to end. */
+export function hearSignatureStartSeconds(letter: LetterWord[][], duration: number, authoredParagraphs: string[] = []): number {
   const last = letter.at(-1)?.at(-1);
-  if (!last || !Number.isFinite(last.end) || last.end < duration - 4 || last.end >= duration) return duration;
-  return Math.min(duration, Math.max(duration - 2.2, last.end + .1));
+  if (!last || !Number.isFinite(last.end) || last.end <= 0 || last.end >= duration) return duration;
+  if (last.end < duration - 4) {
+    const script = authoredParagraphs.join(" ").split(/\s+/u).map(normalizedWord).filter(Boolean);
+    const spoken = letter.flatMap(group => group.map(word => normalizedWord(word.text))).filter(Boolean);
+    const tail = script.slice(-3);
+    if (!tail.length || tail.length > spoken.length ||
+        !tail.every((word, i) => word === spoken[spoken.length - tail.length + i])) return duration;
+  }
+  return last.end;
 }
 
 /**
