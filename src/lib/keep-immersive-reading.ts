@@ -178,6 +178,16 @@ export function hearSignatureWritingSeconds(signature: string): number {
   return Math.max(2.4, Math.min(5.5, (Array.from(signature).length + 10) * .09));
 }
 
+/** Start the pen after the final timed word rather than waiting for the
+ * recording's trailing silence. Never trust an unexpectedly early final
+ * caption as proof the narration is finished (legacy captions can be
+ * incomplete). Bound the overlap so the recording always finishes normally. */
+export function hearSignatureStartSeconds(letter: LetterWord[][], duration: number): number {
+  const last = letter.at(-1)?.at(-1);
+  if (!last || !Number.isFinite(last.end) || last.end < duration - 4 || last.end >= duration) return duration;
+  return Math.min(duration, Math.max(duration - 2.2, last.end + .1));
+}
+
 /**
  * Build one continuous letter from the original timed speech. A caption cue
  * may cover a phrase rather than individual words; distribute its words

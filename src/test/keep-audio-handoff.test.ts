@@ -246,6 +246,22 @@ it("forty caption corrections, voice treatments, fades, mutes and balance change
   expect(music.detune.value).toBe(0);
   await mix.stop();
 });
+it("shortens the signature's musical tail without restarting the original soundtrack", async () => {
+  const { gains, sources, contexts, decode } = harness();
+  const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 30, 3.2, {}, false, undefined, true, 8)!;
+  await mix.play();
+  const envelope = gains.at(-2)!.gain;
+  expect(envelope.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 41.2);
+  contexts[0]!.currentTime = 10;
+  mix.setNarrationDuration(30, 3.2, 6.1);
+  expect(envelope.linearRampToValueAtTime.mock.calls.at(-1)![0]).toBe(0);
+  expect(envelope.linearRampToValueAtTime.mock.calls.at(-1)![1]).toBeCloseTo(39.3);
+  expect(sources).toHaveLength(1);
+  expect(sources[0]!.start).toHaveBeenCalledOnce();
+  expect(sources[0]!.stop).not.toHaveBeenCalled();
+  expect(decode).toHaveBeenCalledOnce();
+  await mix.stop();
+});
 it("forty pauses/resumes preserve exact offsets and reuse one decoded buffer and hardware session", async () => {
   const { contexts, sources, decode } = harness();
   const mix = createKeepVoiceMix(new Audio(), "Piano", "Balanced", 125)!;

@@ -118,7 +118,7 @@
   outline: 2px solid #A68B73;
   outline-offset: -5px;
 }
-.keep-living-letter__controls, .keep-living-letter__return {
+.keep-living-letter__controls {
   position: absolute;
   inset: auto 0 0;
   z-index: 2;
@@ -181,8 +181,14 @@
   font-variant-numeric: tabular-nums;
 }
 .keep-living-letter__progress input { flex: 1; min-width: 0; accent-color: #BDA68D; cursor: pointer; }
-.keep-living-letter__return { animation-duration: .9s; }
+/* The return action belongs to the letter, not the viewport's bottom edge. */
+.keep-living-letter__return-slot {
+  min-height: 48px;
+  margin-top: 24px;
+  text-align: center;
+}
 .keep-living-letter__return-button {
+  animation: keep-letter-controls-in .7s ease both;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -200,7 +206,7 @@
 @media (prefers-reduced-motion: reduce) {
   .keep-living-letter__ink { clip-path: none !important; }
   .keep-living-letter__word .keep-living-letter__pen { left: 100% !important; }
-  .keep-living-letter__controls, .keep-living-letter__return { animation: none; }
+  .keep-living-letter__controls, .keep-living-letter__return-button { animation: none; }
   .keep-living-letter__play { transition: none; }
   .keep-living-letter__play:active { transform: none; }
 }
@@ -220,7 +226,7 @@
 /* The sign-off looks like a personal handwritten letter, not the body text.
    Let each connected word reveal in place, with space for its ink flourish. */
 .keep-living-letter__signature {
-  margin: 1.35em 0 .3em;
+  margin: .9em 0 0;
   font-family: "Keep Signature", "Snell Roundhand", "Segoe Script", cursive;
   color: #E9D7BF;
   font-size: clamp(38px, 10vw, 54px);
@@ -236,13 +242,8 @@
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
-  animation: keep-signature-write linear both;
-  clip-path: inset(-.25em 110% -.25em -.15em);
-}
-@keyframes keep-signature-write {
-  from { clip-path: inset(-.25em 110% -.25em -.15em); }
-  to { clip-path: inset(-.25em -.15em -.25em -.15em); }
+  overflow: visible;
 }
 @media (prefers-reduced-motion: reduce) {
-  .keep-living-letter__signature-ink { animation: none; clip-path: none; }
+  .keep-living-letter__signature-ink { visibility: visible !important; clip-path: none !important; }
 }

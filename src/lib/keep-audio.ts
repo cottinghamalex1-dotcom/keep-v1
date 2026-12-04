@@ -20,7 +20,7 @@ type MusicBed = {
   pause: (immediate?: boolean) => void;
   seek: (filmSeconds: number) => void;
   position: () => number;
-  configure: (balance: MusicBalance, voiceDuration: number, introSeconds: number, options: MixOptions) => void;
+  configure: (balance: MusicBalance, voiceDuration: number, introSeconds: number, options: MixOptions, tailSeconds?: number) => void;
 };
 
 const interpolateGain = (points: Array<[number, number]>, time: number) => {
@@ -57,7 +57,8 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
     else param.setValueAtTime(interpolateGain(points, at), now);
     for (const [time, value] of points) if (time > at + attack) param.linearRampToValueAtTime(value, now + time - at);
   };
-  const configure = (nextBalance: MusicBalance, nextDuration: number, nextIntro: number, nextOptions: MixOptions) => {
+  const configure = (nextBalance: MusicBalance, nextDuration: number, nextIntro: number, nextOptions: MixOptions, nextTail = tailSeconds) => {
+    tailSeconds = nextTail;
     const level = musicBalanceLevel(nextBalance);
     points = musicGainPoints(nextIntro, nextDuration, level, musicUnderLevel(level, nextOptions.ducking !== false), level, nextOptions.fadeIn, nextOptions.fadeOut, tailSeconds);
     transport.setTotal(Math.max(0, nextIntro) + Math.max(1, nextDuration) + tailSeconds);
@@ -329,12 +330,14 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       const time = Math.max(0, Math.min(duration, Number.isFinite(narrationSeconds) ? narrationSeconds : 0));
       music.seek(time < 0.05 ? 0 : lead + time);
     },
-    setNarrationDuration: (newDuration: number, newLead = lead) => {
-      if (disposed || !Number.isFinite(newDuration) || newDuration <= 0) return;
-      if (duration === newDuration && lead === newLead) return;
+    setNarrationDuration: (newDuration: number, newLead = lead, newTail = tailSeconds) => {
+      if (disposed || !Number.isFinite(newDuration) || newDuration <= 0 ||
+          !Number.isFinite(newTail) || newTail < 0) return;
+      if (duration === newDuration && lead === newLead && tailSeconds === newTail) return;
       duration = newDuration;
       lead = newLead;
-      music.configure(currentBalance, duration, lead, options);
+      tailSeconds = newTail;
+      music.configure(currentBalance, duration, lead, options, tailSeconds);
     },
     setLevels: (voice: number, backing: number) => {
       const v = Math.max(0, Math.min(100, Number.isFinite(voice) ? voice : 60)) / 100;
