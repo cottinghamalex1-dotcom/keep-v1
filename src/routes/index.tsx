@@ -32,6 +32,7 @@ import { KeepVoiceEditor } from "@/components/keep-voice-editor";
 import { KeepRemoteInviteManager } from "@/components/keep-remote-invite-manager";
 import { remoteOwnerDownload, listRemoteInvites, listRemoteMedia, type RemoteMediaItem } from "@/lib/keep-remote";
 import { KeepPhotosEditor } from "@/components/keep-photos-editor";
+import { KeepPhotoTransitionPreview, type PhotoTransition } from "@/components/keep-photo-transition-preview";
 import { KeepContributorMoments, importedContributorMomentIds } from "@/components/keep-contributor-moments";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { updateMomentFraming, updateMomentTrim } from "@/lib/keep-framing";
@@ -264,6 +265,8 @@ function KeepApp() {
   const [resumeError, setResumeError] = useState("");
   const [editorPanel, setEditorPanel] = useState<Mode | null>(null);
   const [editorExpanded, setEditorExpanded] = useState(false);
+  const [photoTransitionPreview, setPhotoTransitionPreview] = useState<{ id: number; fromId: string; toId: string; fromUrl: string; toUrl: string; transition: PhotoTransition } | null>(null);
+  const transitionPreviewSequence = useRef(0);
   const [studioPreviewSize, setStudioPreviewSize] = useState(DEFAULT_PREVIEW_SIZE);
   useEffect(() => {
     try {
@@ -1538,6 +1541,16 @@ function KeepApp() {
   const frames = project.memories;
   const shown = frames.length ? frames : sampleMemories();
   const selected = shown[frame % shown.length];
+  const nextEditorMoment = shown[(frame % shown.length) + 1];
+  const activeTransitionPreview = photoTransitionPreview && screen === "editor" && editorPanel === "Memories" && !editorPlaying &&
+    selected?.id === photoTransitionPreview.fromId && selected.url === photoTransitionPreview.fromUrl &&
+    nextEditorMoment?.id === photoTransitionPreview.toId && nextEditorMoment.url === photoTransitionPreview.toUrl &&
+    (selected.transition ?? "dissolve") === photoTransitionPreview.transition ? photoTransitionPreview : null;
+  // Cancel a local animation if the moment, film, or editor changes. Never
+  // advance the real narration clock or selected thumbnail for this preview.
+  useEffect(() => {
+    if (photoTransitionPreview && !activeTransitionPreview) setPhotoTransitionPreview(null);
+  }, [photoTransitionPreview, activeTransitionPreview]);
   const photoDrag = useRef<{ x: number; y: number; focusX: number; focusY: number; width: number; height: number } | null>(null);
   const updateSelectedMoment = (changes: Partial<MediaItem>) => setProject((prev) => {
     const moments = prev.memories.length ? prev.memories : sampleMemories();
@@ -1550,6 +1563,23 @@ function KeepApp() {
       selfieBaseMedia:(prev.selfieBaseMedia??[]).map(m=>m.id===target.id?{...m,...changes}:m)
     };
   });
+  const previewPhotoTransition = (transition: PhotoTransition) => {
+    if (!selected || selected.isSelfie || !nextEditorMoment) return;
+    setEditorPlaying(false);
+    cancelEditorIntro();
+    clearEditorOutro();
+    editorAudioRef.current?.pause();
+    void editorMixRef.current?.pause().catch(() => undefined);
+    stopMusicSample();
+    stopVoiceSample();
+    setMusicSampling("");
+    // Replay the active choice too, without creating an unnecessary edit.
+    if ((selected.transition ?? "dissolve") !== transition) updateSelectedMoment({ transition });
+    setPhotoTransitionPreview({
+      id: ++transitionPreviewSequence.current, fromId: selected.id, toId: nextEditorMoment.id,
+      fromUrl: selected.url, toUrl: nextEditorMoment.url, transition,
+    });
+  };
   // Stable IDs are assigned before processing. A closed tab can restore the
   // complete selection from IndexedDB and skip items already in its draft.
   const hasImported = (p: KeepProject, id: string) =>
@@ -2181,6 +2211,7 @@ function KeepApp() {
     return () => window.clearTimeout(t);
   }, [screen, ...EDIT_KEYS.map((k) => project[k])]);
   const stepHistory = (dir: "undo" | "redo") => {
+    setPhotoTransitionPreview(null);
     const from = dir === "undo" ? undoPast : undoFuture;
     const to = dir === "undo" ? undoFuture : undoPast;
     const target = from.current[from.current.length - 1];
@@ -3187,10 +3218,17 @@ function KeepApp() {
         <div className="keep-studio-canvas-wrap">
           <div className="keep-studio-canvas relative aspect-[9/16] overflow-hidden rounded-2xl bg-card shadow-lg">
             <CinematicMedia item={selected} nextItem={shown[frame + 1]} sceneKey={frame} motionIndex={frame} playing={editorPlaying && (!rec?.audioUrl || rec.demo || editorNarrationStartedRef.current)} duration={sceneDuration(shown, frame, editorDuration)} sceneElapsed={sceneElapsed(shown, frame, editorTime, editorDuration)} smoothMotion seekRevision={editorSeekRevision} className="absolute inset-0" imageClassName={`editor-image-${styleSlug(compareOriginalStyle && editorPanel === "Style" ? "Natural" : project.visualStyle)}`} />
+            {activeTransitionPreview && nextEditorMoment && <KeepPhotoTransitionPreview
+              key={activeTransitionPreview.id} next={nextEditorMoment} index={frame % shown.length + 1}
+              transition={activeTransitionPreview.transition} imageClassName={`editor-image-${styleSlug(project.visualStyle)}`}
+              onFinish={(failed) => {
+                setPhotoTransitionPreview(current => current?.id === activeTransitionPreview.id ? null : current);
+                if (failed) toast.info("This moment couldn't load for the transition preview. Tap the transition to try again.");
+              }} />}
             <div className="absolute inset-0 photo-shade" />
-            {editorPanel === "Memories" && <div className="absolute inset-x-0 top-0 bottom-14 z-20 cursor-grab touch-none active:cursor-grabbing" aria-label="Drag photo or video to reposition" onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); const r = e.currentTarget.getBoundingClientRect(); photoDrag.current = { x: e.clientX, y: e.clientY, focusX: selected.focusX ?? 50, focusY: selected.focusY ?? 50, width: r.width, height: r.height }; setEditorPlaying(false); }} onPointerMove={(e) => { const d = photoDrag.current; if (!d) return; updateSelectedMoment({ focusX: Math.max(0, Math.min(100, d.focusX - (e.clientX - d.x) / d.width * 100)), focusY: Math.max(0, Math.min(100, d.focusY - (e.clientY - d.y) / d.height * 100)) }); }} onPointerUp={() => { photoDrag.current = null; }} onPointerCancel={() => { photoDrag.current = null; }}><span className="absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/65 px-3 py-1 text-[10px] text-white">Drag to reposition</span></div>}
+            {editorPanel === "Memories" && <div className="absolute inset-x-0 top-0 bottom-14 z-20 cursor-grab touch-none active:cursor-grabbing" aria-label="Drag photo or video to reposition" onPointerDown={(e) => { setPhotoTransitionPreview(null); e.currentTarget.setPointerCapture(e.pointerId); const r = e.currentTarget.getBoundingClientRect(); photoDrag.current = { x: e.clientX, y: e.clientY, focusX: selected.focusX ?? 50, focusY: selected.focusY ?? 50, width: r.width, height: r.height }; setEditorPlaying(false); }} onPointerMove={(e) => { const d = photoDrag.current; if (!d) return; updateSelectedMoment({ focusX: Math.max(0, Math.min(100, d.focusX - (e.clientX - d.x) / d.width * 100)), focusY: Math.max(0, Math.min(100, d.focusY - (e.clientY - d.y) / d.height * 100)) }); }} onPointerUp={() => { photoDrag.current = null; }} onPointerCancel={() => { photoDrag.current = null; }}><span className="absolute left-1/2 top-3 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/65 px-3 py-1 text-[10px] text-white" role={activeTransitionPreview ? "status" : undefined}>{activeTransitionPreview ? `Previewing ${activeTransitionPreview.transition[0]!.toUpperCase() + activeTransitionPreview.transition.slice(1)}` : "Drag to reposition"}</span></div>}
 
-            <KeepFilmCaption text={editorCaption} style={project.captionStyle} position={project.captionPosition} lines={project.captionLines} captionSize={project.captionSize} />
+            {!activeTransitionPreview && <KeepFilmCaption text={editorCaption} style={project.captionStyle} position={project.captionPosition} lines={project.captionLines} captionSize={project.captionSize} />}
 
             {editorPanel !== "Memories" && <button type="button" aria-label={editorPlaying ? "Pause video preview" : "Play video preview"} aria-pressed={editorPlaying}
               onClick={toggleEditorPreview}
@@ -3325,7 +3363,7 @@ function KeepApp() {
         moments={shown}
         selectedIndex={frame % shown.length}
         onClose={() => { setEditorExpanded(false); setEditorPanel(null); }}
-        onSelect={(index) => {setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(sceneSeekTime(shown,index,editorDuration), true);setFrame(index);}}
+        onSelect={(index) => {setPhotoTransitionPreview(null); setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(sceneSeekTime(shown,index,editorDuration), true);setFrame(index);}}
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
@@ -3335,8 +3373,8 @@ function KeepApp() {
         onAssignContributor={isTogether ? (ids, contributorId) => assignContributorPhotos(ids, contributorId, true) : undefined}
         onContributorMoments={isTogether && project.publicationId ? () => { setEditorPlaying(false); editorAudioRef.current?.pause(); setContributorMomentsOpen(true); } : undefined}
         onReviewFraming={frames.length ? (id, focus) => setProject(previous => updateMomentFraming(previous, id, focus)) : undefined}
-        onOpenFraming={() => { setEditorPlaying(false); editorAudioRef.current?.pause(); }}
-        onTransition={(transition) => updateSelectedMoment({transition})}
+        onOpenFraming={() => { setPhotoTransitionPreview(null); setEditorPlaying(false); editorAudioRef.current?.pause(); }}
+        onTransition={previewPhotoTransition}
         onRemove={() => removeMemory(frame % shown.length)}
       />}
 

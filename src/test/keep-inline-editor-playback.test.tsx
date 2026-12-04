@@ -108,6 +108,59 @@ describe("inline editor full-film transport", () => {
     expect(within(editor).getByRole("slider", { name: "Caption size" })).toHaveValue("130");
   });
 
+  it("demonstrates the outgoing photo transition in place without playing or moving the film", async () => {
+    const { tools, audio } = await openEditor();
+    fireEvent.click(screen.getByRole("button", { name: "Open editing tools" }));
+    fireEvent.click(within(tools).getByRole("button", { name: "Photos" }));
+    const group = screen.getByRole("group", { name: "Transition" });
+    const photo = screen.getByRole("button", { name: "Select photo 1 of 3" });
+    const play = vi.mocked(HTMLMediaElement.prototype.play);
+    play.mockClear();
+    const time = audio.currentTime;
+    vi.useFakeTimers();
+    const fade = within(group).getByRole("button", { name: "Fade" });
+    fireEvent.click(fade);
+    const preview = screen.getByTestId("photo-transition-preview");
+    expect(preview).toHaveAttribute("data-transition", "fade");
+    expect(preview.querySelector("img")).toHaveAttribute("src", "/b.jpg");
+    expect(fade).toHaveAttribute("aria-pressed", "true");
+    expect(photo).toHaveAttribute("aria-pressed", "true");
+    expect(preview).toHaveStyle({ opacity: "0", transition: "opacity 570ms ease-in-out" });
+    fireEvent.load(preview.querySelector("img")!);
+    act(() => vi.advanceTimersByTime(250));
+    expect(preview).toHaveStyle({ opacity: "1" });
+    act(() => vi.advanceTimersByTime(1220));
+    expect(screen.queryByTestId("photo-transition-preview")).not.toBeInTheDocument();
+    expect(photo).toHaveAttribute("aria-pressed", "true");
+    expect(audio.currentTime).toBe(time);
+    expect(play).not.toHaveBeenCalled();
+
+    // Even a tap on the already selected option replays the demonstration.
+    fireEvent.click(fade);
+    expect(screen.getByTestId("photo-transition-preview")).not.toBe(preview);
+    const pending = screen.getByTestId("photo-transition-preview");
+    fireEvent.load(pending.querySelector("img")!);
+    const dissolve = within(group).getByRole("button", { name: "Dissolve" });
+    fireEvent.click(dissolve);
+    const slow = screen.getByTestId("photo-transition-preview");
+    expect(slow).toHaveStyle({ opacity: "0", transition: "opacity 830ms ease-in-out" });
+    act(() => vi.advanceTimersByTime(250));
+    expect(slow).toHaveStyle({ opacity: "0" }); // stale fade timer cannot reveal it
+    const cut = within(group).getByRole("button", { name: "Cut" });
+    fireEvent.click(cut);
+    const instant = screen.getByTestId("photo-transition-preview");
+    expect(instant).toHaveStyle({ opacity: "0", transition: "none" });
+    fireEvent.load(instant.querySelector("img")!);
+    act(() => vi.advanceTimersByTime(250));
+    expect(instant).toHaveStyle({ opacity: "1" });
+    fireEvent.click(screen.getByRole("button", { name: "Select photo 3 of 3" }));
+    expect(screen.queryByTestId("photo-transition-preview")).not.toBeInTheDocument();
+    expect(cut).toBeDisabled();
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByRole("button", { name: "Select photo 3 of 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(play).not.toHaveBeenCalled();
+  });
+
   it("does not let a queued native time update overwrite a direct caption jump while paused", async () => {
     const { tools, audio } = await openEditor();
     fireEvent.click(screen.getByRole("button", {name:"Open editing tools"}));
