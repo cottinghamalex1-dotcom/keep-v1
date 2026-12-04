@@ -244,3 +244,35 @@
 .keep-admin.keep-admin-engraving-dialog { position: fixed; z-index: 201; left: 50%; top: 50%; transform: translate(-50%, -50%); min-height: 0; width: min(680px, calc(100% - 32px)); max-height: calc(100dvh - 32px); overflow-y: auto; padding: 28px; border: 1px solid var(--admin-line); border-radius: 24px; background: var(--admin-panel); box-shadow: 0 30px 90px #241b1333; }
 .keep-admin-engraving-close { float: right; padding: 8px; min-height: 36px; min-width: 36px; }
 @media (max-width: 600px) { .keep-admin.keep-admin-engraving-dialog { padding: 20px; } }
+
+/* Keep detail dialogs are portalled outside the dashboard; retain its warm, premium palette. */
+.keep-admin-record-dialog {
+  --admin-panel: #fffdfa;
+  --admin-ink: #28221d;
+  --admin-muted: #706254;
+  --admin-line: #e1d7ca;
+  font-family: "Keep Admin Sans", var(--font-sans);
+  color: var(--admin-ink);
+  background: var(--admin-panel);
+  border: 1px solid var(--admin-line);
+  border-radius: 19px;
+  width: min( calc(100% - 28px), 540px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 24px;
+  gap: 14px;
+}
+.keep-admin-record-title { font-family: "Keep Admin Display", Georgia, serif; font-size: 28px; font-weight: 400; padding-right: 24px; }
+.keep-admin-record-description { color: var(--admin-muted); font-size: 13px; line-height: 1.5; }
+.keep-admin-record-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; padding: 14px 0; }
+.keep-admin-record-fields > div:nth-last-child(-n+2) { grid-column: 1 / -1; }
+.keep-admin-record-fields dt { color: var(--admin-muted); font-size: 11px; font-weight: 600; }
+.keep-admin-record-fields dd { font-size: 13px; overflow-wrap: anywhere; margin-top: 3px; }
+.keep-admin-record-block { display: grid; gap: 8px; border-top: 1px solid var(--admin-line); padding-top: 14px; }
+.keep-admin-record-block h3 { font-size: 14px; font-weight: 650; }
+.keep-admin-record-block p { font-size: 13px; color: var(--admin-muted); overflow-wrap: anywhere; line-height: 1.5; }
+.keep-admin-record-url { font-size: 12px; }
+.keep-admin-record-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.keep-admin-record-id { display: inline-flex; align-items: center; gap: 4px; color: #755a40; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; cursor: pointer; }
+.keep-admin-record-id:hover { color: var(--admin-ink); }
+.keep-admin-record-dialog :is(button, a, input):focus-visible { outline: 2px solid #9d805f; outline-offset: 3px; }

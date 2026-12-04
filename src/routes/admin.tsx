@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Film, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, MessageCircle, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, type LucideIcon } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, type LucideIcon } from "lucide-react";
 import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { orderStage, productionStages, stageLabels, stageActions, addressComplete, parcelComplete, shipmentComplete, pirateShipEligible, shippingCsvHeadings, shippingCsvRow, type PublishedKeep, type OrderStage } from "@/lib/keep-fulfillment-workflow";
@@ -30,9 +30,7 @@ const navigation: { title: string; items: { key: AdminSection; title: string; ic
   ] },
   { title: "Production & activity", items: [
     { key: "cards", title: "NFC cards", icon: CreditCard },
-    { key: "renders", title: "Film renders", icon: Film },
     { key: "media", title: "Media", icon: Image },
-    { key: "interviews", title: "Interviews", icon: MessageCircle },
     { key: "activity", title: "Gift activity", icon: Gift },
   ] },
 ];

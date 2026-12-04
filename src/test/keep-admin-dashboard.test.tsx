@@ -3,7 +3,7 @@ import { parse } from "opentype.js";
 import * as engravingSvg from "@/lib/keep-engraving-svg";
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "@/routeTree.gen";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
@@ -96,6 +96,63 @@ describe("administrator route guards", () => {
     expect(await screen.findByText("Welcome back.")).toBeTruthy();
     expect(mock.logoutAdmin).toHaveBeenCalled();
     expect(mock.current).not.toHaveBeenCalled();
+  });
+  it("keeps Gift activity while removing renders and interviews from desktop and mobile navigation", async () => {
+    mock.admin.mockResolvedValue(true);
+    await adminRoute();
+    const nav = await screen.findByRole("navigation", {name:"Admin sections"});
+    expect(within(nav).getByRole("button", {name:"Gift activity"})).toBeTruthy();
+    expect(within(nav).queryByRole("button", {name:"Film renders"})).toBeNull();
+    expect(within(nav).queryByRole("button", {name:"Interviews"})).toBeNull();
+    const selector = screen.getByRole("combobox", {name:"Workspace"});
+    expect(within(selector).getByRole("option", {name:"Gift activity"})).toBeTruthy();
+    expect(within(selector).queryByRole("option", {name:"Film renders"})).toBeNull();
+    expect(within(selector).queryByRole("option", {name:"Interviews"})).toBeNull();
+  });
+  it("opens a Keep or owner ID and shows the precise owner and private card URL", async () => {
+    mock.admin.mockResolvedValue(true);
+    mock.directory.mockImplementation(async(section:string, _offset:number, search:string) => {
+      if (section === "keeps") return {total:2,rows:[
+        {id:"keep-1",owner_id:"owner-1",recipient_name:"Test recipient",occasion:"Birthday",status:"ready",viewing_token:"test token"},
+        {id:"keep-2",owner_id:"owner-2",recipient_name:"Unpublished recipient",status:"draft",viewing_token:null}
+      ]};
+      if (section === "customers" && search === "owner-1") return {total:2,rows:[
+        {id:"other-id",name:"Wrong customer",email:"wrong@example.invalid"},
+        {id:"owner-1",name:"Test owner",email:"owner@example.invalid"}
+      ]};
+      return {total:0,rows:[]};
+    });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {configurable:true,value:{writeText}});
+    try {
+      await adminRoute();
+      fireEvent.click(await screen.findByRole("button", {name:"Keeps"}));
+      const keepId = await screen.findByRole("button", {name:"View Keep details for Test recipient: keep-1"});
+      fireEvent.click(keepId);
+      let dialog = await screen.findByRole("dialog", {name:"Keep details"});
+      expect(await within(dialog).findByText("Test owner")).toBeTruthy();
+      expect(within(dialog).getByText("owner@example.invalid")).toBeTruthy();
+      expect(within(dialog).queryByText("Wrong customer")).toBeNull();
+      expect(mock.directory).toHaveBeenCalledWith("customers",0,"owner-1");
+      const url = "https://open.mykeepcard.com/recipient?keep=test%20token";
+      expect(within(dialog).getByRole("textbox",{name:"Unique Keep URL"})).toHaveValue(url);
+      expect(within(dialog).getByRole("link",{name:"Open Keep"})).toHaveAttribute("href",url);
+      fireEvent.click(within(dialog).getByRole("button",{name:"Copy URL"}));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
+      expect(await within(dialog).findByText("Card URL copied.")).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button",{name:"Close"}));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      fireEvent.click(screen.getByRole("button",{name:"View owner details for Unpublished recipient: owner-2"}));
+      dialog = await screen.findByRole("dialog",{name:"Keep details"});
+      expect(await within(dialog).findByText("No matching customer account was found.")).toBeTruthy();
+      expect(within(dialog).getByText(/No viewing URL is available/)).toBeTruthy();
+      expect(within(dialog).queryByRole("link",{name:"Open Keep"})).toBeNull();
+      expect(within(dialog).queryByRole("button",{name:"Copy URL"})).toBeNull();
+    } finally {
+      if (previous) Object.defineProperty(navigator, "clipboard", previous);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
   it("allows verified administrators to browse and search backend directories", async () => {
     mock.admin.mockResolvedValue(true);
