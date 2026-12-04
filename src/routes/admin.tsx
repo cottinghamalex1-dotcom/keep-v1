@@ -8,6 +8,7 @@ import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
+import { KeepAdminSupport } from "@/components/keep-admin-support";
 import { KeepAdminFinance } from "@/components/keep-admin-finance";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { KeepAdminEngraving, KeepAdminEngravingTest } from "@/components/keep-admin-engraving";
@@ -165,6 +166,7 @@ function KeepAdmin() {
   const [working, setWorking] = useState<string|null>(null);
   const [error,setError] = useState("");
   const [section,setSection] = useState<AdminSection>("orders");
+  const [supportKeepId,setSupportKeepId]=useState("");
   const [directoryRefresh,setDirectoryRefresh] = useState(0);
   const [orderSearch,setOrderSearch] = useState("");
   const [orderFilter,setOrderFilter] = useState("active");
@@ -236,6 +238,9 @@ function KeepAdmin() {
     catch(e){setError(e instanceof Error?e.message:"Refresh failed");}
     finally{setWorking(null);}
   };
+  useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows);}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[gate,section,session?.user.id]);
   const patchOrder = async(id:string,changes:Partial<Fulfillment>)=>{
     if(!session||working)return;setWorking(id);setError("");
     try{
@@ -250,16 +255,6 @@ function KeepAdmin() {
       const [fresh]=await keepCommerceRequest<Purchase[]>("/rest/v1/keep_purchases?select=id,status&id=eq."+encodeURIComponent(id),current);
       if(fresh)setPurchases(old=>old.map(p=>p.id===id?{...p,status:fresh.status}:p));
     }catch(e){setError(e instanceof Error?e.message:"Could not update order");}
-    finally{setWorking(null);}
-  };
-  const patchTicket = async(id:string,changes:Partial<SupportTicket>)=>{
-    if(!session)return;setWorking(id);setError("");
-    try{
-      const current=await verifiedSession();
-      const [updated]=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?id=eq."+encodeURIComponent(id)+"&select=*",current,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(changes)});
-      if(!updated)throw new Error("Could not save the support case.");
-      setTickets(old=>old.map(t=>t.id===id?updated:t));
-    }catch(e){setError(e instanceof Error?e.message:"Could not update ticket");}
     finally{setWorking(null);}
   };
   const contextFor = (row:Fulfillment) => {
@@ -357,7 +352,7 @@ function KeepAdmin() {
           <nav aria-label="Admin sections" className="keep-admin-nav">
             {navigation.map(group => <div key={group.title} className="keep-admin-nav-group">
               <p>{group.title}</p>
-              {group.items.map(({ key, title, icon: Icon }) => <button key={key} type="button" aria-pressed={section === key} onClick={() => setSection(key)} className="keep-admin-nav-item">
+              {group.items.map(({ key, title, icon: Icon }) => <button key={key} type="button" aria-pressed={section === key} onClick={() => {setSupportKeepId("");setSection(key);}} className="keep-admin-nav-item">
                 <Icon size={18} aria-hidden="true"/><span>{title}</span>
                 {key === "support" && <span className="keep-admin-nav-count" aria-label={openTickets + " open cases"}>{openTickets}</span>}
                 {section === key && <ChevronRight size={15} aria-hidden="true" className="keep-admin-nav-arrow"/>}
@@ -366,7 +361,7 @@ function KeepAdmin() {
           </nav>
           <div className="keep-admin-mobile-nav">
             <label htmlFor="keep-admin-section">Workspace</label>
-            <div className="keep-admin-select-wrap"><CurrentIcon size={19} aria-hidden="true"/><select id="keep-admin-section" value={section} onChange={e => setSection(e.target.value as AdminSection)}>
+            <div className="keep-admin-select-wrap"><CurrentIcon size={19} aria-hidden="true"/><select id="keep-admin-section" value={section} onChange={e => {setSupportKeepId("");setSection(e.target.value as AdminSection);}}>
               {navigation.map(group => <optgroup key={group.title} label={group.title}>{group.items.map(item => <option key={item.key} value={item.key}>{item.title}{item.key === "support" ? " (" + openTickets + ")" : ""}</option>)}</optgroup>)}
             </select><ChevronDown size={17} aria-hidden="true"/></div>
           </div>
@@ -385,13 +380,7 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
-            </section> : section === "support" ? <section aria-labelledby="keep-admin-support-title" className="keep-admin-section">
-              <div className="keep-admin-section-heading">
-                <span className="keep-admin-icon"><Headphones size={21} aria-hidden="true"/></span>
-                <div><h2 id="keep-admin-support-title">Support</h2><p>Review customer reports and resolve open cases.</p></div>
-              </div>
-              {tickets.length === 0 ? <AdminEmpty icon={CheckCircle2} title="No support cases" description="Customer reports will appear here for review."/> : tickets.map(t => <SupportCase key={t.id} ticket={t} saving={working === t.id} onPatch={patchTicket}/>)}
-            </section> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""}/>}
+            </section> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">
@@ -410,22 +399,3 @@ function AdminEmpty({icon: Icon, title, description}: {icon: LucideIcon; title: 
   </div>;
 }
 
-function SupportCase({ticket,saving,onPatch}: {ticket:SupportTicket;saving:boolean;onPatch:(id:string,changes:Partial<SupportTicket>)=>Promise<void>}) {
-  const [notes,setNotes]=useState(ticket.admin_notes);
-  return <article className="keep-admin-panel keep-admin-order">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-display text-2xl">{ticket.subject}</h2><span className="text-xs text-[#7F705F]">{new Date(ticket.created_at).toLocaleDateString()}</span></div>
-    <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{ticket.description}</p>
-    <div className="mt-4 flex flex-wrap items-end gap-4">
-      <label className={label}>Status
-        <select value={ticket.status} disabled={saving} onChange={e=>void onPatch(ticket.id,{status:e.target.value as SupportTicket["status"]})} className={control+" mt-2"}><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select>
-      </label>
-      <label className={label}>Priority
-        <select value={ticket.priority} disabled={saving} onChange={e=>void onPatch(ticket.id,{priority:e.target.value as SupportTicket["priority"]})} className={control+" mt-2"}><option value="normal">Normal</option><option value="urgent">Urgent</option></select>
-      </label>
-    </div>
-    <label className={label+" mt-4 block"}>Resolution notes (visible to the customer)
-      <textarea rows={2} value={notes} onChange={e=>setNotes(e.target.value)} className={control+" mt-2 normal-case tracking-normal"} />
-    </label>
-    <button className="keep-admin-button keep-admin-button--primary mt-3" disabled={saving} onClick={()=>void onPatch(ticket.id,{admin_notes:notes})}>Save notes</button>
-  </article>;
-}

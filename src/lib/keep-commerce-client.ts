@@ -52,7 +52,9 @@ export type Fulfillment = {
 };
 
 export type SupportTicket = {
-  id: string; owner_id: string;
+  id: string; owner_id: string | null;
+  keep_id?: string | null; source?: 'app' | 'website';
+  contact_name?: string; contact_email?: string; last_message_at?: string; last_sender?: 'customer' | 'support';
   purchase_id: string | null;
   subject: string; description: string;
   status: "open" | "in_progress" | "resolved";

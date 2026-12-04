@@ -127,7 +127,7 @@ export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
               onClick={event => { close(); if (onAccount) { event.preventDefault(); onAccount(); } }}>
               <MenuIcon icon={UserRound} /><span className="keep-app-menu__label">Account</span><MenuArrow />
             </a>
-            <a href="mailto:support@keep.com" className={linkClass} onClick={close}>
+            <a href="/support" className={linkClass} onClick={close}>
               <MenuIcon icon={CircleHelp} /><span className="keep-app-menu__label">Help &amp; Support</span><MenuArrow />
             </a>
           </nav>
