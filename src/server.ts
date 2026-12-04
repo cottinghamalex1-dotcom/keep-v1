@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { RECIPIENT_HEADERS, recipientCardRedirect } from "./lib/keep-view-access";
 import { adminHostResponse } from "./lib/keep-admin-host";
+import { attachSharePreviewMeta, recipientPreviewImage, sharePreviewMeta } from "./lib/keep-share-preview";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -51,15 +52,21 @@ export default {
     try {
       const adminResponse = adminHostResponse(request);
       if (adminResponse) return adminResponse;
+      const previewImage = await recipientPreviewImage(request);
+      if (previewImage) return previewImage;
       const cardResponse=await recipientCardRedirect(request);
       if(cardResponse)return cardResponse;
       const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
+      // Resolve the cover in parallel with SSR. Preview errors must not block playback.
+      const [response, previewMeta] = await Promise.all([
+        handler.fetch(request, env, ctx), sharePreviewMeta(request),
+      ]);
       const normalized=await normalizeCatastrophicSsrResponse(response);
       if(new URL(request.url).pathname==="/recipient"){
         const headers=new Headers(normalized.headers);
         for(const [name,value] of Object.entries(RECIPIENT_HEADERS))headers.set(name,value);
-        return new Response(normalized.body,{status:normalized.status,statusText:normalized.statusText,headers});
+        const privateResponse = new Response(normalized.body,{status:normalized.status,statusText:normalized.statusText,headers});
+        return await attachSharePreviewMeta(privateResponse, previewMeta);
       }
       return normalized;
     } catch (error) {
