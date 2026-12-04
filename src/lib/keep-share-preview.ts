@@ -38,7 +38,17 @@ export function selectShareCover(project: unknown): string | null {
   return signedPhotoUrl(selected?.url);
 }
 
-async function resolveShareCover(token: string): Promise<string | null> {
+/** Keep the published display values as authored, including custom occasions. */
+export function sharePreviewTitle(project: unknown): string {
+  const values = project && typeof project === "object" ? project as { recipientName?: unknown; occasion?: unknown } : {};
+  const parts = [values.recipientName, values.occasion].flatMap(value =>
+    typeof value === "string" && value.trim() ? [value.trim().replace(/\s+/g, " ")] : []);
+  return parts.length ? [...parts, "Keep"].join(" · ") : "A Keep for you — Keep";
+}
+
+type SharePreview = { title: string; photo: string | null };
+
+async function resolveSharePreview(token: string): Promise<SharePreview | null> {
   try {
     const response = await fetch(endpoint + "/functions/v1/keep-publish", {
       method: "POST",
@@ -51,7 +61,8 @@ async function resolveShareCover(token: string): Promise<string | null> {
     if (!response.ok) return null;
     const result = await response.json();
     if (typeof result?.expiresAt !== "number" || result.expiresAt <= Date.now()) return null;
-    return selectShareCover(result.project);
+    if (!result.project || typeof result.project !== "object") return null;
+    return { title: sharePreviewTitle(result.project), photo: selectShareCover(result.project) };
   } catch { return null; }
 }
 
@@ -66,14 +77,20 @@ function escapeAttribute(value: string) {
 export async function sharePreviewMeta(request: Request): Promise<string> {
   const token = viewingToken(request);
   if (request.method !== "GET" || !token || new URL(request.url).searchParams.has("thumbnail")) return "";
-  if (!await resolveShareCover(token)) return "";
+  const preview = await resolveSharePreview(token);
+  if (!preview) return "";
+  const title = escapeAttribute(preview.title);
+  const metadata = '<title>' + title + '</title>' +
+    '<meta property="og:title" content="' + title + '" />' +
+    '<meta name="twitter:title" content="' + title + '" />' +
+    '<meta property="og:description" content="Something meaningful was kept for you." />';
+  // Make the title personal even when no eligible cover image exists.
+  if (!preview.photo) return metadata;
   const image = new URL("/recipient", shareOrigin);
   image.searchParams.set("view", token);
   image.searchParams.set("thumbnail", "1");
   const src = escapeAttribute(image.href);
-  return '<meta property="og:title" content="A Keep for you — Keep" />' +
-    '<meta property="og:description" content="Something meaningful was kept for you." />' +
-    '<meta property="og:image" content="' + src + '" />' +
+  return metadata + '<meta property="og:image" content="' + src + '" />' +
     '<meta property="og:image:alt" content="Your Keep cover photo" />' +
     '<meta name="twitter:image" content="' + src + '" />';
 }
@@ -84,7 +101,7 @@ export async function recipientPreviewImage(request: Request): Promise<Response 
   const missing = () => new Response(null, { status: 404, headers: RECIPIENT_HEADERS });
   const token = viewingToken(request);
   if (!token || !["GET", "HEAD"].includes(request.method)) return missing();
-  const photo = await resolveShareCover(token);
+  const photo = (await resolveSharePreview(token))?.photo;
   if (!photo) return missing();
   try {
     const upstream = await fetch(photo, {
@@ -115,7 +132,12 @@ export async function attachSharePreviewMeta(response: Response, meta: string): 
   // The response is now a fresh HTML body with additional metadata.
   headers.delete("content-length");
   headers.delete("etag");
-  return new Response(html.replace(/<\/head>/i, (closing) => meta + closing), {
+  // Replace the generic document title too, because some messaging clients
+  // prefer it over Open Graph. Modify only the head and preserve the body.
+  const personalizedHtml = html.replace(/<head\b[^>]*>[\s\S]*?<\/head\s*>/i, head =>
+    head.replace(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi, "")
+      .replace(/<\/head\s*>/i, closing => meta + closing));
+  return new Response(personalizedHtml, {
     status: response.status, statusText: response.statusText, headers,
   });
 }
