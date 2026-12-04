@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, ChevronDown } from "lucide-react";
 import { KeepReadingMusic } from "@/components/keep-reading-music";
+import { splitLetterSentences } from "@/lib/keep-immersive-reading";
 import "./keep-read-letter.css";
 
 const FONTS = ["Editorial", "Classic", "Sans serif"] as const;
@@ -45,12 +46,28 @@ function Stepper({ label, value, min, max, display, onChange }: {
 
 type Props = {
   name: string; from: string; year: string; paragraphs: string[];
-  speakerNames?: string[] | undefined; musicMood: string;
+  speakerNames?: string[] | undefined; speakerIds?: string[] | undefined; musicMood: string;
   creatorPreview?: boolean; onBack: () => void; onFinish: () => void;
 };
 
-export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, musicMood, creatorPreview = false, onBack, onFinish }: Props) {
+export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, speakerIds, musicMood, creatorPreview = false, onBack, onFinish }: Props) {
   const signature = from.trim();
+  // A saved paragraph (or legacy caption) can end partway through a
+  // sentence. Join adjacent text within the same contributor's turn first.
+  const turns: { text: string; speaker: string; identity: string }[] = [];
+  paragraphs.forEach((paragraph, i) => {
+    const text = paragraph.trim();
+    if (!text) return;
+    const speaker = speakerNames?.[i]?.trim() ?? "";
+    const identity = speakerIds?.[i] || speaker;
+    const previous = turns[turns.length - 1];
+    if (previous && previous.identity === identity && previous.speaker === speaker) {
+      previous.text += " " + text;
+    } else {
+      turns.push({ text, speaker, identity });
+    }
+  });
+  const passages = turns.map(({ text, speaker }) => ({ sentences: splitLetterSentences(text), speaker }));
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [panel, setPanel] = useState<"music" | "settings" | null>(null);
   const settingsId = useId();
@@ -117,10 +134,12 @@ export function KeepReadLetter({ name, from, year, paragraphs, speakerNames, mus
           <h1 className="keep-read__name">{name}</h1>
           <p className="keep-read__byline">{[signature ? `from ${signature}` : "", year].filter(Boolean).join(" · ")}</p>
         </div>
-        <div className="keep-read__story">{paragraphs.map((paragraph, i) => (
+        <div className="keep-read__story">{passages.map(({ sentences, speaker }, i) => (
           <section key={i} className="keep-read__passage">
-            {speakerNames?.[i] && <p className="keep-read__speaker">{speakerNames[i]}</p>}
-            <p className={i === 0 ? "keep-read__paragraph keep-read__paragraph--opening" : "keep-read__paragraph"}>{paragraph}</p>
+            {speaker && <p className="keep-read__speaker">{speaker}</p>}
+            {sentences.map((sentence, j) => (
+              <p key={j} className={i === 0 && j === 0 ? "keep-read__paragraph keep-read__paragraph--opening" : "keep-read__paragraph"}>{sentence}</p>
+            ))}
           </section>
         ))}</div>
         <footer className="keep-read__closing">
