@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  attachSharePreviewMeta, recipientPreviewImage, selectShareCover, sharePreviewMeta,
+  attachSharePreviewMeta, recipientPreviewImage, selectShareCover, sharePreviewMeta, sharePreviewTitle,
 } from "@/lib/keep-share-preview";
 
 const origin = "https://open.mykeepcard.com/recipient";
@@ -9,7 +9,7 @@ const signed = (name: string) => `https://lwkzhpwugtosbidxvdcr.supabase.co/stora
 const first = { id: "first", kind: "image", url: signed("first") };
 const cover = { id: "cover", kind: "image", url: signed("cover") };
 const video = { id: "video", kind: "video", url: signed("video") };
-const resolution = (project = { coverPhotoId: "cover", memories: [video, first, cover] }) =>
+const resolution = (project = { recipientName: "Hannah", occasion: "Birthday", coverPhotoId: "cover", memories: [video, first, cover] }) =>
   new Response(JSON.stringify({ project, expiresAt: Date.now() + 500000 }));
 const imageRequest = () => new Request(origin + "?view=" + token + "&thumbnail=1");
 afterEach(() => vi.unstubAllGlobals());
@@ -25,6 +25,9 @@ describe("private personalized shared-link previews", () => {
     const fetcher = vi.fn().mockResolvedValue(resolution());
     vi.stubGlobal("fetch", fetcher);
     const meta = await sharePreviewMeta(new Request(origin + "?view=" + token));
+    expect(meta).toContain('<title>Hannah · Birthday · Keep</title>');
+    expect(meta).toContain('property="og:title" content="Hannah · Birthday · Keep"');
+    expect(meta).toContain('name="twitter:title" content="Hannah · Birthday · Keep"');
     expect(meta).toContain('property="og:image"');
     expect(meta).toContain("view=v1.test&amp;thumbnail=1");
     expect(meta).not.toContain("supabase");
@@ -34,6 +37,8 @@ describe("private personalized shared-link previews", () => {
     }), meta);
     const html = await response.text();
     expect(html).toContain(meta + "</head>");
+    expect(html).not.toContain("<title>A Keep for you</title>");
+    expect(html).toContain("<body>Keep</body>");
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.has("content-length")).toBe(false);
   });
@@ -45,14 +50,26 @@ describe("private personalized shared-link previews", () => {
     }
     expect(fetcher).not.toHaveBeenCalled();
   });
-  it("fails closed for rejected or expired grants, missing photos or outages", async () => {
+  it("fails closed for rejected or expired grants and outages", async () => {
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     fetcher.mockResolvedValueOnce(new Response("expired", { status: 410 }));
     fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ project: { memories: [cover] }, expiresAt: Date.now() - 1 })));
-    fetcher.mockResolvedValueOnce(resolution({ coverPhotoId: "", memories: [video] }));
     fetcher.mockRejectedValueOnce(new Error("network"));
-    for (let i = 0; i < 4; i++) expect(await sharePreviewMeta(new Request(origin + "?view=" + token))).toBe("");
+    for (let i = 0; i < 3; i++) expect(await sharePreviewMeta(new Request(origin + "?view=" + token))).toBe("");
+  });
+  it("formats custom occasions, handles missing fields, and escapes authored text", async () => {
+    expect(sharePreviewTitle({ recipientName: "  Alex ", occasion: " Family reunion " })).toBe("Alex · Family reunion · Keep");
+    expect(sharePreviewTitle({ recipientName: "Alex" })).toBe("Alex · Keep");
+    expect(sharePreviewTitle({})).toBe("A Keep for you — Keep");
+    const fetcher = vi.fn().mockResolvedValue(resolution({
+      recipientName: 'Alex & "Family"', occasion: "<A celebration>", coverPhotoId: "", memories: [video],
+    }));
+    vi.stubGlobal("fetch", fetcher);
+    const meta = await sharePreviewMeta(new Request(origin + "?view=" + token));
+    expect(meta).toContain("<title>Alex &amp; &quot;Family&quot; · &lt;A celebration&gt; · Keep</title>");
+    expect(meta).not.toContain("<A celebration>");
+    expect(meta).not.toContain('property="og:image"');
   });
   it("revalidates the grant before serving only the cover image with no-store headers", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(resolution()).mockResolvedValueOnce(
