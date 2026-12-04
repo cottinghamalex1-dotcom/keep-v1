@@ -20,13 +20,13 @@ const callbacks = () => ({
   onRestore: vi.fn(),
   onRetrySync: vi.fn(),
   onResync: vi.fn(),
-  onPreviewSync: vi.fn(),
+  onTroubleshoot: vi.fn(),
 });
-const editor = (cb: ReturnType<typeof callbacks>, options: { cues?: CaptionCue[]; syncing?: boolean; syncError?: boolean; hasVoice?: boolean; timingEstimated?: boolean; captionSize?: number; syncErrorMessage?: string; syncProgress?: {completed:number;total:number} } = {}) =>
+const editor = (cb: ReturnType<typeof callbacks>, options: { cues?: CaptionCue[]; syncing?: boolean; syncError?: boolean; hasVoice?: boolean; timingEstimated?: boolean; hasSplitPhraseTiming?: boolean; captionSize?: number; syncErrorMessage?: string; syncProgress?: {completed:number;total:number} } = {}) =>
   <KeepCaptionEditor
     cues={options.cues ?? cues} time={0} style="Clean" position="bottom" maxLines={2} captionSize={options.captionSize} wordsPerCue={5}
     syncing={options.syncing ?? false} syncError={options.syncError ?? false}
-    timingEstimated={options.timingEstimated ?? false} hasVoice={options.hasVoice ?? true}
+    timingEstimated={options.timingEstimated ?? false} hasSplitPhraseTiming={options.hasSplitPhraseTiming} hasVoice={options.hasVoice ?? true}
     syncErrorMessage={options.syncErrorMessage} syncProgress={options.syncProgress}
     canRestore={true} {...cb}
   />;
@@ -116,7 +116,7 @@ describe("caption-to-voice synchronization controls", () => {
     expect(screen.getByRole("textbox",{name:"Caption 2 text"})).toHaveValue("Spoken phrase 2");
     expect(cb.onResync).not.toHaveBeenCalled();
   });
-  it("always offers a true re-sync and a preview for a completed recording", () => {
+  it("always offers a true re-sync for a completed recording", () => {
     const cb = callbacks();
     render(editor(cb));
     expect(screen.getByRole("status")).toHaveTextContent("Captions aligned to your voice");
@@ -125,8 +125,26 @@ describe("caption-to-voice synchronization controls", () => {
     expect(cb.onResync).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Re-sync now" }));
     expect(cb.onResync).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(cb.onPreviewSync).toHaveBeenCalledOnce();
+    expect(within(screen.getByLabelText("Caption voice synchronization")).queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+  });
+  it("always puts the primary re-sync above secondary troubleshooting, with no separate sync preview", () => {
+    const cb = callbacks();
+    const { rerender } = render(editor(cb));
+    for (const options of [{}, {syncError: true}, {timingEstimated: true}, {hasSplitPhraseTiming: true}, {cues: []}]) {
+      rerender(editor(cb, options));
+      const panel = within(screen.getByLabelText("Caption voice synchronization"));
+      const resync = panel.getByRole("button", {name: "Re-sync captions to voice"});
+      const troubleshoot = panel.getByRole("button", {name: "Troubleshoot captions"});
+      expect(panel.getAllByRole("button")).toEqual([resync, troubleshoot]);
+      expect(resync).toHaveClass("w-full", "bg-[#E6D5BF]", "text-[#2C2219]");
+      expect(troubleshoot).toHaveClass("w-full", "border-[#8E7C69]", "text-[#F2E5D4]");
+      expect(troubleshoot).not.toHaveClass("bg-[#E6D5BF]");
+      expect(panel.queryByRole("button", {name: "Preview"})).not.toBeInTheDocument();
+      fireEvent.click(troubleshoot);
+    }
+    expect(cb.onTroubleshoot).toHaveBeenCalledTimes(5);
+    expect(cb.onResync).not.toHaveBeenCalled();
+    expect(cb.onRetrySync).not.toHaveBeenCalled();
   });
   it("allows cancelling a re-sync without replacing a saved recording or captions", () => {
     const cb = callbacks();
@@ -156,7 +174,8 @@ describe("caption-to-voice synchronization controls", () => {
     const cb = callbacks();
     render(editor(cb, { syncing: true }));
     expect(screen.getByRole("button", { name: "Syncing…" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Preview" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Troubleshoot captions" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Preparing your saved voice");
   });
   it("clearly indicates when caption timings are estimated", () => {
