@@ -37,6 +37,10 @@ export type Fulfillment = {
   shipping_postal_code: string | null;
   shipping_country: string | null;
   engraving_approved: boolean;
+  artwork_reviewed_at?: string | null; artwork_revision?: string | null;
+  card_quality_checked?: boolean;
+  parcel_weight_oz?: number | null; parcel_length_in?: number | null;
+  parcel_width_in?: number | null; parcel_height_in?: number | null;
   engraved: boolean; nfc_written: boolean; nfc_tested: boolean;
   packed: boolean; shipped: boolean; issue_flag: boolean;
   shipping_carrier: string | null; tracking_number: string | null;

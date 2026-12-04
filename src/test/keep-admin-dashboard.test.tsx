@@ -176,3 +176,34 @@ describe("admin engraving data flow", () => {
     await expect(loadOrderArtwork("p1",mock.session)).rejects.toThrow(/finish and save/);
   });
 });
+
+describe("admin fulfillment workbench", () => {
+  it("filters the queue, requires carrier handoff and tracking before marking a packed order shipped", async () => {
+    mock.admin.mockResolvedValue(true);
+    const published_at="2026-12-04T12:00:00Z";
+    const purchase={id:"p1",keep_id:"k1",status:"in_production",paid_at:published_at,package_tier:"signature",purchaser_email:"buyer@example.invalid"};
+    const row={purchase_id:"p1",order_reference:"QA-101",package_tier:"signature",card_count:1,engraving_approved:true,artwork_reviewed_at:published_at,artwork_revision:published_at,engraved:true,card_quality_checked:true,nfc_written:true,nfc_tested:true,packed:true,shipped:false,issue_flag:false,updated_at:published_at,shipping_name:"QA Parcel",shipping_address1:"10 Example Lane",shipping_city:"Test City",shipping_region:"MI",shipping_country:"US",shipping_postal_code:"01234",parcel_weight_oz:3,parcel_length_in:6,parcel_width_in:4,parcel_height_in:1,shipping_carrier:"USPS",tracking_number:"TEST123"};
+    mock.request.mockImplementation(async(path:string,_session:unknown,options?:RequestInit)=>{
+      if(path.includes("/keep_purchases?"))return [purchase];
+      if(path.includes("/keep_fulfillment?")) {
+        if(options?.method==="PATCH"){
+          expect(path).toContain("updated_at=eq.");
+          expect(JSON.parse(String(options.body))).toEqual({shipped:true});
+          purchase.status="shipped";return [{...row,shipped:true,updated_at:"2026-12-04T13:00:00Z"}];
+        }return [row];
+      }
+      if(path.includes("/keeps?"))return [{id:"k1",recipient_token:"test-token",published_at}];
+      return [];
+    });
+    await adminRoute();
+    await screen.findByRole("heading",{name:"Order QA-101"});
+    fireEvent.click(screen.getByRole("button",{name:/Order QA-101/}));
+    expect(screen.getByRole("button",{name:"Mark shipped"})).toBeDisabled();
+    expect(screen.getByRole("button",{name:"Export address CSV"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox",{name:/handed this parcel/}));
+    fireEvent.click(screen.getByRole("button",{name:"Mark shipped"}));
+    await waitFor(()=>expect(screen.queryByRole("heading",{name:"Order QA-101"})).toBeNull());
+    fireEvent.click(screen.getByRole("button",{name:/^Shipped 1$/}));
+    expect(await screen.findByRole("heading",{name:"Order QA-101"})).toBeTruthy();
+  });
+});

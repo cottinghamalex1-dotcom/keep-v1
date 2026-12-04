@@ -83,10 +83,14 @@ export function KeepAdminEngraving({
   purchaseId,
   enabled,
   verifiedSession,
+  onReview,
+  reviewed,
 }: {
   purchaseId: string;
   enabled: boolean;
   verifiedSession: () => Promise<KeepSession>;
+  onReview?: ((revision: string) => Promise<void>) | undefined;
+  reviewed?: boolean;
 }) {
   const [loaded, setLoaded] = useState<{ order: OrderArtwork; prepared: Prepared[] } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,12 +138,26 @@ export function KeepAdminEngraving({
       setBusy(false);
     }
   };
+  const review = async () => {
+    if (!enabled || !loaded || !onReview) return;
+    setBusy(true); setError("");
+    try {
+      const fresh = await loadOrderArtwork(purchaseId, await verifiedSession());
+      if (!sameOrderArtwork(loaded.order, fresh)) {
+        setLoaded(null);
+        throw new Error("The published design or order changed. Reload the latest artwork before approving.");
+      }
+      await onReview(fresh.revision);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to record artwork review.");
+    } finally { setBusy(false); }
+  };
   return (
     <section className="keep-admin-artwork" aria-label="Engraving artwork">
       <h4 className="font-semibold text-sm">Engraving artwork</h4>
       <p className="mt-1 text-xs leading-5">
         Generate the saved card design at physical size. This is a vector file, not a mockup or a
-        cutting job. Review the artwork and complete the Artwork checklist before engraving.
+        cutting job. Review the text, layout and quantities before engraving.
       </p>
       <button
         type="button"
@@ -179,6 +197,10 @@ export function KeepAdminEngraving({
             supplier’s actual blank and NFC keep-out area, and align with a jig. Downloading does
             not approve the artwork or change fulfillment status.
           </p>
+          {onReview && !reviewed && <button type="button" className="keep-admin-button keep-admin-button--primary" disabled={busy} onClick={() => void review()}>
+            {busy ? "Checking…" : "Approve reviewed artwork"}
+          </button>}
+          {reviewed && <p className="text-xs font-semibold text-[#34643D]">Artwork review recorded.</p>}
         </div>
       )}
     </section>
