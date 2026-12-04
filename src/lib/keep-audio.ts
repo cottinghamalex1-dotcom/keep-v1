@@ -18,7 +18,7 @@ type MixOptions = Partial<AudioMix>;
  * new player. Browsers without AudioSession keep their existing behavior. */
 type PlaybackSession = { type: string };
 let playbackSession: { session: PlaybackSession; previousType: string; owners: Set<object> } | undefined;
-function acquirePlaybackSession(owner: object) {
+export function acquirePlaybackSession(owner: object) {
   try {
     const session = (navigator as unknown as { audioSession?: PlaybackSession }).audioSession;
     if (!session) return;
@@ -30,7 +30,7 @@ function acquirePlaybackSession(owner: object) {
     playbackSession = lease;
   } catch { /* optional WebKit API; ordinary audio playback still works */ }
 }
-function releasePlaybackSession(owner: object) {
+export function releasePlaybackSession(owner: object) {
   const lease = playbackSession;
   if (!lease?.owners.delete(owner) || lease.owners.size) return;
   playbackSession = undefined;
