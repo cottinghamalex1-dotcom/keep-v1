@@ -314,9 +314,30 @@ button { transition: background-color .18s ease, border-color .18s ease, color .
   .keep-choice-check { width: 21px; height: 21px; }
 }
 
-/* A single viewport: tools scroll independently while the film stays in view. */
-.keep-studio { height: 100dvh; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: #101012; }
+/* A single viewport includes the package, autosave and any account warnings
+   ABOVE the studio. The studio must fill the remaining height, not claim a
+   second viewport and push its bottom navigation behind the browser chrome. */
+.keep-creator-app--editor {
+  height: 100svh;
+  height: 100dvh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.keep-creator-app--editor > :not(.keep-screen--editor) { flex-shrink: 0; }
+.keep-creator-app--editor > .keep-screen--editor {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.keep-studio { height: 100%; min-height: 0; flex: 1 1 0; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: #101012; }
 .keep-studio > div:first-child { flex-shrink: 0; padding-bottom: 8px; }
+.keep-studio-header { flex-shrink: 0; }
+.keep-studio > :is([role="status"],[role="alert"]) { flex-shrink: 0; }
+.keep-studio > audio { display: none; }
 .keep-studio-stage { flex: 0 0 44%; min-height: 0; display: flex; justify-content: center; padding: 8px 16px 14px; background: radial-gradient(ellipse at center, #242426, #101012 75%); }
 /* Size the film from the stage's available width AND height, rather than
    intrinsic content width (the caption container intentionally has inline-size
@@ -766,6 +787,7 @@ body:has(.keep-studio) {
     width: 100%;
     min-height: 100dvh;
   }
+  .keep-creator-app--editor > .keep-screen--editor { min-height: 0; }
   .keep-creator-app .keep-screen > header {
     height: 80px;
     padding: 0 clamp(32px, 5vw, 80px);
@@ -838,8 +860,8 @@ body:has(.keep-studio) {
   .keep-creator-app .keep-screen--editor .keep-studio {
     display: grid;
     width: 100%;
-    height: 100dvh;
-    min-height: 560px;
+    height: 100%;
+    min-height: 0;
     overflow: hidden;
     grid-template-rows: 76px minmax(0, 1fr) 82px;
     grid-template-columns: minmax(0, 1.3fr) minmax(360px, .8fr);
@@ -854,7 +876,9 @@ body:has(.keep-studio) {
     border-bottom: 1px solid #ffffff16;
     background: #141416;
   }
-  .keep-creator-app .keep-studio > audio { display: none; }
+  /* The desktop preview is already side-by-side; a vertical splitter has
+     no role in the grid and would otherwise create an implicit overflow row. */
+  .keep-creator-app .keep-studio-splitter { display: none; }
   .keep-creator-app .keep-studio--expanded .keep-studio-stage {
     grid-column: 1;
     grid-row: 2 / 4;
@@ -1216,12 +1240,15 @@ body:has(.keep-studio) {
 
 /* Studio v2: tactile, adjustable preview / effects split with a quiet design system. */
 .keep-studio--expanded .keep-studio-stage {
-  flex: 0 0 var(--keep-studio-stage-size, 46%);
+  flex: 0 1 var(--keep-studio-stage-size, 46%);
   min-height: 0;
   padding: 5px 12px 6px;
   transition: none;
 }
-.keep-studio--expanded .keep-studio-workspace { min-height: 0; flex: 1 1 0; overflow-y: auto; border-top: 0; background: #1D1B1A; }
+.keep-studio--expanded .keep-studio-workspace { min-height: min(112px, 22%); flex: 1 1 0; overflow-y: auto; border-top: 0; background: #1D1B1A; }
+/* Keep all five tabs outside the scroller. On a short viewport or at the
+   largest preview setting, shrink the film before sacrificing panel space. */
+.keep-studio--expanded .keep-studio-tools { flex: 0 0 auto; }
 /* A single visible grip with a generous, full-width touch target. */
 .keep-studio-splitter {
   position: relative;

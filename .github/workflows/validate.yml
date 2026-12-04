@@ -26,3 +26,5 @@ jobs:
         run: node scripts/verify-soundtrack-browser.mjs
       - name: Verify production build
         run: bun run build
+      - name: Verify the five editor tabs stay within the browser viewport
+        run: node scripts/verify-studio-layout-browser.mjs
