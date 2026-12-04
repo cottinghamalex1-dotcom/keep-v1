@@ -11,10 +11,10 @@ import type { KeepCoverDetails } from "@/components/keep-cover-details";
 import { KeepReadLetter } from "@/components/keep-read-letter";
 import { KeepRenderedFilmControls } from "@/components/keep-rendered-film-controls";
 import { KeepMemoryGallery } from "@/components/keep-memory-gallery";
-import { makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
+import { makeTimedLetter, letterAtTime, letterWordRevealAtTime, hearSignature, hearSignatureWritingSeconds, HEAR_SIGNATURE_HOLD_SECONDS } from "@/lib/keep-immersive-reading";
 import type { AudioMix, CaptionCue } from "@/lib/keep-project";
 import { lockOriginalAudioRate } from "@/lib/keep-audio-rate";
-import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, KEEP_MUSIC_TAIL_SECONDS, type MusicBalance } from "@/lib/keep-audio";
+import { createKeepVoiceMix, settleNarrationPosition, KEEP_MUSIC_LEAD_SECONDS, type MusicBalance } from "@/lib/keep-audio";
 import "./keep-farewell.css";
 import "./keep-living-letter.css";
 import { cinematicOpeningFrame, renderedOpeningLead, openingCoverCamera } from "@/lib/keep-cinematic-opening";
@@ -269,6 +269,10 @@ export function KeepRecipientExperience({
   const [galleryOpen, setGalleryOpen] = useState(false);
   const [listenProgress, setListenProgress] = useState(0);
   const [listenComplete, setListenComplete] = useState(false);
+  const [listenOutroComplete, setListenOutroComplete] = useState(false);
+  const listenSignature = hearSignature(from);
+  const listenWritingSeconds = hearSignatureWritingSeconds(listenSignature);
+  const listenTailSeconds = listenWritingSeconds + HEAR_SIGNATURE_HOLD_SECONDS;
   const [listenIssue, setListenIssue] = useState("");
   const listenStalled = usePlaybackWatchdog(preferOnline && stage === "experience" && experience === "listen" && listening && !listenComplete && !!audioUrl, listenProgress);
   const [listenDuration, setListenDuration] = useState(audioDuration);
@@ -411,15 +415,20 @@ export function KeepRecipientExperience({
     return ()=>document.removeEventListener("visibilitychange",onHide);
   },[stage,experience]);
   useEffect(() => {
-    if (stage !== "experience" || experience !== "listen" || !listenComplete || !audioUrl) return;
-    const tail = window.setTimeout(() => { void listenMix.current?.pause(); }, KEEP_MUSIC_TAIL_SECONDS * 1000);
+    if (stage !== "experience" || experience !== "listen" || !listenComplete) return;
+    // Keep the same soundtrack running after the last word. Its gain envelope
+    // rises naturally, then fades over the five-second signature hold.
+    const tail = window.setTimeout(() => {
+      void listenMix.current?.pause();
+      setListenOutroComplete(true);
+    }, listenTailSeconds * 1000);
     return () => window.clearTimeout(tail);
-  }, [stage, experience, listenComplete, audioUrl]);
+  }, [stage, experience, listenComplete, listenTailSeconds]);
 
   useEffect(() => {
     if (stage !== "experience" || experience !== "listen" || !audioUrl || !audio.current) return;
     const balance = (["Soft", "Balanced", "Full"].includes(voiceMusicBalance) ? voiceMusicBalance : "Balanced") as MusicBalance;
-    const controller = createKeepVoiceMix(audio.current, musicMood, balance, audioDuration, KEEP_MUSIC_LEAD_SECONDS, audioMix, false, () => { cancelPendingListen(); setListening(false); setListenIssue("Audio was interrupted. Press play to resume your Keep."); }, true);
+    const controller = createKeepVoiceMix(audio.current, musicMood, balance, audioDuration, KEEP_MUSIC_LEAD_SECONDS, audioMix, false, () => { cancelPendingListen(); setListening(false); setListenIssue("Audio was interrupted. Press play to resume your Keep."); }, true, listenTailSeconds);
     listenMix.current = controller;
     controller?.setLevels(voiceVolume, musicVolume);
     listenHasStarted.current = false;
@@ -554,6 +563,7 @@ export function KeepRecipientExperience({
     setListening(false);
     setListenProgress(0);
     setListenComplete(false);
+    setListenOutroComplete(false);
     setStage("experience");
     // Only Read reveals the authored words immediately; Listen & Read starts on Play.
     if (next === "read" && paragraphs.length) reportExperience();
@@ -656,6 +666,7 @@ export function KeepRecipientExperience({
         element.currentTime=0;
         setListenProgress(0);
         setListenComplete(false);
+        setListenOutroComplete(false);
         listenHasStarted.current=false;
         listenIntroRemaining.current=KEEP_MUSIC_LEAD_SECONDS*1000;
         setListenLeadClock(initialNarrationLead);
@@ -826,7 +837,8 @@ export function KeepRecipientExperience({
 
   if (stage === "experience" && experience === "listen") {
     return <KeepListenAndRead
-      name={name} paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs} speakerNames={listeningNames}
+      name={name} signature={listenSignature} writingSeconds={listenWritingSeconds} outroComplete={listenOutroComplete}
+      paragraphs={paragraphs} speakerIds={listeningSpeakers} speakerHandoffs={speakerHandoffs} speakerNames={listeningNames}
       captionCues={captionCues} audioUrl={audioUrl} audioDuration={audioDuration}
       audioRef={audio} listening={listening} progress={listenProgress} complete={listenComplete} leadClock={listenLeadClock}
       knownDuration={listenDuration} onToggle={toggleListen}
@@ -840,6 +852,7 @@ export function KeepRecipientExperience({
         if (timer.current !== null) window.clearInterval(timer.current);
         timer.current = null;
         setListenComplete(false);
+        setListenOutroComplete(false);
         if (audio.current) audio.current.currentTime = seconds;
         listenHasStarted.current = seconds >= 0.05;
         listenIntroRemaining.current = seconds < 0.05 ? KEEP_MUSIC_LEAD_SECONDS * 1000 : 0;
@@ -919,7 +932,8 @@ export function KeepRecipientExperience({
 }
 
 type ListenReadProps = {
-  name: string; paragraphs: string[]; captionCues: CaptionCue[];
+  name: string; signature: string; writingSeconds: number; outroComplete: boolean;
+  paragraphs: string[]; captionCues: CaptionCue[];
   speakerIds?: string[] | undefined; speakerHandoffs?: number[] | undefined; speakerNames?: string[] | undefined;
   audioUrl?: string | undefined; audioDuration: number; knownDuration: number;
   audioRef: RefObject<HTMLAudioElement | null>;
@@ -930,7 +944,7 @@ type ListenReadProps = {
   onBuffering: () => void; onBufferEnded: () => void; issue: string; onAudioError: () => void;
 };
 
-function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerHandoffs, speakerNames, audioUrl, audioDuration, knownDuration, audioRef,
+function KeepListenAndRead({ name, signature, writingSeconds, outroComplete, paragraphs, captionCues, speakerIds, speakerHandoffs, speakerNames, audioUrl, audioDuration, knownDuration, audioRef,
   listening, progress, complete, leadClock, onToggle, onProgress, onDuration, onListening, onBack, onBuffering, onBufferEnded, onSeek, onComplete, issue, onAudioError }: ListenReadProps) {
   const seconds = Math.max(1, knownDuration || audioDuration);
   const letter = useMemo(() => makeTimedLetter(captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames), [captionCues, paragraphs, seconds, speakerIds, speakerHandoffs, speakerNames]);
@@ -942,8 +956,11 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
     </span></Fragment>
   )), [letter]);
   const [started, setStarted] = useState(false);
+  // Preload the bundled handwriting so it cannot swap fonts mid-signature.
+  useEffect(() => { void document.fonts?.load('400 42px "Keep Signature"').catch(() => undefined); }, []);
   const scroll = useRef<HTMLDivElement>(null);
   const pen = useRef<HTMLSpanElement>(null);
+  const signatureAnchor = useRef<HTMLDivElement>(null);
   const scrollGoal = useRef<number | null>(null);
   const scrollFrame = useRef<number | null>(null);
   const pauseControl = useRef<HTMLButtonElement>(null);
@@ -1015,7 +1032,7 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
   }, []);
   useEffect(() => {
     const viewport = scroll.current;
-    const cursor = pen.current;
+    const cursor = complete ? signatureAnchor.current : pen.current;
     const stop = () => {
       if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
       scrollFrame.current = null;
@@ -1115,16 +1132,19 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
               {!labelOnly && <p className="keep-living-letter__paragraph">{words}</p>}
             </Fragment>;
           })}
+          {complete && <div ref={signatureAnchor} className="keep-living-letter__signature">
+            <KeepHandwrittenSignature signature={signature} seconds={writingSeconds} />
+          </div>}
         </article>
       </div>}
 
       {immersive ? <button ref={pauseControl} type="button" className="keep-living-letter__tap"
         onClick={onToggle} aria-label="Pause narration" onKeyDown={e => { if (e.key === "Escape") onToggle(); }} />
-        : complete ? <footer className="keep-living-letter__return">
+        : complete ? (outroComplete && <footer className="keep-living-letter__return">
           <button type="button" onClick={onBack} className="keep-living-letter__return-button">
             <ArrowLeft className="size-4" /> Back to experiences
           </button>
-        </footer>
+        </footer>)
         : <footer className="keep-living-letter__controls">
           <button ref={resumeControl} type="button" onClick={onToggle} aria-label={introduction ? "Play narration" : "Resume narration"}
             className="keep-living-letter__play">
@@ -1138,4 +1158,23 @@ function KeepListenAndRead({ name, paragraphs, captionCues, speakerIds, speakerH
         </footer>}
     </section>
   </main>;
+}
+
+/** Reveal connected handwriting a word at a time with continuous ink motion,
+ * reserving the full layout before drawing. No typewriter cursor or reflow. */
+function KeepHandwrittenSignature({ signature, seconds }: { signature: string; seconds: number }) {
+  const lines = ["With love,", signature].filter(Boolean);
+  const total = lines.reduce((sum, line) => sum + Array.from(line).length + 1, 0) - 1;
+  let offset = 0;
+  return <>{lines.map((line, i) => <div key={i} className="keep-living-letter__signature-line">
+    {line.split(/\s+/u).map((word, j) => {
+      const count = Array.from(word).length;
+      const delay = offset / total * seconds;
+      const duration = count / total * seconds;
+      offset += count + 1;
+      return <Fragment key={j}>{j > 0 ? " " : ""}<span
+        className="keep-living-letter__signature-ink"
+        style={{ animationDelay: `${delay}s`, animationDuration: `${duration}s` }}>{word}</span></Fragment>;
+    })}
+  </div>)}</>;
 }

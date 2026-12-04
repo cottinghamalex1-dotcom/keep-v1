@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import * as keepAudio from "@/lib/keep-audio";
-import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime, letterWordRevealAtTime } from "@/lib/keep-immersive-reading";
+import { frameAtTime, makeReadingFrames, readingFrameAtTime, makeTimedLetter, letterAtTime, letterWordRevealAtTime, hearSignature, hearSignatureWritingSeconds, HEAR_SIGNATURE_HOLD_SECONDS } from "@/lib/keep-immersive-reading";
 
 const first = "Trevor, you have been such a true friend through every season of life.";
 const second = "I will always remember how you showed up when it mattered most.";
@@ -54,6 +54,7 @@ describe("Listen and Read: visible spoken words", () => {
   });
 
   it("writes words on the real voice clock, retaining the logo and earlier words while hiding controls", async () => {
+    vi.useFakeTimers();
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     const { container } = render(
@@ -123,8 +124,11 @@ describe("Listen and Read: visible spoken words", () => {
     expect(container.querySelector(".keep-living-letter")).toBe(livingLetter);
     expect(letter.textContent).toContain(first);
     expect(letter.textContent).toContain(second);
-    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to experiences" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /narration/i })).not.toBeInTheDocument();
+    expect(container.querySelector(".keep-living-letter__signature")).toHaveTextContent("With love,Alex");
+    act(() => vi.advanceTimersByTime((hearSignatureWritingSeconds("Alex") + HEAR_SIGNATURE_HOLD_SECONDS) * 1000));
+    expect(screen.getByRole("button", { name: "Back to experiences" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Back to experiences" }));
     expect(screen.getByText("Watch, Listen & Read")).toBeInTheDocument();
   });
@@ -441,12 +445,77 @@ describe("living letter timing", () => {
     expect(text(0)).toBe(""); // backward seek removes the unwritten words
   });
 
-  it("preserves every saved paragraph when older Keeps have no timed captions", () => {
+  it("preserves complete sentences when older Keeps have no timed captions", () => {
     const letter = makeTimedLetter([], ["A short line.", "A second, longer line with love."], 12);
     expect(letter).toHaveLength(2);
     expect(letterAtTime(letter, 0).flat().map(word => word.text)).toEqual(["A"]);
     expect(letterAtTime(letter, 12).flat().map(word => word.text).join(" ")).toBe("A short line. A second, longer line with love.");
     expect(letterAtTime(letter, 0, true)).toEqual(letter);
     expect(makeTimedLetter([], [], 12)).toEqual([]);
+  });
+});
+
+describe("Hear your Keep sentence layout and handwritten closing", () => {
+  it("does not split a long sentence at any cue or word-count boundary", () => {
+    const opening = Array.from({length: 38}, (_, i) => `word${i}`).join(" ");
+    const firstHalf = opening + " Your warm heart and welcoming nature are true";
+    const secondHalf = "gifts and I've always felt embraced by your intentionality and grace.";
+    const next = "I love you.";
+    const groups = makeTimedLetter([
+      {text: firstHalf, start: 0, end: 20},
+      {text: secondHalf, start: 20, end: 25},
+      {text: next, start: 25, end: 27},
+    ], [firstHalf + " " + secondHalf + " " + next], 28);
+    expect(groups.map(group => group.map(word => word.text).join(" "))).toEqual([firstHalf + " " + secondHalf, next]);
+    expect(groups[0]?.[47]?.start).toBeGreaterThanOrEqual(20);
+    expect(groups[1]?.[0]?.start).toBe(25);
+  });
+
+  it("recovers real sentence breaks from the saved script when captions omit punctuation", () => {
+    const groups = makeTimedLetter([
+      {text:"Dr Smith showed us so much",start:0,end:3},
+      {text:"kindness We love you",start:3,end:6},
+    ], ["Dr. Smith showed us so much kindness. We love you."], 7);
+    expect(groups.map(group => group.map(word => word.text).join(" "))).toEqual([
+      "Dr Smith showed us so much kindness", "We love you",
+    ]);
+    const fallback = makeTimedLetter([], ["Your warm heart and welcoming nature are true", "gifts. We love you."], 10);
+    expect(fallback.map(group => group.map(w=>w.text).join(" "))).toEqual([
+      "Your warm heart and welcoming nature are true gifts.", "We love you.",
+    ]);
+  });
+
+  it("writes the actual sender attribution and holds the original music until five seconds after the writing", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    const mix = {
+      context: {} as AudioContext, play: vi.fn(async () => {}), pause: vi.fn(async () => {}), stop: vi.fn(async () => {}),
+      setLevels: vi.fn(), setTrackMutes: vi.fn(), setVoiceTone: vi.fn(), setMuted: vi.fn(),
+      restartMusic: vi.fn(), setNarrationDuration: vi.fn(), seekNarration: vi.fn(),
+    };
+    const createMix = vi.spyOn(keepAudio, "createKeepVoiceMix").mockReturnValue(mix);
+    const {container} = render(<KeepRecipientExperience {...props} from="Alex & Kristen & Chad" creatorPreview initialExperience="listen" />);
+    const names = "Alex, Kristen and Chad";
+    expect(hearSignature("Alex & Kristen & Chad")).toBe(names);
+    const writeMs = hearSignatureWritingSeconds(names) * 1000;
+    expect(createMix.mock.calls[0]?.[9]).toBeCloseTo(writeMs/1000 + 5);
+    expect(container.querySelector(".keep-living-letter__signature")).not.toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", {name:"Play narration"})); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(keepAudio.KEEP_MUSIC_LEAD_SECONDS * 1000); });
+    fireEvent.ended(container.querySelector("audio")!);
+    expect(container.querySelector(".keep-living-letter__signature")).toHaveTextContent("With love,Alex, Kristen and Chad");
+    const ink = Array.from(container.querySelectorAll<HTMLElement>(".keep-living-letter__signature-ink"));
+    expect(ink.length).toBeGreaterThan(2);
+    expect(parseFloat(ink.at(-1)!.style.animationDelay) + parseFloat(ink.at(-1)!.style.animationDuration)).toBeCloseTo(writeMs/1000);
+    expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(writeMs + 4999); });
+    expect(mix.pause).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", {name:"Back to experiences"})).not.toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2); });
+    expect(mix.pause).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", {name:"Back to experiences"})).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Back to experiences"}));
+    expect(mix.stop).toHaveBeenCalledOnce();
   });
 });

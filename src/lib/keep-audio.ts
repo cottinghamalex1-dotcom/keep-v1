@@ -61,7 +61,7 @@ const interpolateGain = (points: Array<[number, number]>, time: number) => {
 };
 
 /** Volume automation is independent of the immutable, decoded PCM transport. */
-function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds: number, options: MixOptions, voiceOnly = false, onFocusLost?: () => void): MusicBed {
+function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds: number, options: MixOptions, voiceOnly = false, onFocusLost?: () => void, tailSeconds = KEEP_MUSIC_TAIL_SECONDS): MusicBed {
   if (voiceOnly) {
     const owner = {};
     const release = () => releaseSoundtrackFocus(owner);
@@ -69,7 +69,7 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   }
   const gain = ctx.createGain();
   gain.gain.value = 0; gain.connect(destination);
-  const transport = createSoundtrackTransport(ctx, gain, mood, introSeconds + voiceDuration + KEEP_MUSIC_TAIL_SECONDS, onFocusLost);
+  const transport = createSoundtrackTransport(ctx, gain, mood, introSeconds + voiceDuration + tailSeconds, onFocusLost);
   let points: Array<[number, number]> = [];
   let playing = false, epoch = 0;
   const schedule = (at: number, soften: boolean) => {
@@ -87,8 +87,8 @@ function createMusicBed(ctx: AudioContext, destination: AudioNode, mood: string,
   };
   const configure = (nextBalance: MusicBalance, nextDuration: number, nextIntro: number, nextOptions: MixOptions) => {
     const level = musicBalanceLevel(nextBalance);
-    points = musicGainPoints(nextIntro, nextDuration, level, musicUnderLevel(level, nextOptions.ducking !== false), level, nextOptions.fadeIn, nextOptions.fadeOut);
-    transport.setTotal(Math.max(0, nextIntro) + Math.max(1, nextDuration) + KEEP_MUSIC_TAIL_SECONDS);
+    points = musicGainPoints(nextIntro, nextDuration, level, musicUnderLevel(level, nextOptions.ducking !== false), level, nextOptions.fadeIn, nextOptions.fadeOut, tailSeconds);
+    transport.setTotal(Math.max(0, nextIntro) + Math.max(1, nextDuration) + tailSeconds);
     if (playing) schedule(transport.position(), true);
   };
   configure(balance, voiceDuration, introSeconds, options);
@@ -139,7 +139,7 @@ export function settleNarrationPosition(audio: HTMLMediaElement, position: numbe
   });
 }
 
-export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds = 3.2, initialOptions: MixOptions = {}, voiceOnly = false, onInterrupted?: () => void, fixedVoiceProfile = false) {
+export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balance: MusicBalance, voiceDuration: number, introSeconds = 3.2, initialOptions: MixOptions = {}, voiceOnly = false, onInterrupted?: () => void, fixedVoiceProfile = false, tailSeconds = KEEP_MUSIC_TAIL_SECONDS) {
   const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
   if (!AudioCtx) return null;
 
@@ -240,7 +240,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   let currentMood = mood;
   let currentBalance = balance;
   const loseFocus = () => { audio.pause(); void pause(true).catch(() => undefined); onInterrupted?.(); };
-  let music = createMusicBed(ctx, musicLevel, mood, balance, duration, lead, options, voiceOnly, loseFocus);
+  let music = createMusicBed(ctx, musicLevel, mood, balance, duration, lead, options, voiceOnly, loseFocus, tailSeconds);
   let desiredPlaying = false;
   let playbackEpoch = 0;
   let pendingStart: Promise<void> | null = null;
@@ -400,7 +400,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
       const at = music.position();
       if (desiredPlaying) loseFocus();
       music.stop();
-      music = createMusicBed(ctx, musicLevel, currentMood, currentBalance, duration, lead, options, voiceOnly, loseFocus);
+      music = createMusicBed(ctx, musicLevel, currentMood, currentBalance, duration, lead, options, voiceOnly, loseFocus, tailSeconds);
       music.seek(at);
     },
     stop: async () => {
