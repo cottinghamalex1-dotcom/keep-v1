@@ -1,4 +1,5 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { clean, reference, textBody, verified, header, messageIds, internalSender, address as supportAddress } from './support-parse.ts';
 import { address, uuid, recipientMatches, plainBody, replySubject, safeAttachmentUrl, verifyWebhook } from './protocol.ts';
 const env = (name:string) => Deno.env.get(name) || '';
 const cors = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS'};
@@ -47,7 +48,7 @@ async function receive(req:Request) {
   const db=service();
   const existing=await db.from('keep_inbox_messages').select('id').eq('provider_id',id).maybeSingle();
   if(existing.error)return response({error:'Inbox unavailable'},503);
-  if(existing.data)return response({received:true,duplicate:true});
+  // A previously stored inbox email may still need its Support import; the RPC is idempotent.
   let mail, inboxId:string|null=null, threadId:string|null=null;
   if(event.type==='inbox.email.received'){
     if(!uuid(event.data?.inbox_id)||!uuid(event.data?.thread_id))return response({error:'Invalid inbox event'},400);
@@ -65,11 +66,12 @@ async function receive(req:Request) {
   const reply=Array.isArray(mail.reply_to)&&mail.reply_to.length ? (mail.reply_to.length===1?address(mail.reply_to[0]):null) : address(sender);
   const attachments:Attachment[]=[];
   // Save attachments before acknowledging ingestion. Missing/oversized files remain listed.
-  for(const entry of Array.isArray(mail.attachments)?mail.attachments:[]){
+  if(!existing.data) for(const entry of Array.isArray(mail.attachments)?mail.attachments:[]){
     const item=await saveAttachment(db,id,entry);
     if(item)attachments.push(item);
   }
   const created=Date.parse(mail.received_at||mail.created_at);
+  if(!existing.data){
   const {error}=await db.from('keep_inbox_messages').upsert({
     provider_id:id,provider_inbox_id:inboxId,provider_thread_id:threadId,sender,reply_address:reply,recipients:Array.isArray(mail.to)?mail.to:[],
     subject:String(mail.subject||''),body:plainBody(mail.text,mail.html),
@@ -77,7 +79,35 @@ async function receive(req:Request) {
     received_at:Number.isFinite(created)?new Date(created).toISOString():new Date().toISOString(),attachments
   },{onConflict:'provider_id',ignoreDuplicates:true});
   if(error)return response({error:'Inbox unavailable'},503);
-  return response({received:true});
+  }
+  // Keep the existing native Inbox and Support in sync without a second webhook.
+  const support=supportAddress(env('KEEP_SUPPORT_EMAIL')),staff=supportAddress(env('KEEP_EMAIL_STAFF_FROM'));
+  const from=supportAddress(mail.from);
+  if(support && supportAddress(alias())===support && from && !internalSender(from,support,staff)){
+    let authenticated=false, headers:unknown=mail.headers;
+    if(event.type==='email.received') authenticated=verified(mail.authentication);
+    else {
+      // Native inbox ordinarily has no authentication data. If the Receiving API
+      // recognizes the same ID, use its provider-computed authentication result.
+      try {
+        const direct=await getReceived(id+'?html_format=cid');
+        if(direct.id===id && supportAddress(direct.from)===from && recipientMatches(direct.received_for,direct.to,support)){
+          authenticated=verified(direct.authentication);headers=direct.headers;
+        }
+      } catch { /* Native inbox mail remains staff-only and unverified. */ }
+    }
+    const subject=clean(mail.subject,160)||'Email inquiry';
+    const name=clean(mail.from,500).match(/^(.*?)\s*<[^<>]+>\s*$/)?.[1]?.replace(/^"|"$/g,'')||from;
+    const {error:importError}=await db.rpc('keep_email_import_inbound',{
+      p_email_id:id,p_message_id:clean(mail.message_id||event.data?.email?.message_id,500),
+      p_sender:from,p_name:clean(name,100),p_subject:subject,
+      p_body:textBody(mail.text,mail.html,mail.attachments),p_reference:reference(subject),
+      p_verified:authenticated,p_references:messageIds(header(headers,'in-reply-to')+' '+header(headers,'references')),
+      p_thread_id:threadId
+    });
+    if(importError)return response({error:'Support inbox unavailable'},503);
+  }
+  return response({received:true,duplicate:!!existing.data});
 }
 async function admin(req:Request) {
   const token=req.headers.get('Authorization')||'';
@@ -141,3 +171,4 @@ Deno.serve(async req=>{
     return req.headers.has('svix-id')?await receive(req):await admin(req);
   }catch{ return response({error:'Inbox request could not be completed'},503); }
 });
+
