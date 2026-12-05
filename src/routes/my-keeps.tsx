@@ -1,3 +1,4 @@
+import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession } from "@/lib/keep-cloud";
@@ -22,6 +23,7 @@ type KeepRecord = KeepLibraryItem & { owner_id: string };
 type CardRef = {keep_id:string|null};
 
 function MyKeeps() {
+  const desktop = useKeepDesktopWorkspace();
   const [session,setSession] = useState<Session|null>(null);
   const [keeps,setKeeps] = useState<KeepRecord[]>([]);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
@@ -86,7 +88,7 @@ function MyKeeps() {
   };
   if (loading) return <KeepLoadingScreen />;
   return <main className="min-h-dvh bg-background text-foreground">
-    <div className="mx-auto min-h-dvh max-w-[540px] px-6 pb-20 pt-9">
+    <div className={`mx-auto min-h-dvh max-w-[540px] px-6 pb-20 pt-9 ${session && desktop ? "keep-desktop-workspace" : ""}`}>
       <header className="flex items-center justify-between border-b border-border/70 pb-6">
         <Link to="/app" className="keep-wordmark" aria-label="Keep home">Keep</Link>
         <KeepAppMenu />

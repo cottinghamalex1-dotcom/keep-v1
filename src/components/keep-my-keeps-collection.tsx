@@ -113,7 +113,7 @@ export function KeepMyKeepsCollection({
   const count = keeps.length;
   const ready = keeps.filter(keep => keep.status === "ready" && !!keep.published_at).length;
 
-  return <section aria-labelledby="keep-my-keeps-heading" className="pb-10">
+  return <section aria-labelledby="keep-my-keeps-heading" className="keep-my-keeps-collection pb-10">
     <div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
       <div className="relative z-10 flex items-center justify-between gap-4">
         <span className="text-[10px] font-medium uppercase tracking-[.2em] text-[#CFB99E]">Your personal collection</span>
@@ -150,7 +150,7 @@ export function KeepMyKeepsCollection({
       </a>
     </div>
 
-    {count ? <div className="space-y-3">
+    {count ? <div className="keep-collection-list space-y-3">
       {keeps.map(keep => <CreationCard
         key={keep.id} keep={keep} thumbnail={thumbnails[keep.id]} activity={giftActivities?.[keep.id]} activityFailed={giftActivityFailed}
         expanded={expandedId === keep.id} copied={copiedId === keep.id}

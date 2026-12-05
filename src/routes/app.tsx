@@ -1,3 +1,4 @@
+import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
@@ -40,6 +41,7 @@ type Keep = KeepLibraryItem;
 const sessionKey = "keep-app-session";
 function readSession(): Session | null { try { const s = localStorage.getItem(sessionKey); return s ? JSON.parse(s) as Session : null; } catch { return null; } }
 function KeepDashboard() {
+  const desktop = useKeepDesktopWorkspace();
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [accountLoadedFor, setAccountLoadedFor] = useState<string | null>(null);
@@ -188,27 +190,28 @@ function KeepDashboard() {
     finally { setBusy(false); }
   };
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
-  return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"}`}>
+  const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
+  return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
     <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <KeepCustomerAuth
       register={register} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
     /> : <>
-      {tab === "home" && <section className="relative isolate mb-9 overflow-hidden pt-5 text-center"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p><KeepCreateCTA /><KeepPhoneTip /></section>}
-      {tab === "home" && <div className="space-y-4">
+      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div><KeepCreateCTA /><KeepPhoneTip /></section>}
+      {tab === "home" && <div className="keep-dashboard-content space-y-4" data-has-creations={hasCreations}>
 
-        {(keeps.length > 0 || cloudDraft?.active) && <section aria-labelledby="your-creations-heading" className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
+        {hasCreations && <section aria-labelledby="your-creations-heading" className="keep-dashboard-creations keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
           <div className="relative z-10 mb-4 flex items-center justify-between gap-3 border-b border-[#8D7760]/40 pb-4 sm:mb-5">
             <h2 id="your-creations-heading" className="font-display text-[clamp(28px,6vw,36px)] font-normal leading-[1.1] tracking-[-.03em] text-[#FFF9F0]">Your creations</h2>
             <Link to="/my-keeps" className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs font-medium text-[#DBC6AA] transition-colors hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5AB8D]">View all <ArrowRight className="size-4" aria-hidden="true" /></Link>
           </div>
-          <div className="relative z-10 space-y-3">
+          <div className="keep-dashboard-creation-list relative z-10 space-y-3">
             {cloudDraft?.active && !keeps.some(k=>k.id===cloudDraft.publicationId) &&
               <article className="keep-editorial-surface overflow-hidden border border-[#DED8D1]">
                 <button type="button" onClick={()=>setExpandedDraft(!expandedDraft)} aria-label="Options for unfinished draft" aria-description={draftContributorLabel} aria-expanded={expandedDraft} className="flex w-full items-center gap-4 p-4 text-left">
                   <span className="flex h-24 w-[76px] shrink-0 items-center justify-center rounded-lg border border-border/70 bg-[#E8E0D5]"><Gift className="size-6 text-[#7D6A56]"/></span>
-                  <span className="min-w-0 flex-1"><span className="block truncate font-display text-[29px]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span>{draftContributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{draftContributorLabel}</span>}</span>
+                  <span className="min-w-0 flex-1"><span className="keep-dashboard-draft-title block truncate font-display text-[29px]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span>{draftContributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{draftContributorLabel}</span>}</span>
                   <ChevronDown className={`size-5 shrink-0 text-[#685747] transition-transform ${expandedDraft?"rotate-180":""}`}/>
                 </button>
                 {expandedDraft && <div className="border-t border-border/75 px-5 py-5">
@@ -229,7 +232,7 @@ function KeepDashboard() {
             </div>)}
           </div>
         </section>}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="keep-dashboard-shortcuts grid grid-cols-2 gap-3">
           <KeepCollectionCard kind="given" count={cards.filter(c => c.creator_id === session.user.id).length} onClick={() => navigate("given")} />
           <KeepCollectionCard kind="received" count={cards.filter(c => c.recipient_id === session.user.id).length} onClick={() => navigate("received")} />
         </div>

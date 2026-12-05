@@ -94,7 +94,7 @@ export function KeepCardCollection({ kind, cards, keeps, onBack }: Props) {
       </div>
 
       {number ? (
-        <div className="space-y-3">
+        <div className="keep-collection-list space-y-3">
           {cards.map(card => {
             const linked = card.keep_id ? publishedKeeps.get(card.keep_id) : undefined;
             return (

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { isKeepTablet, useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { Check, Copy, Smartphone, X } from "lucide-react";
 
 type KeepPhoneTipVariant = "intro" | "upload";
@@ -81,9 +83,7 @@ export function isNonPhoneDevice(
   maxTouchPoints: number,
   smallCoarsePointer: boolean,
 ): boolean {
-  const tablet = /iPad|Tablet/i.test(userAgent)
-    || (/Android/i.test(userAgent) && !/Mobile/i.test(userAgent))
-    || (platform === "MacIntel" && maxTouchPoints > 1);
+  const tablet = isKeepTablet(userAgent, platform, maxTouchPoints);
   const phone = !tablet && (
     /iPhone|iPod|Windows Phone|Android.*Mobile/i.test(userAgent)
     || smallCoarsePointer
@@ -98,6 +98,8 @@ export function isNonPhoneDevice(
 export function KeepPhoneTip({ variant = "intro" }: { variant?: KeepPhoneTipVariant }) {
   const [visible, setVisible] = useState(false);
   const [copied, setCopied] = useState(false);
+  const desktop = useKeepDesktopWorkspace();
+  const previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const isDesktopOrTablet = isNonPhoneDevice(
@@ -129,6 +131,60 @@ export function KeepPhoneTip({ variant = "intro" }: { variant?: KeepPhoneTipVari
   };
 
   if (!visible) return null;
+
+  // Keep the existing inline reminder on tablets; the desktop presentation
+  // uses the same session key, QR, copy behavior and optional guidance.
+  if (desktop) return (
+    <Dialog.Root open={visible} onOpenChange={setVisible}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[1100] bg-[#211B16]/35 backdrop-blur-[8px]" />
+        <Dialog.Content
+          className="fixed left-1/2 top-1/2 z-[1101] max-h-[calc(100dvh_-_48px)] w-[calc(100%_-_48px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[24px] border border-[#DAD0C4] bg-[#F3EDE5] p-8 text-left text-[#33291F] shadow-[0_28px_90px_rgba(40,29,20,.25)]"
+          onOpenAutoFocus={() => { previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (previousFocus.current?.isConnected && previousFocus.current !== document.body) previousFocus.current.focus();
+            else document.querySelector<HTMLElement>(".keep-home-create-cta")?.focus();
+          }}
+        >
+          <Dialog.Close asChild>
+            <button type="button" aria-label="Dismiss phone suggestion" className="absolute right-5 top-5 flex size-10 items-center justify-center rounded-full text-[#8B7969] transition-colors hover:bg-[#E7DCCF] hover:text-[#33291F] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#8B7055]">
+              <X className="size-5" aria-hidden="true" />
+            </button>
+          </Dialog.Close>
+          <div className="flex items-center gap-3 pr-12">
+            <span className="flex size-11 items-center justify-center rounded-xl bg-[#E8DDD0] text-[#76604A]" aria-hidden="true"><Smartphone className="size-6" strokeWidth={1.5} /></span>
+            <p className="text-[11px] font-semibold uppercase tracking-[.16em] text-[#806A54]">A little Keep tip</p>
+          </div>
+          <Dialog.Title className="mt-5 font-display text-[34px] font-normal leading-[1.15] tracking-[-.03em]">
+            {variant === "upload" ? "Your favorite moments may already be on your phone." : "Creating on your phone can be even easier."}
+          </Dialog.Title>
+          <Dialog.Description className="mt-3 text-[14px] leading-6 text-[#6F6255]">
+            {variant === "upload"
+              ? "Photos and videos are often easiest to add straight from your phone. You can also keep creating right here."
+              : "Your memories are probably already there, and recording your message feels natural. A laptop or tablet works too."}
+          </Dialog.Description>
+          {variant === "upload" && <p className="mt-2 text-[12px] leading-5 text-[#806F5F]">Already started? Let your files finish saving, then sign in with the same account on your phone and choose Continue Editing.</p>}
+          <div className="mt-6 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-5 rounded-2xl border border-[#DAD0C4] bg-[#FFFBF6] p-5">
+            <span className="rounded-xl border border-[#D6C8B8] bg-[#FFFBF6] p-2 shadow-sm [&_svg]:size-36"><KeepHandoffQR /></span>
+            <div className="min-w-0">
+              <p className="text-[14px] font-semibold text-[#463729]">Scan to continue on your phone.</p>
+              <p className="mt-2 text-[13px] leading-6 text-[#806F5F]">Open your phone's camera and point it at the code. Sign in with the same account to find your Keep.</p>
+              <button type="button" onClick={() => void copyPhoneLink()} className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[#CBB9A5] bg-[#FFFAF4] px-4 py-2 text-[13px] font-medium text-[#51402F] transition-colors hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7055]">
+                {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                {copied ? "Link copied — send it to your phone" : "Copy link instead"}
+              </button>
+            </div>
+          </div>
+          <Dialog.Close asChild>
+            <button type="button" className="mt-5 flex min-h-12 w-full items-center justify-center rounded-xl border border-[#514337] bg-[#29241F] px-5 py-3 text-[14px] font-medium text-[#FFF9F1] transition-colors hover:bg-[#46392D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7055]">
+              Continue on this computer
+            </button>
+          </Dialog.Close>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 
   return (
     <aside aria-label="A tip for creating your Keep" className="relative mx-auto my-6 w-full max-w-[720px] rounded-2xl border border-[#DAD0C4] bg-[#F3EDE5] px-4 py-4 text-left text-[#33291F] shadow-[0_8px_24px_rgba(56,42,28,.04)] sm:px-5">
