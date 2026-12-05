@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, Wallet, type LucideIcon } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Inbox, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, Wallet, type LucideIcon } from "lucide-react";
 import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { orderStage, productionStages, stageLabels, stageActions, addressComplete, parcelComplete, shipmentComplete, pirateShipEligible, shippingCsvHeadings, shippingCsvRow, type PublishedKeep, type OrderStage } from "@/lib/keep-fulfillment-workflow";
@@ -8,6 +8,7 @@ import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
+import { KeepAdminInbox, inboxUnread } from "@/components/keep-admin-inbox";
 import { KeepAdminSupport } from "@/components/keep-admin-support";
 import { KeepAdminFinance } from "@/components/keep-admin-finance";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
@@ -17,10 +18,11 @@ import "@/components/keep-admin.css";
 
 export const Route = createFileRoute("/admin")({ head: () => ({ meta: [{ title: "Keep — Admin Dashboard" }, { name: "robots", content: "noindex, nofollow" }] }), component: KeepAdmin });
 
-type AdminSection = "finance" | "orders" | "support" | "delivery" | AdminDirectorySection;
+type AdminSection = "finance" | "orders" | "support" | "inbox" | "delivery" | AdminDirectorySection;
 const navigation: { title: string; items: { key: AdminSection; title: string; icon: LucideIcon }[] }[] = [
   { title: "Operations", items: [
     { key: "orders", title: "Orders", icon: ShoppingBag },
+    { key: "inbox", title: "Inbox", icon: Inbox },
     { key: "support", title: "Support", icon: Headphones },
     { key: "delivery", title: "Delivery", icon: Truck },
   ] },
@@ -162,6 +164,7 @@ function KeepAdmin() {
   const [queue, setQueue] = useState<Fulfillment[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [mailUnread,setMailUnread]=useState<number|null>(null);
   const [tokens, setTokens] = useState<Record<string,PublishedKeep>>({});
   const [working, setWorking] = useState<string|null>(null);
   const [error,setError] = useState("");
@@ -224,7 +227,7 @@ function KeepAdmin() {
   };
   const logout = () => {
     // Remove the private dashboard immediately, even if network logout is slow.
-    setGate("login"); setSession(null); setQueue([]); setPurchases([]); setTickets([]); setTokens({}); setError("");
+    setGate("login"); setSession(null); setQueue([]); setPurchases([]); setTickets([]); setMailUnread(null); setTokens({}); setError("");
     void signOutKeepAdmin();
   };
   const verifiedSession = async () => {
@@ -241,6 +244,14 @@ function KeepAdmin() {
   useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows);}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[gate,section,session?.user.id]);
+  useEffect(()=>{
+    if(gate!=="ready")return;
+    let active=true;
+    const update=async()=>{try{const count=await inboxUnread(await verifiedSession());if(active)setMailUnread(count);}catch{if(active)setMailUnread(null);}};
+    void update();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void update();},15000);
+    return()=>{active=false;window.clearInterval(timer);};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[gate,session?.user.id,directoryRefresh]);
   const patchOrder = async(id:string,changes:Partial<Fulfillment>)=>{
     if(!session||working)return;setWorking(id);setError("");
     try{
@@ -354,6 +365,7 @@ function KeepAdmin() {
               <p>{group.title}</p>
               {group.items.map(({ key, title, icon: Icon }) => <button key={key} type="button" aria-pressed={section === key} onClick={() => {setSupportKeepId("");setSection(key);}} className="keep-admin-nav-item">
                 <Icon size={18} aria-hidden="true"/><span>{title}</span>
+                {key === "inbox" && mailUnread!==null && <span className="keep-admin-nav-count" aria-label={mailUnread+" unread emails"}>{mailUnread}</span>}
                 {key === "support" && <span className="keep-admin-nav-count" aria-label={openTickets + " open cases"}>{openTickets}</span>}
                 {section === key && <ChevronRight size={15} aria-hidden="true" className="keep-admin-nav-arrow"/>}
               </button>)}
@@ -362,7 +374,7 @@ function KeepAdmin() {
           <div className="keep-admin-mobile-nav">
             <label htmlFor="keep-admin-section">Workspace</label>
             <div className="keep-admin-select-wrap"><CurrentIcon size={19} aria-hidden="true"/><select id="keep-admin-section" value={section} onChange={e => {setSupportKeepId("");setSection(e.target.value as AdminSection);}}>
-              {navigation.map(group => <optgroup key={group.title} label={group.title}>{group.items.map(item => <option key={item.key} value={item.key}>{item.title}{item.key === "support" ? " (" + openTickets + ")" : ""}</option>)}</optgroup>)}
+              {navigation.map(group => <optgroup key={group.title} label={group.title}>{group.items.map(item => <option key={item.key} value={item.key}>{item.title}{item.key === "support" ? " (" + openTickets + ")" : item.key === "inbox" && mailUnread!==null ? " ("+mailUnread+")" : ""}</option>)}</optgroup>)}
             </select><ChevronDown size={17} aria-hidden="true"/></div>
           </div>
           <div className="keep-admin-content">
@@ -380,7 +392,7 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
-            </section> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
+            </section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">
