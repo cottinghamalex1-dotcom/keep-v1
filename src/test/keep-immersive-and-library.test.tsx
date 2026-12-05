@@ -46,7 +46,7 @@ describe("My Keeps illustrated cards",()=>{
     expect(view).toHaveClass("keep-home-create-cta","keep-library-view-button");
     expect(view.querySelector(".keep-library-view-button__content")?.textContent?.trim()).toBe("View Keep");
     expect(view.querySelector(".keep-library-view-button__play svg")).toBeInTheDocument();
-    for(const control of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"10-min link"}),screen.getByRole("button",{name:"More"})]){
+    for(const control of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Copy link"}),screen.getByRole("button",{name:"More"})]){
       expect(control).toHaveClass("keep-library-secondary-action");
     }
     expect(screen.getByRole("link",{name:"Edit"})).toHaveAttribute("href","/?edit=keep-1");
@@ -54,7 +54,7 @@ describe("My Keeps illustrated cards",()=>{
     expect(screen.queryByText("Your gift journey")).toBeNull();
     expect(screen.queryByText("No card shipment yet.")).toBeNull();
     expect(screen.queryByText("Delete this Keep")).toBeNull();
-    fireEvent.click(screen.getByRole("button",{name:"10-min link"}));
+    fireEvent.click(screen.getByRole("button",{name:"Copy link"}));
     expect(onCopy).toHaveBeenCalledOnce();
     rerender(<KeepLibraryCard {...props} expanded copied/>);
     expect(screen.getByRole("button",{name:"Copied!"})).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe("My Keeps illustrated cards",()=>{
     const more=screen.getByRole("button",{name:"More"});
     expect(view).toHaveAttribute("href","/recipient?owner=keep-1");
     expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
-    for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"10-min link"}),more]){
+    for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Copy link"}),more]){
       expect(view.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     fireEvent.click(more);
@@ -160,7 +160,7 @@ describe("My Keeps illustrated cards",()=>{
     expect(edit.querySelector(".keep-library-edit-button__icon svg")).toBeInTheDocument();
     expect(edit.querySelector(".keep-library-view-button__content")?.textContent?.trim()).toBe("Continue editing");
     expect(screen.queryByRole("link",{name:"View Keep"})).toBeNull();
-    expect(screen.queryByRole("button",{name:"10-min link"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Copy link"})).toBeNull();
     const more=screen.getByRole("button",{name:"More"});
     expect(more).toHaveClass("keep-draft-actions__more");
     expect(more).toHaveAttribute("aria-expanded","false");

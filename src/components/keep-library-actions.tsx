@@ -160,7 +160,7 @@ export function KeepLibraryActions({
           ) : (
             <Link2 className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
           )}
-          <span aria-live="polite">{copied ? "Copied!" : "10-min link"}</span>
+          <span aria-live="polite">{copied ? "Copied!" : "Copy link"}</span>
         </button>
         <button
           type="button"

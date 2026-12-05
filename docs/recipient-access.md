@@ -8,8 +8,8 @@ customer-facing sharing URL.
   server for a unique, signed `/recipient?view=<grant>` URL. A no-store,
   no-referrer redirect removes the card credential from the normal recipient
   address bar and navigation history. Existing cards need no reprogramming.
-- **Remote sharing:** a signed-in Keep owner deliberately chooses **10-min
-  link**. The publication service checks ownership before minting a new grant.
+- **Remote sharing:** a signed-in Keep owner deliberately chooses **Copy link**.
+  The publication service checks ownership before minting a new grant.
   Its fixed 600-second lifetime starts at creation, not after the first click.
 - **Recipients:** the public resolver validates signature and deadline on every
   request, only reads a ready published Keep, and signs private media for no
