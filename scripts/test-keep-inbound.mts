@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {address,reference,textBody,verified,header,messageIds,internalSender} from '../supabase/functions/keep-email-inbound/parse.ts';
+import {address,reference,textBody,verified,header,messageIds,internalSender} from '../supabase/functions/keep-inbox/support-parse.ts';
 test('exact address normalization, no injected headers',()=>{assert.equal(address('Alex <A@example.com>'),'a@example.com');assert.equal(address('x@example.com\nBcc: y@example.com'),'');});
 test('current support reference and full references',()=>{assert.equal(reference('Re: Keep support · ABCDEF12'),'abcdef12');assert.equal(reference('Fwd: Keep support · 01234567-89ab-cdef-0123-456789abcdef'),'01234567-89ab-cdef-0123-456789abcdef');assert.equal(reference('Invoice'),'');});
 test('strict sender authentication',()=>{assert.ok(verified({dmarc:'pass'}));assert.ok(verified({dmarc:'gray',dkim:'pass'}));assert.ok(!verified({dmarc:'fail',dkim:'pass'}));assert.ok(!verified(null));});

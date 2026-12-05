@@ -14,7 +14,7 @@ export function textBody(text:unknown,html:unknown,attachments:unknown) {
  if(!body&&typeof html==='string')body=html.slice(0,200000).replace(/<(script|style|head)\b[^>]*>[\s\S]*?<\/\1>/gi,'').replace(/<\/?(?:p|div|br|li|tr)\b[^>]*>/gi,'\n').replace(/<[^>]*>/g,'').replace(/&(amp|lt|gt|quot|nbsp|#39);/g,(_,e)=>({amp:'&',lt:'<',gt:'>',quot:'"',nbsp:' ','#39':"'"}[e]||'')).trim();
  // Preserve forwards and quotes (they can contain substantive information).
  const files=Array.isArray(attachments)?attachments.slice(0,12).map(a=>clean(a?.filename,100)).filter(Boolean):[];
- const suffix=files.length?'\n\nAttachments (available in the Resend support inbox): '+files.join(', '):'';
+ const suffix=files.length?'\n\nAttachments (available in the Admin Inbox): '+files.join(', '):'';
  const limit=5000-suffix.length;
  body=body||'(No text content)';
  const truncated=body.length>limit?body.slice(0,Math.max(0,limit-40))+'\n[Long email; full text in inbox.]':body;

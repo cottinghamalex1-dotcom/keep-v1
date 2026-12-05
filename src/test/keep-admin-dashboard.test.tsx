@@ -226,12 +226,34 @@ describe("administrator route guards", () => {
       else Reflect.deleteProperty(navigator, "clipboard");
     }
   });
+  it("shows the private business Inbox with incoming messages and category controls", async () => {
+    mock.admin.mockResolvedValue(true);
+    const row={id:"mail-1",sender:"Vendor <vendor@example.invalid>",subject:"500 matte black cards",preview:"A premium supplier quote.",body:"A premium supplier quote.",received_at:"2026-12-04T20:00:00Z",read_at:null,archived_at:null,category:"General",attachment_count:0,attachments:[],reply_address:"vendor@example.invalid",recipients:["support@mykeepcard.com"]};
+    mock.request.mockImplementation(async (path:string,_session:unknown,options?:RequestInit)=>{
+      if(path.includes("keep_inbox_list"))return {rows:[row],unread:1};
+      if(path.includes("keep-inbox"))return {configured:false,hasReceived:false,replyEnabled:false};
+      if(path.includes("keep_inbox_messages")&&options?.method==="PATCH")return [{...row,...JSON.parse(String(options.body))}];
+      if(path.includes("keep_inbox_messages"))return [row];
+      return [];
+    });
+    await adminRoute();
+    await screen.findByRole("heading",{name:"Admin Dashboard"});
+    fireEvent.click(screen.getByRole("button",{name:/Inbox/}));
+    expect(await screen.findByRole("heading",{name:"Inbox"})).toBeTruthy();
+    expect(await screen.findByText(/Incoming routing is not verified/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button",{name:/500 matte black cards/}));
+    expect(await screen.findByRole("heading",{name:"500 matte black cards"})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Send reply"})).toBeDisabled();
+    fireEvent.change(screen.getByRole("combobox",{name:"Message category"}),{target:{value:"Suppliers"}});
+    await waitFor(()=>expect(mock.request).toHaveBeenCalledWith(expect.stringContaining("keep_inbox_messages?id=eq.mail-1"),mock.session,expect.objectContaining({method:"PATCH",body:JSON.stringify({category:"Suppliers"})})));
+  });
   it("allows verified administrators to browse and search backend directories", async () => {
     mock.admin.mockResolvedValue(true);
     mock.directory.mockResolvedValue({total:51,rows:[{id:"opaque",name:"Test customer",email:"test@example.invalid",keeps:1,verified:true}]});
     await adminRoute();
     expect(await screen.findByRole("heading", { name: "Admin Dashboard" })).toBeTruthy();
-    expect(mock.request).toHaveBeenCalledTimes(4);
+    expect(mock.request).toHaveBeenCalledTimes(5);
+    expect(mock.request).toHaveBeenCalledWith("/rest/v1/rpc/keep_inbox_list?p_filter=unread",mock.session,{cache:"no-store"});
     expect(screen.queryByText("Private admin")).toBeNull();
     const selector = screen.getByRole("combobox", { name: "Workspace" });
     fireEvent.change(selector, { target: { value: "support" } });
