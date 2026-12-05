@@ -2,7 +2,7 @@ import { keepCommerceRequest, type SupportTicket } from "@/lib/keep-commerce-cli
 import type { KeepSession } from "@/lib/keep-cloud";
 const endpoint="https://lwkzhpwugtosbidxvdcr.supabase.co";
 const key="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
-export type SupportMessage={id:string;sender:"customer"|"support";body:string;created_at:string};
+export type SupportMessage={id:string;sender:"customer"|"support";body:string;created_at:string;channel?:"web"|"email";email_verified?:boolean|null};
 export type Thread={ticket:SupportTicket;messages:SupportMessage[]};
 export type GuestAccess={id:string;guest_key:string};
 export type Source="app"|"website";
@@ -15,7 +15,7 @@ async function rpc<T>(name:string,body:object,session?:KeepSession|null):Promise
 export const supportThread=(id:string,session?:KeepSession|null,guestKey?:string,body?:string,admin=false)=>rpc<Thread>("keep_support_thread",{p_id:id,p_guest_key:guestKey??null,p_body:body??null,p_as_support:admin},session);
 export const startGuest=(name:string,email:string,subject:string,body:string,source:Source)=>rpc<GuestAccess>("keep_support_guest_start",{p_name:name,p_email:email,p_subject:subject,p_body:body,p_source:source});
 export const sortTickets=(tickets:SupportTicket[])=>[...tickets].sort((a,b)=>(b.last_message_at||b.created_at).localeCompare(a.last_message_at||a.created_at));
-export const sourceLabel=(t:SupportTicket)=>t.source==="website"?"Website":t.keep_id?"Keep app · Linked Keep":"Keep app";
+export const sourceLabel=(t:SupportTicket)=>t.source==="email"?"Email · Direct inquiry":(t.source==="website"?"Website":t.keep_id?"Keep app · Linked Keep":"Keep app")+(t.email_handoff_at?" · Email":"");
 export const needsReply=(t:SupportTicket)=>t.status!=="resolved"&&t.last_sender!=="support";
 export const statusLabel=(t:SupportTicket)=>t.status==="resolved"?"Resolved":t.last_sender==="support"?"Awaiting customer":t.status==="in_progress"?"In progress":"Needs reply";
 export function readGuest():GuestAccess[]{try{const x=JSON.parse(localStorage.getItem("keep-support-access-v1")||"[]");return Array.isArray(x)?x.filter(a=>typeof a?.id==="string"&&typeof a?.guest_key==="string").slice(0,30):[];}catch{return [];}}
