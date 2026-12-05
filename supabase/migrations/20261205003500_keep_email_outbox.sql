@@ -119,3 +119,14 @@ begin
 end $$;
 revoke all on function public.keep_email_complete(uuid,text) from public,anon,authenticated;
 grant execute on function public.keep_email_complete(uuid,text) to service_role;
+
+-- Compare a separate scheduler credential inside the database without exposing
+-- its value to clients, deployments, source control, or operator output.
+create function public.keep_email_verify_worker(p_token text)
+returns boolean language sql security definer set search_path='' as $$
+ select coalesce(p_token ~ '^[a-f0-9]{64}$' and exists(
+   select 1 from vault.decrypted_secrets where name='keep_email_worker_token' and decrypted_secret=p_token
+ ),false);
+$$;
+revoke all on function public.keep_email_verify_worker(text) from public,anon,authenticated;
+grant execute on function public.keep_email_verify_worker(text) to service_role;

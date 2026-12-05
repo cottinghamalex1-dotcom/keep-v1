@@ -5,7 +5,7 @@ const ADMIN = 'https://admin.mykeepcard.com/';
 const escape = (value: string) => value.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const address = (value: string | null | undefined): value is string => !!value && /^[^\s@<>(),;:\\]+@[^\s@<>(),;:\\]+\.[^\s@<>(),;:\\]+$/.test(value) && value.length <= 254;
 export const validEmail = address;
-export function compose(event: Event, from: string, support: string) {
+export function compose(event: Event, from: string, support: string, staffFrom = from) {
   const staff = event.kind === 'support_alert' || event.kind === 'support_customer_reply';
   const to = staff ? support : event.recipient;
   if (!address(to) || !address(support)) return null;
@@ -25,5 +25,5 @@ export function compose(event: Event, from: string, support: string) {
   }
   const paragraphs = text.split('\n\n').map(p=>`<p style="margin:0 0 18px;line-height:1.65;white-space:pre-wrap">${escape(p)}</p>`).join('');
   const html = `<div style="background:#f6f0e8;padding:24px;font-family:Arial,sans-serif;color:#302821"><div style="max-width:540px;margin:auto;background:#fff;border:1px solid #e4dbd0;padding:32px;border-radius:15px"><div style="font-family:Georgia,serif;font-size:30px;letter-spacing:-1px;margin-bottom:26px">Keep.</div><h1 style="font-family:Georgia,serif;font-size:25px;font-weight:normal;margin:0 0 22px">${escape(subject)}</h1>${paragraphs}${cta?`<a href="${cta[1]}" style="display:inline-block;background:#302821;color:#fff;border-radius:8px;padding:14px 22px;text-decoration:none">${escape(cta[0])}</a>`:''}<p style="color:#796b5d;font-size:12px;border-top:1px solid #e4dbd0;margin:28px 0 0;padding-top:16px">Some things are worth keeping.<br>Keep · ${staff?'Internal support message':'A service message from Keep'}</p></div></div>`;
-  return {from,to:[to],reply_to:staff&&address(event.customer_email)?event.customer_email:support,subject,text:text+(cta?'\n\n'+cta[1]:'')+'\n\nSome things are worth keeping.',html};
+  return {from:staff?staffFrom:from,to:[to],reply_to:staff&&address(event.customer_email)?event.customer_email:support,subject,text:text+(cta?'\n\n'+cta[1]:'')+'\n\nSome things are worth keeping.',html};
 }
