@@ -56,7 +56,7 @@ function formatValue(key: string, value: string | number | boolean | null | unde
 
 type DirectoryRow = AdminDirectoryPage["rows"][number];
 
-function KeepRecordDetails({ row }: { row: DirectoryRow }) {
+function KeepRecordDetails({ row, onOpenSupport }: { row: DirectoryRow; onOpenSupport?: ((id:string)=>void)|undefined }) {
   const ownerId = typeof row.owner_id === "string" ? row.owner_id : "";
   const [owner, setOwner] = useState<DirectoryRow | null>(null);
   const [ownerState, setOwnerState] = useState<"loading" | "ready" | "missing" | "error">("loading");
@@ -111,6 +111,7 @@ function KeepRecordDetails({ row }: { row: DirectoryRow }) {
       {ownerState === "missing" && <p>No matching customer account was found.</p>}
       {ownerState === "error" && <><p role="alert">Could not load the owner details.</p><button type="button" className="keep-admin-button" onClick={() => setAttempt(n => n + 1)}>Try again</button></>}
     </div>
+    {onOpenSupport&&<div className="keep-admin-record-block"><h3>Support conversations</h3><button type="button" className="keep-admin-button" onClick={()=>onOpenSupport(String(row["id"]))}>Open Support inbox for this Keep</button></div>}
     <div className="keep-admin-record-block">
       <h3>Unique Keep URL</h3>
       {url ? <>
@@ -126,7 +127,7 @@ function KeepRecordDetails({ row }: { row: DirectoryRow }) {
   </>;
 }
 
-export function KeepAdminDirectory({ section, refresh, verifiedSession, accountId }: { section: AdminDirectorySection; refresh: number; verifiedSession: () => Promise<KeepSession>; accountId: string }) {
+export function KeepAdminDirectory({ section, refresh, verifiedSession, accountId, onOpenSupport }: { section: AdminDirectorySection; refresh: number; verifiedSession: () => Promise<KeepSession>; accountId: string; onOpenSupport?: ((id:string)=>void)|undefined }) {
   const definition = directorySections.find(d => d.key === section)!;
   const customizable = section === "keeps";
   const [columns, setColumns] = useState<Column[]>(() => customizable ? readColumnOrder(definition.columns, accountId) : definition.columns);
@@ -201,7 +202,7 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession, accountI
   return <section className="keep-admin-section" aria-labelledby="admin-directory-title">
     <Dialog open={selectedKeep !== null} onOpenChange={open => { if (!open) setSelectedKeep(null); }}>
       <DialogContent className="keep-admin-record-dialog" onCloseAutoFocus={event => { event.preventDefault(); detailTrigger.current?.focus(); }}>
-        {selectedKeep && <KeepRecordDetails key={String(selectedKeep.id)} row={selectedKeep}/>}
+        {selectedKeep && <KeepRecordDetails key={String(selectedKeep.id)} row={selectedKeep} onOpenSupport={onOpenSupport}/>}
       </DialogContent>
     </Dialog>
     <header className="keep-admin-section-heading"><span className="keep-admin-icon"><Database size={21} aria-hidden="true"/></span><div><h2 id="admin-directory-title">{definition.title}</h2><p>{definition.description}</p></div></header>

@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Ellipsis,
   Link2,
+  MessageCircle,
   PenLine,
   Play,
   Trash2,
@@ -129,8 +130,9 @@ export function KeepLibraryActions({
 
   const allowReadyNotifications=(keep.voice_mode ?? keep.published_project?.voiceMode)==="together";
   const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration variant="library" keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
+  const helpLink = <a href={"/support?keep="+encodeURIComponent(keep.id)} className="keep-library-more-option"><span className="keep-library-more-icon"><MessageCircle size={16}/></span><span className="keep-library-more-label">Get help with this Keep</span></a>;
   if (!published)
-    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} moreChildren={collaboration}>
+    return <KeepDraftActions editHref={editHref} deleting={deleting} onDelete={onDelete} moreChildren={<>{collaboration}{helpLink}</>}>
       <KeepNotificationSettingsPanel key={keep.id} keepId={keep.id} allowReadyNotifications={allowReadyNotifications}/>
     </KeepDraftActions>;
 
@@ -176,6 +178,7 @@ export function KeepLibraryActions({
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           {collaboration}
+          {helpLink}
           <KeepShareWithContributors keepId={keep.id} recipient={keep.recipient_name??""} project={keep.published_project} variant="library" />
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
           {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}

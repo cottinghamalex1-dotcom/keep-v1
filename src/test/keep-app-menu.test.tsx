@@ -20,7 +20,7 @@ describe("Keep creator app navigation", () => {
     expect(screen.getByRole("link", { name: "+ Create a new Keep" }).getAttribute("href")).toBe("/?create=1");
     expect(screen.getByRole("link", { name: "See all my Keeps" }).getAttribute("href")).toBe("/my-keeps");
     expect(screen.getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/app#account");
-    expect(screen.getByRole("link", { name: "Help & Support" }).getAttribute("href")).toBe("mailto:support@keep.com");
+    expect(screen.getByRole("link", { name: "Help & Support" }).getAttribute("href")).toBe("/support");
 
     expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     expect(screen.queryByText("Shop Basic Keep")).toBeNull();
@@ -39,7 +39,7 @@ describe("Keep creator app navigation", () => {
     const allKeeps = screen.getByRole("link", { name: "See all my Keeps" });
     expect(create.nextElementSibling).toBe(help);
     expect(help.nextElementSibling).toBe(allKeeps);
-    expect(screen.getByRole("link", { name: "Help & Support" })).toHaveAttribute("href", "mailto:support@keep.com");
+    expect(screen.getByRole("link", { name: "Help & Support" })).toHaveAttribute("href", "/support");
     fireEvent.click(screen.getByRole("button", { name: "My Keeps" }));
     expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "My Keeps" }));
