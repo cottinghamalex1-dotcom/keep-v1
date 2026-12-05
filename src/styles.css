@@ -3182,3 +3182,127 @@ label.keep-message-paragraph__head {
   border-color: #70534C;
 }
 .keep-photo-tools > button:hover:not(:disabled) { background: #3D342D; border-color: #AB9075; }
+
+/* Signed-in desktop dashboard and collections. Only the device-aware
+   workspace class activates these rules; mobile and tablet markup and
+   presentation stay exactly as before. */
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .keep-desktop-workspace {
+    max-width: 1480px;
+    padding: 32px clamp(32px, 4vw, 64px) 64px;
+  }
+  .keep-desktop-workspace > header {
+    margin-bottom: 32px;
+    padding-bottom: 20px;
+  }
+  .keep-desktop-workspace .keep-dashboard-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(32px, 5vw, 80px);
+    padding: 14px 2px 12px;
+    margin-bottom: 36px;
+    text-align: left;
+    overflow: visible;
+  }
+  .keep-desktop-workspace .keep-dashboard-intro .keep-editorial-title {
+    font-size: clamp(43px, 4vw, 62px);
+    line-height: 1.12;
+  }
+  .keep-desktop-workspace .keep-dashboard-intro .keep-page-description {
+    max-width: 48ch;
+    margin: 18px 0 0;
+    font-size: 16px;
+  }
+  .keep-desktop-workspace .keep-dashboard-hero > .keep-home-create-cta {
+    margin: 0;
+    min-height: 178px;
+    padding: 28px 32px;
+  }
+  .keep-desktop-workspace .keep-dashboard-hero > .keep-home-create-cta strong {
+    font-size: clamp(36px, 3.4vw, 48px);
+  }
+  .keep-desktop-workspace .keep-dashboard-content {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    align-items: start;
+  }
+  .keep-desktop-workspace .keep-dashboard-content[data-has-creations="true"] {
+    grid-template-columns: minmax(0, 1fr) minmax(266px, .42fr);
+  }
+  .keep-desktop-workspace .keep-dashboard-content > *,
+  .keep-desktop-workspace .keep-dashboard-creation-list > *,
+  .keep-desktop-workspace .keep-collection-list > * { margin-block: 0; min-width: 0; }
+  .keep-desktop-workspace .keep-dashboard-creations { padding: 25px; }
+  .keep-desktop-workspace .keep-dashboard-creations > div:first-child > a { font-size: 13px; }
+  .keep-desktop-workspace .keep-dashboard-creation-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    align-items: start;
+    gap: 14px;
+  }
+  .keep-desktop-workspace .keep-dashboard-creation-list h3,
+  .keep-desktop-workspace .keep-dashboard-draft-title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: clamp(24px, 2vw, 30px);
+  }
+  .keep-desktop-workspace .keep-dashboard-content[data-has-creations="true"] .keep-dashboard-shortcuts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .keep-desktop-workspace .keep-dashboard-shortcuts { gap: 18px; }
+  .keep-desktop-workspace .keep-dashboard-shortcuts > button {
+    min-height: 178px;
+    padding: 24px;
+  }
+  .keep-desktop-workspace :is(.keep-collection-page, .keep-my-keeps-collection) > .keep-creations-frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, .48fr);
+    align-items: end;
+    gap: 20px 40px;
+    padding: 32px 36px;
+  }
+  .keep-desktop-workspace :is(.keep-collection-page, .keep-my-keeps-collection) > .keep-creations-frame > :first-child {
+    grid-column: 1 / -1;
+  }
+  .keep-desktop-workspace :is(.keep-collection-page, .keep-my-keeps-collection) > .keep-creations-frame > :nth-child(2) {
+    max-width: none;
+    margin-top: 0;
+  }
+  .keep-desktop-workspace :is(.keep-collection-page, .keep-my-keeps-collection) > .keep-creations-frame > :nth-child(2) > p {
+    max-width: 55ch;
+  }
+  .keep-desktop-workspace :is(.keep-collection-page, .keep-my-keeps-collection) > .keep-creations-frame > :last-child {
+    margin-top: 0;
+  }
+  .keep-desktop-workspace .keep-collection-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+    align-items: start;
+    gap: 18px;
+  }
+  .keep-desktop-workspace .keep-account {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 24px;
+  }
+  .keep-desktop-workspace .keep-account-heading,
+  .keep-desktop-workspace .keep-account-hero,
+  .keep-desktop-workspace .keep-account-footer { grid-column: 1 / -1; }
+  .keep-desktop-workspace .keep-account-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 36px;
+    align-items: center;
+  }
+  .keep-desktop-workspace .keep-account-overview {
+    border-top: 0;
+    border-left: 1px solid rgba(222,204,180,.25);
+    margin-top: 0;
+    padding: 0 0 0 30px;
+  }
+  .keep-desktop-workspace .keep-account-footer { justify-items: end; }
+  .keep-desktop-workspace .keep-account-footer > button { min-width: 180px; padding-inline: 28px; }
+}
