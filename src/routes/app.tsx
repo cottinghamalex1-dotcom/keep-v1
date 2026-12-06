@@ -18,6 +18,7 @@ import { KeepCollectionCard } from "@/components/keep-collection-card";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
+import { KeepPasswordRecovery } from "@/components/keep-password-recovery";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
 import { clearDraft, loadDraft, projectBlobIds, type KeepProject } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
@@ -50,6 +51,7 @@ function KeepDashboard() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [register, setRegister] = useState(false);
+  const [recovering,setRecovering]=useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"home" | "given" | "received" | "account">("home");
   const [expandedKeep, setExpandedKeep] = useState<string | null>(null);
@@ -193,13 +195,14 @@ function KeepDashboard() {
     finally { setBusy(false); }
   };
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
+  if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);toast.success("Password updated. Welcome back!");}}/>;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
     <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <KeepCustomerAuth
       register={register} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
-      onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
+      onToggleRegister={() => setRegister(!register)} onForgotPassword={()=>{setPassword("");setRecovering(true);}} onSubmit={e => void submit(e)}
     /> : <>
       {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div><KeepCreateCTA {...creationAccess} /><KeepPhoneTip /><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /></section>}
       {tab === "home" && <div className="keep-dashboard-content space-y-4" data-has-creations={hasCreations}>
