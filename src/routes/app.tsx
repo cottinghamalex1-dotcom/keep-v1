@@ -228,27 +228,37 @@ function KeepDashboard() {
   if (purchaseHandoffId&&session) return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-[540px] px-7 py-12"><span className="keep-wordmark">Keep</span><h1 className="keep-editorial-title mt-12">Let’s begin.</h1><p className="mt-5 text-muted-foreground" role="status">{handoffError||"Connecting your verified purchase to your Keep…"}</p>{handoffError&&<div className="mt-6 flex flex-wrap gap-5"><button className="underline" onClick={()=>setHandoffRetry(i=>i+1)}>Try again</button><button className="underline" onClick={signOut}>Use another email</button></div>}</div></main>;
   if (session && accountLoadedFor !== session.access_token) return <KeepLoadingScreen />;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
+  const firstName = resolveKeepAccountName(displayName, session?.user.user_metadata).split(/\s+/)[0];
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
-    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
+    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <KeepCustomerAuth
       register={register} purchaseHandoff={!!purchaseHandoffId} confirmationSent={confirmationSent} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
     /> : <>
-      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div>{purchaseHandoffId&&!paidHandoff?.paid?<div className="mt-8 rounded-2xl border border-border bg-muted/40 p-5 text-left" role="status"><strong>Connecting your purchase</strong><p className="mt-2 text-sm leading-6 text-muted-foreground">{handoffError||"We’re looking up your verified payment. Your Keep will be ready in a moment."}</p>{handoffError&&<div className="mt-3 flex flex-wrap gap-4 text-sm"><button className="underline" type="button" onClick={()=>setHandoffRetry(i=>i+1)}>Retry</button><button className="underline" type="button" onClick={signOut}>Use another email</button></div>}</div>:<><KeepCreateCTA {...creationAccess} purchasedKeepPath={purchasedKeepPath} resumePurchase={!!paidHandoff?.keepId}/>{purchasedKeepPath&&!paidHandoff?.keepId&&<div className="mx-auto mt-3 flex items-center justify-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true">↑</span><button type="button" className="underline underline-offset-4" onClick={()=>setShowGuide(true)}>Start here · show me how</button></div>}</>}<KeepPhoneTip /><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /></section>}
-      {tab === "home" && <div className="keep-dashboard-content space-y-4" data-has-creations={hasCreations}>
-
-        {hasCreations && <section aria-labelledby="your-creations-heading" className="keep-dashboard-creations keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
-          <div className="relative z-10 mb-4 flex items-center justify-between gap-3 border-b border-[#8D7760]/40 pb-4 sm:mb-5">
-            <h2 id="your-creations-heading" className="font-display text-[clamp(28px,6vw,36px)] font-normal leading-[1.1] tracking-[-.03em] text-[#FFF9F0]">Your creations</h2>
-            <Link to="/my-keeps" className="flex min-h-10 shrink-0 items-center gap-1.5 text-xs font-medium text-[#DBC6AA] transition-colors hover:text-white focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C5AB8D]">View all <ArrowRight className="size-4" aria-hidden="true" /></Link>
-          </div>
-          <div className="keep-dashboard-creation-list relative z-10 space-y-3">
+      {tab === "home" && <>
+        <section className="mb-8 pt-1 text-left sm:mb-10">
+          <p className="text-[10px] font-semibold uppercase tracking-[.20em] text-[#806A52]">Your personal collection</p>
+          <h1 className="mt-3 font-display text-[clamp(38px,9vw,58px)] font-normal leading-[1.08] tracking-[-.045em] text-[#29241F]">Your Keeps.</h1>
+          <p className="mt-3 max-w-[44ch] break-words text-[14px] leading-6 text-[#6E6256]">{firstName ? `Welcome back, ${firstName}. ` : "Welcome back. "}A place for the words, moments, and people that matter most.</p>
+        </section>
+        <KeepPhoneTip />
+        <div className={`grid items-start gap-8 ${desktop ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)] lg:gap-12" : ""}`}>
+          <div className="min-w-0 space-y-8">
+            <section aria-labelledby="your-creations-heading">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-medium uppercase tracking-[.15em] text-[#806A52]">Made with love</p>
+                  <h2 id="your-creations-heading" className="mt-1 font-display text-[29px] font-normal leading-tight tracking-[-.03em] text-[#29241F]">Your creations</h2>
+                </div>
+                {hasCreations && <Link to="/my-keeps" className="flex min-h-11 shrink-0 items-center gap-1.5 text-xs font-medium text-[#705A44] transition-colors hover:text-[#29241F] focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A68B6D]">View all <ArrowRight className="size-4" aria-hidden="true" /></Link>}
+              </div>
+              {hasCreations ? <div className="grid gap-3">
             {cloudDraft?.active && !keeps.some(k=>k.id===cloudDraft.publicationId) &&
-              <article className="keep-editorial-surface overflow-hidden border border-[#DED8D1]">
+              <article className="overflow-hidden rounded-[18px] border border-[#DFD7CD] bg-[#FFFDF9] shadow-[0_5px_18px_rgba(39,28,18,.035)]">
                 <button type="button" onClick={()=>setExpandedDraft(!expandedDraft)} aria-label="Options for unfinished draft" aria-description={draftContributorLabel} aria-expanded={expandedDraft} className="flex w-full items-center gap-4 p-4 text-left">
                   <span className="flex h-24 w-[76px] shrink-0 items-center justify-center rounded-lg border border-border/70 bg-[#E8E0D5]"><Gift className="size-6 text-[#7D6A56]"/></span>
-                  <span className="min-w-0 flex-1"><span className="keep-dashboard-draft-title block truncate font-display text-[29px]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span>{draftContributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{draftContributorLabel}</span>}</span>
+                  <span className="min-w-0 flex-1"><span className="block break-words font-display text-[27px] leading-tight text-[#29241F]">For {cloudDraft.recipientName||"someone special"}</span><span className="mt-2 block text-xs text-[#796957]">Unfinished draft</span>{draftContributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{draftContributorLabel}</span>}</span>
                   <ChevronDown className={`size-5 shrink-0 text-[#685747] transition-transform ${expandedDraft?"rotate-180":""}`}/>
                 </button>
                 {expandedDraft && <div className="border-t border-border/75 px-5 py-5">
@@ -267,13 +277,23 @@ function KeepDashboard() {
                 toast.success("Cover photo updated.");
               }}/>
             </div>)}
+              </div> : <p className="rounded-[18px] border border-[#DED5C9] bg-[#FFFDF9] px-5 py-6 text-[13px] leading-6 text-[#6E6256]">Your creations will live here as you bring your stories to life.</p>}
+            </section>
+            {desktop && <section aria-label="Your shared Keeps" className="grid grid-cols-2 gap-3">
+              <KeepCollectionCard kind="given" count={cards.filter(c => c.creator_id === session.user.id).length} onClick={() => navigate("given")} />
+              <KeepCollectionCard kind="received" count={cards.filter(c => c.recipient_id === session.user.id).length} onClick={() => navigate("received")} />
+            </section>}
           </div>
-        </section>}
-        <div className="keep-dashboard-shortcuts grid grid-cols-2 gap-3">
-          <KeepCollectionCard kind="given" count={cards.filter(c => c.creator_id === session.user.id).length} onClick={() => navigate("given")} />
-          <KeepCollectionCard kind="received" count={cards.filter(c => c.recipient_id === session.user.id).length} onClick={() => navigate("received")} />
+          <div className="min-w-0 space-y-7">
+            <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
+            {purchaseHandoffId&&!paidHandoff?.paid?<div className="mt-8 rounded-2xl border border-border bg-muted/40 p-5 text-left" role="status"><strong>Connecting your purchase</strong><p className="mt-2 text-sm leading-6 text-muted-foreground">{handoffError||"We’re looking up your verified payment. Your Keep will be ready in a moment."}</p>{handoffError&&<div className="mt-3 flex flex-wrap gap-4 text-sm"><button className="underline" type="button" onClick={()=>setHandoffRetry(i=>i+1)}>Retry</button><button className="underline" type="button" onClick={signOut}>Use another email</button></div>}</div>:<><KeepCreateCTA {...creationAccess} purchasedKeepPath={purchasedKeepPath} resumePurchase={!!paidHandoff?.keepId}/>{purchasedKeepPath&&!paidHandoff?.keepId&&<div className="mx-auto mt-3 flex items-center justify-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true">↑</span><button type="button" className="underline underline-offset-4" onClick={()=>setShowGuide(true)}>Start here · show me how</button></div>}</>}
+          </div>
+          {!desktop && <section aria-label="Your shared Keeps" className="grid grid-cols-2 gap-3">
+            <KeepCollectionCard kind="given" count={cards.filter(c => c.creator_id === session.user.id).length} onClick={() => navigate("given")} />
+            <KeepCollectionCard kind="received" count={cards.filter(c => c.recipient_id === session.user.id).length} onClick={() => navigate("received")} />
+          </section>}
         </div>
-      </div>}
+      </>}
       {(tab === "given" || tab === "received") && <KeepCardCollection
         kind={tab}
         cards={cards.filter(card => tab === "given" ? card.creator_id === session.user.id : card.recipient_id === session.user.id)}
