@@ -19,6 +19,7 @@ import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { KeepPurchaseGuide } from "@/components/keep-purchase-guide";
+import { KeepPurchaseWelcome } from "@/components/keep-purchase-welcome";
 import { tierCommerce, validCheckoutId, type PaidCheckout } from "@/lib/keep-tier-commerce";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
 import { clearDraft, loadDraft, projectBlobIds, type KeepProject } from "@/lib/keep-project";
@@ -143,17 +144,17 @@ function KeepDashboard() {
     setSession(readSession());setReady(true);
   }, []);
   useEffect(()=>{
-    if(!session||!purchaseHandoffId||accountLoadedFor!==session.access_token)return;
+    if(!session||!purchaseHandoffId)return;
     let cancelled=false;setPaidHandoff(null);setHandoffError("");
     void tierCommerce<PaidCheckout>(session,{action:"status",sessionId:purchaseHandoffId}).then(result=>{
       if(cancelled)return;
       if(!result.paid){setHandoffError("We’re still verifying this payment. Please try again shortly.");return;}
-      setPaidHandoff(result);setTab("home");
-      if(!result.keepId){let seen=false;try{seen=sessionStorage.getItem("keep-guide:"+session.user.id+":"+purchaseHandoffId)==="seen"}catch{/* guide still works */}
-        if(!seen)setShowGuide(true);}
+      setPaidHandoff(result);
+      // The receipt is server-verified before the first creative screen is opened.
+      window.location.replace("/?create=1&session_id="+encodeURIComponent(purchaseHandoffId));
     }).catch(e=>{if(!cancelled)setHandoffError(e instanceof Error?e.message:"Couldn’t verify payment. Please retry.");});
     return()=>{cancelled=true;};
-  },[session?.access_token,purchaseHandoffId,accountLoadedFor,handoffRetry]);
+  },[session?.access_token,purchaseHandoffId,handoffRetry]);
   const closeGuide=()=>{setShowGuide(false);try{if(session&&purchaseHandoffId)sessionStorage.setItem("keep-guide:"+session.user.id+":"+purchaseHandoffId,"seen")}catch{/* guide can be reopened */}};
   const purchasedKeepPath=paidHandoff?.paid&&purchaseHandoffId?(paidHandoff.keepId?keepResumePath(paidHandoff.keepId):"/?create=1&session_id="+encodeURIComponent(purchaseHandoffId)):undefined;
   useEffect(() => {
@@ -222,7 +223,10 @@ function KeepDashboard() {
     } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't sign in"); }
     finally { setBusy(false); }
   };
-  if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
+  if (!ready) return <KeepLoadingScreen />;
+  if (purchaseHandoffId&&!session) return <KeepPurchaseWelcome key={purchaseHandoffId} receipt={purchaseHandoffId} api={api} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);}}/>;
+  if (purchaseHandoffId&&session) return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-[540px] px-7 py-12"><span className="keep-wordmark">Keep</span><h1 className="keep-editorial-title mt-12">Let’s begin.</h1><p className="mt-5 text-muted-foreground" role="status">{handoffError||"Connecting your verified purchase to your Keep…"}</p>{handoffError&&<div className="mt-6 flex flex-wrap gap-5"><button className="underline" onClick={()=>setHandoffRetry(i=>i+1)}>Try again</button><button className="underline" onClick={signOut}>Use another email</button></div>}</div></main>;
+  if (session && accountLoadedFor !== session.access_token) return <KeepLoadingScreen />;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
     <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>

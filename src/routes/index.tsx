@@ -22,6 +22,7 @@ import { KeepAppMenu } from "@/components/keep-app-menu";
 import { KeepOpeningScreen } from "@/components/keep-opening-screen";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { getKeepEntryIntent, keepResumePath, keepSignInPath } from "@/lib/keep-entry-intent";
+import { verifiedPurchaseStart, clearPurchaseStart } from "@/lib/keep-purchase-start";
 import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { publishKeep, markPendingPublication, pendingPublicationFingerprint, publicationFingerprint, clearPendingPublication } from "@/lib/keep-publish";
@@ -510,18 +511,25 @@ function KeepApp() {
             if(!validCheckoutId(checkoutId))throw new Error("This checkout receipt is invalid.");
             const paid=await tierCommerce<PaidCheckout>(session,{action:"status",sessionId:checkoutId});
             if(!paid.paid||!isKeepTier(paid.cart?.tier))throw new Error("Your payment is not confirmed yet. Reopen your receipt after it completes.");
-            if(paid.keepId){window.location.replace(keepResumePath(paid.keepId));return;}
-            const reserved=await tierCommerce<{reserved:boolean;keepId:string}>(session,{action:"reserve",sessionId:checkoutId,keepId:created.publicationId});
+            const start=verifiedPurchaseStart(checkoutId,session.user.email);
+            const reserved=paid.keepId?{reserved:true,keepId:paid.keepId}:await tierCommerce<{reserved:boolean;keepId:string}>(session,{action:"reserve",sessionId:checkoutId,keepId:created.publicationId});
             if(!reserved.reserved)throw new Error("Couldn't reserve your Keep.");
-            if(reserved.keepId!==created.publicationId){window.location.replace(keepResumePath(reserved.keepId));return;}
-            created={...await loadEditableKeep(reserved.keepId,session),captionLines:created.captionLines!,captionWordsPerCue:created.captionWordsPerCue!,stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards}};
+            const existing=await loadEditableKeep(reserved.keepId,session);
+            // Resume an existing order without replacing any creative work. Only an untouched
+            // newly reserved Keep can receive this receipt's local pre-confirmation answers.
+            const untouched=existing.stage==="recipient"&&!existing.recipientName&&!existing.relationship&&!existing.occasion;
+            if ((paid.keepId||reserved.keepId!==created.publicationId)&&(!start||!untouched)) {
+              clearPurchaseStart(checkoutId);
+              window.location.replace(keepResumePath(reserved.keepId));return;
+            }
+            created={...existing,captionLines:created.captionLines!,captionWordsPerCue:created.captionWordsPerCue!,stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards},...(start&&untouched?start:{})};
             setPaidTier(true);
           }
           saveDraft(created);
-          if(checkoutId)await saveCloudDraft(created,session);
+          if(checkoutId){await saveCloudDraft(created,session);clearPurchaseStart(checkoutId);}
           setProject(created);
           window.history.replaceState(null,"",keepResumePath(created.publicationId!));
-          setHistory(["home"]);setScreen(created.stage as Screen);setHydrated(true);
+          setHistory(created.stage==="voices"?["recipient","occasion"]:created.stage==="occasion"?["recipient"]:["home"]);setScreen(created.stage as Screen);setHydrated(true);
           return;
         }
         if (session) {
@@ -567,7 +575,7 @@ function KeepApp() {
         }
       } catch (error) {
         if (resumeRequested) { if (!cancelled) setResumeError(error instanceof Error ? error.message : "Your Keep could not be restored. Please try again."); return; }
-        if (createRequested) { toast.error(error instanceof Error ? error.message : "Sign in again to create your Keep."); window.location.replace("/app"); return; }
+        if (createRequested) { if(!cancelled)setResumeError(error instanceof Error ? error.message : "Your Keep could not be opened. Please try again."); return; }
         toast.error(error instanceof Error ? error.message : "Cloud draft unavailable.");
       }
       if (cancelled) return;
