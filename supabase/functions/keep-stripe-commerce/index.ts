@@ -419,7 +419,11 @@ async function receiveWebhook(req: Request) {
   if (!(await signatureIsValid(raw, req.headers.get("stripe-signature") ?? "")))
     return reply(req, { error: "Invalid webhook signature." }, 400);
   const event = JSON.parse(raw);
-  if(event.livemode!==true || !STRIPE_SECRET_KEY.includes("_live_"))return reply(req,{received:true,ignored:true});
+  if(event.livemode!==true)return reply(req,{received:true,ignored:true});
+  // Never acknowledge a genuine live payment event that cannot be reconciled.
+  // Stripe must retry it until the live API credentials are repaired.
+  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created"].includes(event.type)&&!STRIPE_SECRET_KEY.includes("_live_"))
+    return reply(req,{error:"Live Stripe verification is unavailable."},503);
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const sessionId = event.data?.object?.id;
     if(event.data?.object?.metadata?.keep_action==="tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
@@ -453,6 +457,20 @@ Deno.serve(async req => {
     const origin = req.headers.get("origin");
     if (origin && !allow.has(origin)) return reply(req, { error: "Invalid checkout origin." }, 403);
     const body = await req.json();
+    if(body?.action==="launch-probe"){
+      const worker=req.headers.get("x-keep-email-worker")??"";
+      const {data:allowed}=await admin!.rpc("keep_email_verify_worker",{p_token:worker});
+      if(allowed!==true)return reply(req,{error:"Unauthorized."},401);
+      const keyMode=/^[sr]k_live_/.test(STRIPE_SECRET_KEY)?"live":/^[sr]k_test_/.test(STRIPE_SECRET_KEY)?"test":STRIPE_SECRET_KEY?"invalid":"missing";
+      let stripeReadVerified=false,accountMatches=false;
+      if(keyMode==="live"){
+        try{const account=await stripe("/account");accountMatches=account.id==="acct_1JQdAcB5i8TaAgYD";
+          const price=await stripe("/prices/"+encodeURIComponent(prices(CATALOG_VERSION).basic));
+          stripeReadVerified=price.active===true&&price.livemode===true&&price.unit_amount===4900&&price.currency==="usd";
+        }catch{/* Do not expose credential details. */}
+      }
+      return reply(req,{keyMode,accountMatches,stripeReadVerified,webhookConfigured:!!(await webhookSecret()),checkoutEnabled:CHECKOUT_ENABLED,liveChargesEnabled:ALLOW_LIVE_CHARGES,taxVerified:Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",upgradesEnabled:Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")==="true"});
+    }
     if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&await webhookSecret()&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true"),pricingVersion:CATALOG_VERSION});
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
