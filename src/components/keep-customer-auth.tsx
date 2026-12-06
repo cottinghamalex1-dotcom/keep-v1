@@ -14,12 +14,13 @@ type Props = {
   onPasswordChange: (value: string) => void;
   onNameChange: (value: string) => void;
   onToggleRegister: () => void;
+  onForgotPassword?: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
 
 export function KeepCustomerAuth({
   register, purchaseHandoff=false, confirmationSent=false, busy, email, password, name, onEmailChange, onPasswordChange,
-  onNameChange, onToggleRegister, onSubmit,
+  onNameChange, onToggleRegister, onForgotPassword, onSubmit,
 }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const toggleRegister = () => {
@@ -76,6 +77,7 @@ export function KeepCustomerAuth({
                 </button>
               </div>
             </div>
+            {!register && onForgotPassword && <button type="button" disabled={busy} className="self-end text-sm font-semibold text-[#705A44] underline underline-offset-4" onClick={onForgotPassword}>Forgot your password?</button>}
             <button type="submit" disabled={busy} className="keep-auth-primary">
               {busy && <LoaderCircle className="keep-auth-spinner" size={17} aria-hidden="true" />}
               {busy ? "Please wait…" : register ? "Create my account" : "Sign in"}
