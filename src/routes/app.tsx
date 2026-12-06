@@ -18,6 +18,7 @@ import { KeepCollectionCard } from "@/components/keep-collection-card";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
+import { KeepPasswordRecovery } from "@/components/keep-password-recovery";
 import { KeepPurchaseGuide } from "@/components/keep-purchase-guide";
 import { KeepPurchaseWelcome } from "@/components/keep-purchase-welcome";
 import { tierCommerce, validCheckoutId, type PaidCheckout } from "@/lib/keep-tier-commerce";
@@ -53,6 +54,8 @@ function KeepDashboard() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [register, setRegister] = useState(false);
+  const [recovering,setRecovering]=useState(false);
+  const [recoveryReturning,setRecoveryReturning]=useState(false);
   const [purchaseHandoffId,setPurchaseHandoffId]=useState<string|null>(null);
   const [paidHandoff,setPaidHandoff]=useState<PaidCheckout|null>(null);
   const [handoffError,setHandoffError]=useState("");
@@ -224,7 +227,8 @@ function KeepDashboard() {
     finally { setBusy(false); }
   };
   if (!ready) return <KeepLoadingScreen />;
-  if (!session&&(purchaseHandoffId||register||confirmationSent)) return <KeepPurchaseWelcome key={purchaseHandoffId||"account"} receipt={purchaseHandoffId} api={api} initialEmail={email} initialPending={confirmationSent} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setConfirmationSent(false);setRegister(false);}}/>;
+  if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);setConfirmationSent(false);setRecoveryReturning(true);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);setConfirmationSent(false);setRecoveryReturning(false);toast.success("Password updated. Welcome back!");}}/>;
+  if (!session&&(purchaseHandoffId||register||confirmationSent)) return <KeepPurchaseWelcome key={purchaseHandoffId||"account"} receipt={purchaseHandoffId} api={api} initialEmail={email} initialPending={confirmationSent} initialReturning={recoveryReturning} onForgotPassword={address=>{setEmail(address);setPassword("");setRecovering(true);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setConfirmationSent(false);setRegister(false);}}/>;
   if (purchaseHandoffId&&session) return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-[540px] px-7 py-12"><span className="keep-wordmark">Keep</span><h1 className="keep-editorial-title mt-12">Let’s begin.</h1><p className="mt-5 text-muted-foreground" role="status">{handoffError||"Connecting your verified purchase to your Keep…"}</p>{handoffError&&<div className="mt-6 flex flex-wrap gap-5"><button className="underline" onClick={()=>setHandoffRetry(i=>i+1)}>Try again</button><button className="underline" onClick={signOut}>Use another email</button></div>}</div></main>;
   if (session && accountLoadedFor !== session.access_token) return <KeepLoadingScreen />;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
@@ -234,7 +238,7 @@ function KeepDashboard() {
     {!session ? <KeepCustomerAuth
       register={register} purchaseHandoff={!!purchaseHandoffId} confirmationSent={confirmationSent} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
-      onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
+      onToggleRegister={() => setRegister(!register)} onForgotPassword={()=>{setPassword("");setRecovering(true);}} onSubmit={e => void submit(e)}
     /> : <>
       {tab === "home" && <>
         <section className="mb-8 pt-1 text-left sm:mb-10">
