@@ -7,6 +7,7 @@ import { orderStage, productionStages, stageLabels, stageActions, addressComplet
 import { viewingLink } from "@/lib/keep-publish";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
+import { KeepAdminLifecycle } from "@/components/keep-admin-lifecycle";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
 import { KeepAdminInbox, inboxUnread } from "@/components/keep-admin-inbox";
 import { KeepAdminSupport } from "@/components/keep-admin-support";
@@ -60,10 +61,10 @@ const parcelFields = [
 ] as const;
 const trackingFields = [["shipping_carrier","Carrier"],["tracking_number","Tracking number"]] as const;
 
-function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expanded, onToggle, onExport, onReturn }: {
+function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expanded, onToggle, onExport, onReturn, lifecycleRefresh }: {
   row: Fulfillment; purchase?: Purchase | undefined; keep?: PublishedKeep | undefined;
   onPatch: PatchOrder; saving: boolean;
-  verifiedSession: () => Promise<KeepSession>; expanded: boolean; onToggle: () => void; onExport: () => void; onReturn?: () => Promise<void>;
+  verifiedSession: () => Promise<KeepSession>; expanded: boolean; onToggle: () => void; onExport: () => void; onReturn?: () => Promise<void>; lifecycleRefresh: number;
 }) {
   const stage = orderStage(row,purchase,keep);
   const editable = stage!=="inactive" && stage!=="shipped";
@@ -106,6 +107,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
     </button>
     {expanded && <div className="keep-admin-order-body">
       <p className="text-xs text-[#796B5D]">Purchase: {purchase?.status??"Unknown"} · {purchase?.purchaser_email??row.shipping_email??"Email pending"}</p>
+      <KeepAdminLifecycle kind="order" id={row.purchase_id} verifiedSession={verifiedSession} refresh={lifecycleRefresh}/>
       {stage==="inactive" ? <p className="keep-admin-workflow-note">This purchase is not active. Fulfillment is locked.</p> : stage==="waiting" ? <p className="keep-admin-workflow-note">Waiting for verified payment, a published Keep and the creator’s approval. You can review saved shipping details, but cannot start production.</p> : <>
         <ol className="keep-admin-progress" aria-label="Fulfillment progress">
           {productionStages.map((s,i)=><li key={s} className={stage==="shipped"||nextIndex>i?"complete":s===stage?"current":""}>{stage==="shipped"||nextIndex>i?<CheckCircle2 size={16}/>:<span className="keep-admin-step-number">{i+1}</span>}<span>{stageLabels[s]}</span></li>)}
@@ -392,9 +394,9 @@ function KeepAdmin() {
               <label className="keep-admin-search"><span className="sr-only">Find an order</span><Search size={18} aria-hidden="true"/><input className={control} placeholder="Order number, email, recipient…" value={orderSearch} onChange={e => setOrderSearch(e.target.value)}/></label>
               {queue.length === 0 ? <AdminEmpty icon={PackageCheck} title="No orders yet" description="Verified paid purchases appear here after checkout verification."/> :
                 visibleOrders.length === 0 ? <AdminEmpty icon={Search} title="No matching orders" description="Choose another filter or try a different order number, email, or recipient."/> :
-                visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
+                visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} lifecycleRefresh={directoryRefresh} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
-              {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
+              {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><button type="button" className="keep-admin-order-toggle" aria-expanded={expandedOrder===p.id} onClick={()=>setExpandedOrder(old=>old===p.id?null:p.id)}><div><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></div>{expandedOrder===p.id?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>{expandedOrder===p.id&&<KeepAdminLifecycle kind="order" id={p.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/>}</article>)}
             </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>

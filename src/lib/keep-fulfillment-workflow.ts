@@ -17,7 +17,9 @@ export const stageActions = {
   pack: { field:"packed", label:"Confirm packed", instruction:"Count all cards, protect the finish, include the intended inserts, and seal the shipping box. Measure and weigh the finished parcel." },
 } as const;
 
-export function orderStage(row: Fulfillment, purchase?: Purchase, keep?: PublishedKeep): OrderStage {
+export type StageFulfillment = Pick<Fulfillment, "shipped" | "issue_flag" | "engraving_approved" | "artwork_reviewed_at" | "artwork_revision" | "engraved" | "card_quality_checked" | "nfc_written" | "nfc_tested" | "packed">;
+
+export function orderStage(row: StageFulfillment, purchase?: Pick<Purchase, "paid_at" | "status">, keep?: PublishedKeep): OrderStage {
   if (!purchase || !purchase.paid_at || !activeOrderStatuses.has(purchase.status)) return "inactive";
   if (row.shipped) return "shipped";
   if (row.issue_flag) return "hold";

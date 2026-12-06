@@ -330,3 +330,36 @@
 .keep-finance-table th,.keep-finance-table td{padding:10px;white-space:nowrap}
 @media(max-width:800px){.keep-finance-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.keep-finance-hero{padding:17px;gap:16px}.keep-finance-hero>div+div{padding-left:16px}}
 @media(max-width:420px){.keep-finance-hero{grid-template-columns:1fr}.keep-finance-hero>div+div{padding:14px 0 0;border-left:0;border-top:1px solid #d7bfa540}.keep-finance-bar>span:not(.sr-only){font-size:9px}.keep-finance-bars{gap:3px}.keep-finance-stat{padding:12px}.keep-finance-stat strong{font-size:22px}}
+
+/* Read-only lifecycle map; the existing fulfillment controls remain unchanged. */
+.keep-admin-lifecycle { display:grid; gap:12px; min-width:0; margin:8px 0; color:#28221d; }
+.keep-lifecycle-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.keep-lifecycle-heading h3 { font-family:"Keep Admin Display",Georgia,serif; font-size:22px; font-weight:500; }
+.keep-lifecycle-heading p,.keep-lifecycle-note { color:#706254; font-size:12px; line-height:1.5; }
+.keep-lifecycle-diagram { border:1px solid #e1d7ca; border-radius:14px; padding:14px; background:#fffdfa; display:grid; gap:12px; min-width:0; }
+.keep-lifecycle-header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between; }
+.keep-lifecycle-header h4 { font-size:16px; font-weight:650; overflow-wrap:anywhere; }
+.keep-lifecycle-kicker,.keep-lifecycle-focus>span { color:#796b5d; font-size:10px; text-transform:uppercase; letter-spacing:.075em; font-weight:650; }
+.keep-lifecycle-focus { display:grid; gap:3px; border:1px solid #cdb9a2; background:#f5eee4; border-radius:9px; padding:10px 12px; }
+.keep-lifecycle-focus strong { font-size:15px; color:#493525; }
+.keep-lifecycle-steps { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px 16px; list-style:none; margin:0; padding:0; }
+.keep-lifecycle-step { position:relative; display:flex; align-items:flex-start; gap:8px; border:1px solid #e5ddd3; border-radius:9px; padding:9px; min-width:0; color:#706254; background:#fcfaf7; }
+.keep-lifecycle-step:not(:nth-child(4n)):not(:last-child)::after { content:""; position:absolute; width:12px; height:1px; background:#c9b9a8; right:-15px; top:21px; }
+.keep-lifecycle-node { border:1px solid #c9b9a8; border-radius:50%; flex:none; width:23px; height:23px; display:grid; place-items:center; font-size:11px; font-weight:650; background:#fffdfa; }
+.keep-lifecycle-step>div { min-width:0; }
+.keep-lifecycle-step strong { font-size:12px; line-height:1.35; display:block; overflow-wrap:anywhere; }
+.keep-lifecycle-step p { font-size:11px; line-height:1.4; margin:4px 0 0; overflow-wrap:anywhere; }
+.keep-lifecycle-state { font-size:10px; font-weight:600; display:block; margin-top:3px; }
+.keep-lifecycle-step.is-current { color:#493525; background:#f4eadb; border:2px solid #997650; padding:8px; }
+.keep-lifecycle-step.is-current .keep-lifecycle-node { color:white; background:#785b3c; border-color:#785b3c; }
+.keep-lifecycle-step.is-complete { background:#eef5ed; border-color:#c9ddc8; color:#31563b; }
+.keep-lifecycle-step.is-complete .keep-lifecycle-node { background:#d6e8d5; border-color:#a9c5a8; }
+.keep-lifecycle-step.is-attention { background:#fff0e1; border-color:#d8aa76; color:#815124; }
+.keep-lifecycle-production { border-top:1px solid #e1d7ca; padding-top:12px; display:grid; gap:8px; }
+.keep-lifecycle-production h5 { font-size:12px; font-weight:650; color:#706254; }
+.keep-lifecycle-steps--production .keep-lifecycle-step { padding:7px; }
+.keep-lifecycle-steps--production .keep-lifecycle-step.is-current { padding:6px; }
+.keep-admin-record-dialog .keep-lifecycle-steps { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.keep-admin-record-dialog .keep-lifecycle-step:nth-child(2n)::after { display:none; }
+@media (max-width:1050px) { .keep-lifecycle-steps { grid-template-columns:repeat(2,minmax(0,1fr)); } .keep-lifecycle-step:nth-child(2n)::after { display:none; } }
+@media (max-width:500px) { .keep-lifecycle-steps,.keep-admin-record-dialog .keep-lifecycle-steps { grid-template-columns:1fr; gap:12px; } .keep-lifecycle-step:not(:last-child)::after,.keep-admin-record-dialog .keep-lifecycle-step:not(:last-child)::after { display:block; left:21px; right:auto; top:auto; bottom:-12px; width:1px; height:11px; } }

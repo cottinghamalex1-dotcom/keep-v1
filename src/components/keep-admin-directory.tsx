@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Database, ExternalLink, GripVertical, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { listAdminDirectory, type AdminDirectorySection, type AdminDirectoryPage } from "@/lib/keep-commerce-client";
+import { KeepAdminLifecycle } from "@/components/keep-admin-lifecycle";
 import { KeepAdminPublishedEngraving } from "@/components/keep-admin-engraving";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { viewingLink } from "@/lib/keep-publish";
@@ -8,8 +9,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 
 type Column = [key: string, label: string];
 export const directorySections: { key: AdminDirectorySection; title: string; description: string; columns: Column[] }[] = [
-  { key: "customers", title: "Customers", description: "Registered accounts, verified email status and Keep counts.", columns: [["name","Name"],["email","Email"],["verified","Verified"],["keeps","Keeps"],["joined_at","Joined"],["last_sign_in_at","Last sign in"],["id","Account ID"]] },
-  { key: "keeps", title: "Keeps", description: "Published and unfinished Keeps. Select a Keep ID or Owner ID to see details and the private card URL.", columns: [["recipient_name","Recipient"],["id","Keep ID"],["owner_id","Owner ID"],["occasion","Occasion"],["status","Status"],["classification","Order classification"],["viewing_token","Experience"],["contributors","Contributors"],["engraving","Engraving"],["published_at","Published"],["updated_at","Updated"]] },
+  { key: "customers", title: "Customers", description: "Registered accounts, verified email status and Keep counts. Select a name or Account ID to view every linked order lifecycle.", columns: [["name","Name"],["email","Email"],["verified","Verified"],["keeps","Keeps"],["joined_at","Joined"],["last_sign_in_at","Last sign in"],["id","Account ID"]] },
+  { key: "keeps", title: "Keeps", description: "Published and unfinished Keeps. Select a Keep ID or Owner ID to see the lifecycle, details and private card URL.", columns: [["recipient_name","Recipient"],["id","Keep ID"],["owner_id","Owner ID"],["occasion","Occasion"],["status","Status"],["classification","Order classification"],["viewing_token","Experience"],["contributors","Contributors"],["engraving","Engraving"],["published_at","Published"],["updated_at","Updated"]] },
   { key: "drafts", title: "Drafts", description: "Creation progress and recently saved drafts, without exposing private interview text.", columns: [["recipient_name","Recipient"],["stage","Stage"],["updated_at","Last saved"],["owner_id","Owner ID"],["id","Draft ID"]] },
   { key: "contributors", title: "Contributors", description: "Track remote creative submissions, approval and recorded or uploaded contributions.", columns: [["contributor_name","Contributor"],["recipient_name","Recipient"],["story_status","Story"],["script_review_required","Review required"],["script_approved_at","Approved"],["recordings","Recordings"],["media","Media"],["expires_at","Expires"],["keep_id","Keep ID"]] },
   { key: "cards", title: "NFC cards", description: "Physical card registry and linked Keep ownership.", columns: [["card_code","Card code"],["recipient_label","Recipient"],["status","Status"],["keep_id","Keep ID"],["creator_id","Creator ID"],["recipient_id","Recipient ID"],["updated_at","Updated"]] },
@@ -56,7 +57,7 @@ function formatValue(key: string, value: string | number | boolean | null | unde
 
 type DirectoryRow = AdminDirectoryPage["rows"][number];
 
-function KeepRecordDetails({ row, onOpenSupport }: { row: DirectoryRow; onOpenSupport?: ((id:string)=>void)|undefined }) {
+function KeepRecordDetails({ row, onOpenSupport, verifiedSession, refresh }: { row: DirectoryRow; onOpenSupport?: ((id:string)=>void)|undefined; verifiedSession: () => Promise<KeepSession>; refresh: number }) {
   const ownerId = typeof row.owner_id === "string" ? row.owner_id : "";
   const [owner, setOwner] = useState<DirectoryRow | null>(null);
   const [ownerState, setOwnerState] = useState<"loading" | "ready" | "missing" | "error">("loading");
@@ -95,7 +96,7 @@ function KeepRecordDetails({ row, onOpenSupport }: { row: DirectoryRow; onOpenSu
   return <>
     <DialogTitle className="keep-admin-record-title">Keep details</DialogTitle>
     <DialogDescription className="keep-admin-record-description">
-      View the linked customer account and this Keep’s unique card URL.
+      View lifecycle progress, the linked customer account and this Keep’s unique card URL.
     </DialogDescription>
     <dl className="keep-admin-record-fields">
       <div><dt>Recipient</dt><dd>{formatValue("recipient_name", row.recipient_name)}</dd></div>
@@ -104,6 +105,7 @@ function KeepRecordDetails({ row, onOpenSupport }: { row: DirectoryRow; onOpenSu
       <div><dt>Keep ID</dt><dd>{formatValue("id", row.id)}</dd></div>
       <div><dt>Owner ID</dt><dd>{formatValue("owner_id", row.owner_id)}</dd></div>
     </dl>
+    <KeepAdminLifecycle kind="keep" id={String(row.id)} verifiedSession={verifiedSession} refresh={refresh}/>
     <div className="keep-admin-record-block">
       <h3>Keep owner</h3>
       {ownerState === "loading" && <p role="status">Loading owner details…</p>}
@@ -189,10 +191,11 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession, accountI
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedKeep, setSelectedKeep] = useState<DirectoryRow | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<DirectoryRow | null>(null);
   const detailTrigger = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(""); setData(null); setSelectedKeep(null);
+    setLoading(true); setError(""); setData(null); setSelectedKeep(null); setSelectedCustomer(null);
     void listAdminDirectory(section, offset, search).then(result => {
       if (active) setData(result);
     }).catch(e => { if (active) setError(e instanceof Error ? e.message : "Unable to load records."); })
@@ -200,9 +203,10 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession, accountI
     return () => { active = false; };
   }, [section, offset, search, refresh]);
   return <section className="keep-admin-section" aria-labelledby="admin-directory-title">
-    <Dialog open={selectedKeep !== null} onOpenChange={open => { if (!open) setSelectedKeep(null); }}>
+    <Dialog open={selectedKeep !== null || selectedCustomer !== null} onOpenChange={open => { if (!open) {setSelectedKeep(null);setSelectedCustomer(null);} }}>
       <DialogContent className="keep-admin-record-dialog" onCloseAutoFocus={event => { event.preventDefault(); detailTrigger.current?.focus(); }}>
-        {selectedKeep && <KeepRecordDetails key={String(selectedKeep.id)} row={selectedKeep} onOpenSupport={onOpenSupport}/>}
+        {selectedKeep && <KeepRecordDetails key={String(selectedKeep.id)} row={selectedKeep} onOpenSupport={onOpenSupport} verifiedSession={verifiedSession} refresh={refresh}/>}
+        {selectedCustomer && <><DialogTitle className="keep-admin-record-title">Customer details</DialogTitle><DialogDescription className="keep-admin-record-description">All linked orders and Keeps for this customer.</DialogDescription><div className="keep-admin-record-block"><h3>{String(selectedCustomer.name || "Name not provided")}</h3><p>{String(selectedCustomer.email || "Email not provided")}</p></div><KeepAdminLifecycle key={String(selectedCustomer.id)} kind="customer" id={String(selectedCustomer.id)} verifiedSession={verifiedSession} refresh={refresh}/></>}
       </DialogContent>
     </Dialog>
     <header className="keep-admin-section-heading"><span className="keep-admin-icon"><Database size={21} aria-hidden="true"/></span><div><h2 id="admin-directory-title">{definition.title}</h2><p>{definition.description}</p></div></header>
@@ -252,6 +256,8 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession, accountI
                     <a href={viewingLink(row[key])} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 underline">Open Keep <ExternalLink className="size-3"/></a>
                   ) : section === "keeps" && (key === "id" || key === "owner_id") && typeof row[key] === "string" && row[key] ? (
                     <button type="button" className="keep-admin-record-id" title={row[key]} aria-label={`View ${key === "id" ? "Keep" : "owner"} details for ${row.recipient_name || row.id}: ${row[key]}`} onClick={event => { detailTrigger.current = event.currentTarget; setSelectedKeep(row); }}>{row[key].length > 14 ? row[key].slice(0, 8) + "…" + row[key].slice(-4) : row[key]} <ChevronRight size={13} aria-hidden="true"/></button>
+                  ) : section === "customers" && (key === "name" || key === "id") && typeof row.id === "string" ? (
+                    <button type="button" className="keep-admin-record-id" aria-label={`View customer details for ${row.name || row.email || row.id}${key==="id"?" (Account ID)":""}`} onClick={event=>{detailTrigger.current=event.currentTarget;setSelectedCustomer(row);}}>{formatValue(key,row[key])} <ChevronRight size={13} aria-hidden="true"/></button>
                   ) : formatValue(key,row[key])}
                 </td>
               ))}
