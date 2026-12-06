@@ -102,12 +102,12 @@ export function KeepAdminEngraving({
     setLoaded(null);
     try {
       const order = await loadOrderArtwork(purchaseId, await verifiedSession());
-      const assets = await loadEngravingAssets();
+      const assets = order.designs.some(d=>!d.artwork) ? await loadEngravingAssets() : null;
       setLoaded({
         order,
         prepared: order.designs.map((d) => ({
           ...d,
-          artwork: buildEngravingSvg(d.design, assets),
+          artwork: d.artwork ?? buildEngravingSvg(d.design, assets!),
         })),
       });
     } catch (e) {
@@ -157,7 +157,7 @@ export function KeepAdminEngraving({
     <section className="keep-admin-artwork" aria-label="Engraving artwork">
       <h4 className="font-semibold text-sm">Engraving artwork</h4>
       <p className="mt-1 text-xs leading-5">
-        Generate the saved card design at physical size. This is a vector file, not a mockup or a
+        Retrieve the exact customer-approved card design at physical size. This is a vector file, not a mockup or a
         cutting job. Review the text, layout and quantities before engraving.
       </p>
       <button
@@ -171,7 +171,7 @@ export function KeepAdminEngraving({
           ? "Preparing artwork…"
           : loaded
             ? "Reload latest artwork"
-            : "View engraving artwork"}
+            : "View approved SVG"}
       </button>
       {error && (
         <p role="alert" className="keep-admin-error mt-3">

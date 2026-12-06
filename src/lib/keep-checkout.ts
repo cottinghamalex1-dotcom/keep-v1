@@ -1,5 +1,7 @@
 import type { CardEngravingLayout } from "./keep-card-engraving";
 import { activeKeepSession } from "@/lib/keep-cloud";
+import { keepCommerceRequest } from "@/lib/keep-commerce-client";
+import type { Artwork, EngravingDesign } from "@/lib/keep-engraving-svg";
 import { publicationRequest } from "@/lib/keep-publish";
 import { defaultKeepOrder, keepOrderQuote, normalizeExtraCards, type KeepOrderSelection } from "@/lib/keep-pricing";
 
@@ -8,10 +10,23 @@ const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 
 export const keepCheckoutPath = (keepId: string) => "/checkout?keep=" + encodeURIComponent(keepId);
 
+export type ProductionPreview = {
+  classification: "internal_test" | "published_customer" | "production_approved";
+  revision?: string; digest?: string; approved?: boolean;
+  shipping?: {name:string;address1:string;address2?:string;city:string;region:string;postalCode:string;country:string};
+  artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
+};
+export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview) {
+  const session=await activeKeepSession();
+  if(!session)throw new Error("Sign in to review your Keep.");
+  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
+}
 export type CheckoutKeep = {
   id: string;
   recipient_name: string;
   recipient_token: string;
+  published_at?: string;
+  production?: ProductionPreview | undefined;
   /** Resolved, owner-verified cover for this session only. */
   completionCoverUrl?: string;
   published_project: {
@@ -34,7 +49,7 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   const session = await activeKeepSession();
   if (!session) throw new Error("Sign in to finish your Keep.");
   const params = new URLSearchParams({
-    select: "id,recipient_name,recipient_token,published_project",
+    select: "id,recipient_name,recipient_token,published_at,published_project",
     id: "eq." + keepId,
     owner_id: "eq." + session.user.id,
     status: "eq.ready",
@@ -56,7 +71,8 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
     throw new Error("Your saved Keep could not be verified. Return to your editor or try again.");
   const photos = resolved.project.memories.filter((moment: {kind?: string; url?: string}) => moment.kind === "image" && !!moment.url);
   const cover = photos.find((moment: {id?: string}) => moment.id === resolved.project.coverPhotoId) ?? photos[0];
-  return { ...keep, completionCoverUrl: cover?.url };
+  const production = keep.published_at ? await productionRequest(keep.id,"preview") : undefined;
+  return { ...keep, completionCoverUrl: cover?.url, production };
 }
 
 export function checkoutVoiceCount(keep: CheckoutKeep): number {

@@ -1,6 +1,7 @@
 import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
+import { keepCommerceRequest } from "@/lib/keep-commerce-client";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
@@ -109,6 +110,8 @@ function KeepDashboard() {
   };
   useEffect(() => { const hash = window.location.hash.slice(1); if (["home","given","received","account"].includes(hash)) setTab(hash as "home" | "given" | "received" | "account"); }, []);
   const navigate = (next: "home" | "given" | "received" | "account") => { setTab(next); window.history.replaceState(null, "", next === "home" ? "/app" : "/app#" + next); };
+  const [creationAccess,setCreationAccess]=useState<{requirePayment:boolean;internalTest:boolean}>({requirePayment:false,internalTest:false});
+  useEffect(()=>{if(!session)return;let active=true;void keepCommerceRequest<{requirePayment:boolean;internalTest:boolean}>("/rest/v1/rpc/keep_creation_access",session,{method:"POST",body:"{}"}).then(a=>{if(active&&typeof a?.requirePayment==="boolean")setCreationAccess(a);}).catch(()=>{});return()=>{active=false;};},[session?.access_token]);
   const [cards, setCards] = useState<Card[]>([]);
   const [keeps, setKeeps] = useState<Keep[]>([]);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
@@ -198,7 +201,7 @@ function KeepDashboard() {
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
     /> : <>
-      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div><KeepCreateCTA /><KeepPhoneTip /></section>}
+      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div><KeepCreateCTA {...creationAccess} /><KeepPhoneTip /><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /></section>}
       {tab === "home" && <div className="keep-dashboard-content space-y-4" data-has-creations={hasCreations}>
 
         {hasCreations && <section aria-labelledby="your-creations-heading" className="keep-dashboard-creations keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">

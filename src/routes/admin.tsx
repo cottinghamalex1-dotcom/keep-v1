@@ -59,10 +59,10 @@ const parcelFields = [
 ] as const;
 const trackingFields = [["shipping_carrier","Carrier"],["tracking_number","Tracking number"]] as const;
 
-function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expanded, onToggle, onExport }: {
+function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expanded, onToggle, onExport, onReturn }: {
   row: Fulfillment; purchase?: Purchase | undefined; keep?: PublishedKeep | undefined;
   onPatch: PatchOrder; saving: boolean;
-  verifiedSession: () => Promise<KeepSession>; expanded: boolean; onToggle: () => void; onExport: () => void;
+  verifiedSession: () => Promise<KeepSession>; expanded: boolean; onToggle: () => void; onExport: () => void; onReturn?: () => Promise<void>;
 }) {
   const stage = orderStage(row,purchase,keep);
   const editable = stage!=="inactive" && stage!=="shipped";
@@ -72,6 +72,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
   const [restart,setRestart] = useState(false);
   const [copyStatus,setCopyStatus] = useState("");
   const [fieldError,setFieldError] = useState("");
+  const [returnConfirmed,setReturnConfirmed]=useState(false);
   const dirty = Object.entries(fields).some(([k,v])=>v!==String(row[k as keyof Fulfillment]??""));
   const action = stage in stageActions ? stageActions[stage as keyof typeof stageActions] : undefined;
   const nextIndex = productionStages.indexOf(stage as typeof productionStages[number]);
@@ -99,7 +100,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
         <h3 className="mt-1 font-display text-xl">Order {row.order_reference}</h3>
         <p className="mt-1 text-xs text-[#796B5D] break-all">{row.shipping_name || row.recipient_name || purchase?.purchaser_email || "Recipient pending"}</p>
       </div>
-      <span className={"keep-admin-stage-badge "+(stage==="shipped"?"keep-admin-stage-done":stage==="hold"?"keep-admin-stage-hold":"")}>{stageLabels[stage]}</span>
+      <span className={"keep-admin-stage-badge "+(stage==="shipped"?"keep-admin-stage-done":stage==="hold"?"keep-admin-stage-hold":"")}>{stage==="waiting"&&!keep?"Awaiting creation":stage==="waiting"?"Awaiting final approval":stageLabels[stage]}</span>
       {expanded?<ChevronDown size={18}/>:<ChevronRight size={18}/>}
     </button>
     {expanded && <div className="keep-admin-order-body">
@@ -114,6 +115,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
           {restart && <div className="mt-3"><p className="text-xs">This clears the artwork, engraving, NFC, packing and parcel checks, but keeps the order on hold.</p><button className="keep-admin-button mt-2" disabled={saving} onClick={()=>void patch({artwork_reviewed_at:null,artwork_revision:null,engraved:false,card_quality_checked:false,nfc_written:false,nfc_tested:false,packed:false,card_url:null,parcel_weight_oz:null,parcel_length_in:null,parcel_width_in:null,parcel_height_in:null,shipping_carrier:null,tracking_number:null})}>Yes, restart production checks</button></div>}
         </div>}
         {changedAfterEngraving && <p className="keep-admin-workflow-note">The published design changed after engraving. Put the order on hold, then restart checks before re-engraving.</p>}
+        {stage==="artwork"&&!row.artwork_reviewed_at&&!row.engraved&&purchase?.status==="approved"&&onReturn&&<details className="keep-admin-order-details"><summary>Return to creator for corrections</summary><p className="text-xs py-2">Only before any production work starts. Retains the original approved SVG for audit.</p><label className="keep-admin-check"><input type="checkbox" checked={returnConfirmed} onChange={e=>setReturnConfirmed(e.target.checked)}/> Confirm return to editing</label><button className="keep-admin-button mt-2" disabled={!returnConfirmed||saving} onClick={()=>void onReturn().catch(e=>setFieldError(e instanceof Error?e.message:"Unable to return order."))}>Return to editing</button></details>}
         {["artwork","engrave"].includes(stage) && <KeepAdminEngraving purchaseId={row.purchase_id} enabled={!locked && !changedAfterEngraving} verifiedSession={verifiedSession} reviewed={stage==="engrave"} onReview={stage==="artwork"&&!dirty?revision=>patch({artwork_revision:revision,artwork_reviewed_at:new Date().toISOString()}):undefined}/>}
         {action && <div className="keep-admin-next-action">
           <p className={label}>Next step</p><h4 className="font-display text-xl">{stageLabels[stage]}</h4><p>{action.instruction}</p>
@@ -172,8 +174,8 @@ function KeepAdmin() {
   const [supportKeepId,setSupportKeepId]=useState("");
   const [directoryRefresh,setDirectoryRefresh] = useState(0);
   const [orderSearch,setOrderSearch] = useState("");
-  const [orderFilter,setOrderFilter] = useState("active");
-  const [expandedOrder,setExpandedOrder] = useState<string|null>(null);
+  const [orderFilter,setOrderFilter] = useState(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).has("order")?"all":"active");
+  const [expandedOrder,setExpandedOrder] = useState<string|null>(()=>typeof window!=="undefined"?new URLSearchParams(window.location.search).get("order"):null);
 
   const load = async (current:KeepSession) => {
     const all = async <T,>(path: string): Promise<T[]> => {
@@ -310,7 +312,7 @@ function KeepAdmin() {
   const CurrentIcon = currentSection.icon;
   const metrics = [
     { title: "Paid orders", value: purchases.filter(p => activeOrderStatuses.has(p.status)).length, icon: ShoppingBag },
-    { title: "To fulfill", value: queue.filter(q => !q.shipped && purchases.some(p => p.id === q.purchase_id && activeOrderStatuses.has(p.status))).length, icon: Package },
+    { title: "To fulfill", value: queue.filter(q => !q.shipped && !q.issue_flag && q.engraving_approved && purchases.some(p => p.id === q.purchase_id && ["approved","in_production"].includes(p.status))).length, icon: Package },
     { title: "Shipped", value: queue.filter(q => q.shipped).length, icon: Truck },
     { title: "On hold", value: queue.filter(q=>q.issue_flag&&!q.shipped).length, icon: AlertCircle },
   ];
@@ -389,7 +391,7 @@ function KeepAdmin() {
               <label className="keep-admin-search"><span className="sr-only">Find an order</span><Search size={18} aria-hidden="true"/><input className={control} placeholder="Order number, email, recipient…" value={orderSearch} onChange={e => setOrderSearch(e.target.value)}/></label>
               {queue.length === 0 ? <AdminEmpty icon={PackageCheck} title="No orders yet" description="Verified paid purchases appear here after checkout verification."/> :
                 visibleOrders.length === 0 ? <AdminEmpty icon={Search} title="No matching orders" description="Choose another filter or try a different order number, email, or recipient."/> :
-                visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])}/>; })}
+                visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
             </section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}

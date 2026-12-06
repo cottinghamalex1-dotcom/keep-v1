@@ -1,0 +1,92 @@
+import { createClient } from "npm:@supabase/supabase-js@2.57.0";
+import { manifestSchema, ownedPaths } from "./schema.ts";
+import { parse } from "npm:opentype.js@1.3.4";
+import { buildEngravingSvg, savedEngravingDesign, extractWordmarkPath, TEST_CARD, type EngravingAssets } from "./renderer.ts";
+
+const endpoint=Deno.env.get("SUPABASE_URL")!;
+const admin=createClient(endpoint,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+const origins=new Set(["https://app.mykeepcard.com","https://admin.mykeepcard.com","https://keep-v1.vercel.app","http://localhost:3000","http://localhost:5173"]);
+const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+const sha=async (data:BufferSource)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),n=>n.toString(16).padStart(2,"0")).join("");
+let cached:Promise<EngravingAssets>|undefined;
+async function assets(){
+ if(!cached)cached=(async()=>{
+  const get=async(path:string,hash:string)=>{
+   const response=await fetch("https://app.mykeepcard.com"+path,{signal:AbortSignal.timeout(10000)});
+   if(!response.ok)throw new Error("Engraving asset unavailable.");
+   const buffer=await response.arrayBuffer();
+   if(await sha(buffer)!==hash)throw new Error("Engraving asset revision changed.");
+   return buffer;
+  };
+  const [regular,italic,logo]=await Promise.all([
+   get("/fonts/captions/KeepCaptionSerif400.ttf","c3272c4bc9e974df0d3cf4e40cf3eb986aed74021cee51006e9e7c336582be76"),
+   get("/fonts/captions/KeepCaptionSerif400Italic.ttf","62eb45b7e0111beb01d651e6e406e5471e40c18cdf73e0f79848a2283855e376"),
+   get("/brand/keep-wordmark-ivory.svg","09196987a37ae92511caaca5ec9c628d843f4455978793856e4b056e3ad660d1")]);
+  return {regular:parse(regular),italic:parse(italic),logoPath:extractWordmarkPath(new TextDecoder().decode(logo))};
+ })().catch(e=>{cached=undefined;throw e;});
+ return cached;
+}
+Deno.serve(async(req)=>{
+ const origin=req.headers.get("origin")??"";
+ const headers={"Access-Control-Allow-Origin":origins.has(origin)?origin:"https://app.mykeepcard.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
+ const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
+ if(req.method==="OPTIONS")return new Response(null,{headers});
+ if(req.method!=="POST"||(origin&&!origins.has(origin)))return reply({error:"Unsupported request."},403);
+ try{
+  const worker=req.headers.get("x-keep-email-worker");
+  if(worker){
+   const {data:allowed}=await admin.rpc("keep_email_verify_worker",{p_token:worker});
+   if(allowed!==true)return reply({error:"Unauthorized."},401);
+   const body=await req.json();
+   if(body.action!=="render-probe")return reply({error:"Invalid probe."},400);
+   const a=await assets();
+   const basic=buildEngravingSvg(savedEngravingDesign(null,"basic"),a);
+   const signature=buildEngravingSvg(TEST_CARD,a);
+   return reply({ok:true,basicSha256:await sha(new TextEncoder().encode(basic.svg)),signatureSha256:await sha(new TextEncoder().encode(signature.svg))});
+  }
+  const token=req.headers.get("authorization")?.replace(/^Bearer /,"");
+  if(!token)return reply({error:"Sign in first."},401);
+  const {data:{user},error}=await admin.auth.getUser(token);
+  if(error||!user?.email_confirmed_at)return reply({error:"Sign in with a verified email."},401);
+  const body=await req.json();
+  if(body.action==="return"){
+   const actor=createClient(endpoint,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
+   const {data:permitted}=await actor.rpc("keep_is_admin");
+   if(!permitted||!uuid(body.purchaseId))return reply({error:"Operator access required."},403);
+   const {error:failure}=await admin.rpc("keep_return_production",{p_purchase:body.purchaseId});
+   return failure?reply({error:"Production has started or the order is no longer eligible."},409):reply({returned:true});
+  }
+  if(!uuid(body.keepId)||!["preview","approve"].includes(body.action))return reply({error:"Invalid production request."},400);
+  const {data:k,error:ke}=await admin.from("keeps").select("id,status,published_at,published_project").eq("id",body.keepId).eq("owner_id",user.id).maybeSingle();
+  if(ke||!k)return reply({error:"Keep not found."},404);
+  const {data:p,error:pe}=await admin.from("keep_purchases").select("*").eq("keep_id",k.id).eq("owner_id",user.id).maybeSingle();
+  if(pe)throw pe;
+  if(!p)return body.action==="preview"?reply({classification:"internal_test"}):reply({error:"A verified purchase is required."},402);
+  if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith("cs_live_"))return reply({error:"Verified live purchase required."},402);
+  const {data:f,error:fe}=await admin.from("keep_fulfillment").select("*").eq("purchase_id",p.id).single();
+  if(fe||!f)throw new Error("Fulfillment record missing.");
+  const shipping={name:f.shipping_name,address1:f.shipping_address1,address2:f.shipping_address2,city:f.shipping_city,region:f.shipping_region,postalCode:f.shipping_postal_code,country:f.shipping_country};
+  if(["approved","in_production","shipped"].includes(p.status)&&f.approved_revision)
+   return reply({classification:"production_approved",revision:f.approved_revision,shipping,approved:true});
+  if(p.status!=="reserved"||f.issue_flag||k.status!=="ready"||!k.published_at||!k.published_project)return reply({error:"Finish your Keep or contact support before production."},409);
+  const parsed=manifestSchema.safeParse(k.published_project);
+  if(!parsed.success)return reply({error:"The saved film needs review. Save it again from the editor."},409);
+  const project=parsed.data;
+  if(project.keepOrder?.tier!==p.package_tier||f.package_tier!==p.package_tier)return reply({error:"Save your Keep with its current purchased package."},409);
+  let paths:string[];try{paths=ownedPaths(project,user.id,k.id);}catch{return reply({error:"The saved film is incomplete."},409);}
+  const {data:media,error:me}=await admin.storage.from("keep-media").createSignedUrls(paths,60);
+  if(me||!media||media.some(m=>m.error||!m.signedUrl))return reply({error:"A saved recording or memory is missing. Return to the editor."},409);
+  const main=p.package_tier!=="basic"||p.basic_engraving_upgrade===true;
+  const extraLogo=f.extra_logo_cards??0,extraEngraved=f.extra_engraved_cards??0;
+  if(f.included_card_engraved!==main||!Number.isInteger(extraLogo)||!Number.isInteger(extraEngraved)||extraLogo<0||extraEngraved<0||1+extraLogo+extraEngraved!==f.card_count||(!main&&extraEngraved))throw new Error("Card quantities do not match verified purchase.");
+  const a=await assets();
+  const variants=[{variant:"basic" as const,quantity:(main?0:1)+extraLogo},{variant:"signature" as const,quantity:(main?1:0)+extraEngraved}];
+  const artworks=variants.filter(v=>v.quantity>0).map(v=>{const design=savedEngravingDesign(project,v.variant);return {design,quantity:v.quantity,artwork:buildEngravingSvg(design,a)};});
+  const digest=await sha(new TextEncoder().encode(JSON.stringify({revision:k.published_at,artworks,shipping})));
+  if(body.action==="preview")return reply({classification:"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
+  if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
+  const {error:approval}=await admin.rpc("keep_approve_production",{p_purchase:p.id,p_owner:user.id,p_revision:k.published_at,p_artworks:artworks,p_shipping:shipping});
+  if(approval)return reply({error:"Approval could not be saved. Check your package, shipping and pending upgrades, then retry."},409);
+  return reply({classification:"production_approved",revision:k.published_at,shipping,approved:true});
+ }catch(e){console.error("Keep production:",e instanceof Error?e.message:"request failed");return reply({error:"Production artwork could not be verified. Please try again or contact Keep support."},503);}
+});

@@ -44,36 +44,6 @@ async function ownerStatus(userId:string,ids:string[]) {
 }
 // Only a confirmed delivery event may send an email. A transactional state
 // claim prevents two operators or repeated requests from sending twice.
-async function sendDeliveryEmail(event:DeliveryEvent, ownerId:string, recipientName:string|null) {
-  if(!emailRetryable(event.email_state)) return event.email_state;
-  const claim=ensure(await admin.from("keep_delivery_events").update({email_state:"sending",email_attempted_at:new Date().toISOString()})
-    .eq("purchase_id",event.purchase_id).in("email_state",["pending","failed","unconfigured"]).select("purchase_id").maybeSingle());
-  if(!claim) return (ensure(await admin.from("keep_delivery_events").select("email_state").eq("purchase_id",event.purchase_id).single())).email_state as EmailState;
-  let state:EmailState="failed";
-  let accepted=false;
-  try {
-    const key=Deno.env.get("RESEND_API_KEY"), from=Deno.env.get("KEEP_EMAIL_FROM");
-    if(!key||!from) state="unconfigured";
-    else {
-      const {data:{user},error}=await admin.auth.admin.getUserById(ownerId);
-      if(error||!user?.email||!user.email_confirmed_at) state="failed";
-      else {
-        try {
-          const response=await fetch("https://api.resend.com/emails",{
-            method:"POST",signal:AbortSignal.timeout(15_000),
-            headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json","Idempotency-Key":"keep-delivery/"+event.purchase_id},
-            body:JSON.stringify({from,to:[user.email],...deliveryEmail(recipientName)}),
-          });
-          if(response.ok){accepted=true;state="sent";}
-          // An uncertain network/provider response must not lead to blind resends.
-          else state=response.status>=500||response.status===409?"unknown":"failed";
-        }catch{state="unknown";}
-      }
-    }
-  }catch{state="failed";}
-  ensure(await admin.from("keep_delivery_events").update({email_state:state,email_sent_at:accepted?new Date().toISOString():null}).eq("purchase_id",event.purchase_id).eq("email_state","sending"));
-  return state;
-}
 
 const prefsTable = "keep_notification_preferences";
 const emailConfigured = () => !!(Deno.env.get("RESEND_API_KEY") && Deno.env.get("KEEP_EMAIL_FROM"));
@@ -234,7 +204,7 @@ Deno.serve(async(req:Request)=>{
       const list=ensure(await admin.from("keep_fulfillment").select("purchase_id,order_reference,recipient_name,shipping_carrier,tracking_number,shipped,keep_purchases!inner(id,keep_id,owner_id,status,shipped_at)").eq("shipped",true).not("keep_purchases.status","in","(refunded,cancelled)").order("updated_at",{ascending:false}).limit(100))??[];
       const ids=list.map(f=>f.purchase_id);
       const events=ids.length ? ensure(await admin.from("keep_delivery_events").select("purchase_id,delivered_at,email_state,email_sent_at").in("purchase_id",ids))??[] : [];
-      return reply({emailConfigured:!!(Deno.env.get("RESEND_API_KEY")&&Deno.env.get("KEEP_EMAIL_FROM")),shipments:list.map(f=>{
+      return reply({emailConfigured:false,shipments:list.map(f=>{
         const purchase=Array.isArray(f.keep_purchases)?f.keep_purchases[0]:f.keep_purchases;
         return {purchaseId:f.purchase_id,orderReference:f.order_reference,recipientName:f.recipient_name,carrier:f.shipping_carrier,tracking:f.tracking_number,shippedAt:purchase?.shipped_at??null,canConfirm:canConfirmDelivery(f,purchase),delivery:events.find(e=>e.purchase_id===f.purchase_id)??null};
       })});
@@ -258,7 +228,7 @@ Deno.serve(async(req:Request)=>{
       } else return reply({delivery:event}); // confirmation is immutable and cannot resend email
     }else if(!event) return fail("Delivery has not been confirmed",409);
     if(event.keep_id!==keep.id) return fail("Order association changed",409);
-    await sendDeliveryEmail(event,purchase.owner_id,keep.recipient_name);
+    // Delivery confirmation is recorded internally; no customer email is sent.
     return reply({delivery:ensure(await admin.from("keep_delivery_events").select("*").eq("purchase_id",purchase.id).single())});
   }catch{
     return fail("Gift updates could not be completed. Please retry or check the order status.",503);

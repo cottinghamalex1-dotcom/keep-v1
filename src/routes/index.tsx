@@ -203,6 +203,7 @@ function KeepApp() {
     const order=result.purchase;
     if(!order||order.pricing_version!==KEEP_CATALOG_VERSION)return p;
     if(!["reserved","approved","in_production","shipped"].includes(order.status))throw new Error("Your Keep purchase needs attention. Contact Keep support.");
+    if(["approved","in_production","shipped"].includes(order.status)){window.location.replace(keepCheckoutPath(p.publicationId));throw new Error("This Keep is approved for production.");}
     setPaidTier(true);
     return {...applyTier(order.package_tier,p),keepOrder:{...selectedKeepOrder(order.package_tier),extraCards:order.extra_logo_cards+order.extra_engraved_cards}};
   };
@@ -498,6 +499,12 @@ function KeepApp() {
           // A new creation never needs to download or modify an existing Keep.
           if (!session) { window.location.replace(keepSignInPath(window.location.search)); return; }
           const checkoutId=new URLSearchParams(window.location.search).get("session_id");
+          if(!checkoutId){
+            const response=await fetch("https://lwkzhpwugtosbidxvdcr.supabase.co/rest/v1/rpc/keep_creation_access",{method:"POST",headers:{apikey:"sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi",Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:"{}"});
+            if(!response.ok)throw new Error("Could not verify creation access. Please try again.");
+            const access=await response.json();
+            if(access.requirePayment&&!access.internalTest){window.location.replace("/app");return;}
+          }
           let created:KeepProject={...newProject(),draftOwnerId:session.user.id,publicationId:crypto.randomUUID(),active:true,stage:"tier"};
           if(checkoutId){
             if(!validCheckoutId(checkoutId))throw new Error("This checkout receipt is invalid.");

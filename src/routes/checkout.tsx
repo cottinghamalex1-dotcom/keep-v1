@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Download, Loader2, PenLine, Play, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { ownerPublicationRequest, ownerViewingPath } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
-import { loadCheckoutKeep, type CheckoutKeep } from "@/lib/keep-checkout";
+import { loadCheckoutKeep, productionRequest, type CheckoutKeep, type ProductionPreview } from "@/lib/keep-checkout";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
 
 export const Route = createFileRoute("/checkout")({
@@ -46,6 +46,17 @@ function CheckoutRoute() {
 
 export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: CheckoutKeep; promptContributors?:boolean }) {
   const name = keep.recipient_name?.trim();
+  const [production,setProduction]=useState(keep.production);
+  const [consent,setConsent]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const approve=async()=>{
+    if(!consent||!production||busy)return;
+    setBusy(true);setError("");
+    try{setProduction(await productionRequest(keep.id,"approve",production));}
+    catch(e){setError(e instanceof Error?e.message:"Could not approve production.");}
+    finally{setBusy(false);}
+  };
   return <section aria-labelledby="keep-completion-heading" className="space-y-7">
     <header className="mx-auto max-w-md text-center">
       <div role="status" className="mb-4 inline-flex items-center gap-2 text-[10px] font-medium uppercase tracking-[.21em] text-[#625c51]">
@@ -69,18 +80,31 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
       </a>
     </div>
 
+    {production?.classification==="published_customer" && <div className="space-y-4 rounded-2xl border border-border p-5">
+      <p className="text-xs uppercase tracking-widest text-muted-foreground">Final review</p>
+      <h2 className="font-display text-3xl">Approve your card and film</h2>
+      <p className="text-sm">Watch your film above and check each engraving below. Once approved, your Keep is locked for manufacturing. Contact support if you need a change.</p>
+      {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="text-sm">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"}</p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
+      {production.shipping&&<div className="rounded-xl bg-muted p-4 text-sm"><strong>Shipping to</strong><p>{production.shipping.name}</p><p>{production.shipping.address1} {production.shipping.address2}</p><p>{production.shipping.city}, {production.shipping.region} {production.shipping.postalCode}</p><p>{production.shipping.country}</p><p className="mt-2 text-xs">Contact support if anything needs correcting.</p></div>}
+      <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1"/>I have reviewed the film, exact card text, quantities and shipping address and approve this Keep for production.</label>
+      {error&&<p role="alert" className="text-sm text-[#8c443a]">{error}</p>}
+      <button type="button" className="keep-premium-action w-full min-h-12 text-sm disabled:opacity-50" disabled={!consent||busy} onClick={()=>void approve()}>{busy?"Saving approval…":"Approve & send to production"}</button>
+    </div>}
+    {production?.approved&&<div className="rounded-2xl border border-border p-5" role="status"><h2 className="font-display text-2xl">Sent to production</h2><p className="mt-2 text-sm">Your approved artwork has been saved. We’ll email you when your physical Keep ships.</p></div>}
+    {production?.classification==="internal_test"&&<p className="rounded-xl border border-border p-3 text-xs">Internal / preview Keep — not a purchased production order.</p>}
     <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />
 
     <nav aria-label="Manage your finished Keep" className="border-t border-border/70 pt-3">
       <p className="mb-2 text-[10px] font-medium uppercase tracking-[.2em] text-muted-foreground">Make it yours</p>
-      <a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 items-center gap-3 border-b border-border/60 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+      {!production?.approved&&<><a href={keepFinalTouchesPath(keep.id)} className="flex min-h-14 items-center gap-3 border-b border-border/60 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
         <PenLine className="size-[18px] shrink-0 text-[#706456]" aria-hidden="true" />
         <span className="min-w-0 flex-1">Edit opening, closing &amp; card</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </a>
       <a href={`/?edit=${encodeURIComponent(keep.id)}`} className="flex min-h-14 items-center gap-3 py-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2">
         <SlidersHorizontal className="size-[18px] shrink-0 text-[#706456]" aria-hidden="true" /><span className="min-w-0 flex-1">Back to editor</span><ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </a>
+      </>}
       <a href="/app" className="mt-4 flex min-h-12 items-center justify-center rounded-xl border border-border text-sm font-medium transition-colors hover:bg-white/50 focus-visible:outline-2 focus-visible:outline-offset-2">My Keeps</a>
     </nav>
     <p className="text-center font-display text-lg italic text-muted-foreground">Some things are worth keeping.</p>

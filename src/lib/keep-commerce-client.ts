@@ -38,6 +38,7 @@ export type Fulfillment = {
   shipping_postal_code: string | null;
   shipping_country: string | null;
   engraving_approved: boolean;
+  approved_revision?: string | null;
   artwork_reviewed_at?: string | null; artwork_revision?: string | null;
   card_quality_checked?: boolean;
   parcel_weight_oz?: number | null; parcel_length_in?: number | null;
@@ -117,7 +118,7 @@ export async function listAdminDirectory(section: AdminDirectorySection, offset:
 export async function listOwnPurchases(session: KeepSession): Promise<Purchase[]> {
   await keepCommerceRequest<number>("/rest/v1/rpc/keep_claim_purchases", session, { method: "POST", body: "{}" });
   return keepCommerceRequest<Purchase[]>(
-    "/rest/v1/keep_purchases?select=id,shopify_order_id,purchaser_email,keep_id,status,paid_at,created_at,basic_engraving_upgrade,package_tier,stripe_total_cents&owner_id=eq." +
+    "/rest/v1/keep_purchases?select=id,shopify_order_id,purchaser_email,keep_id,status,paid_at,created_at,basic_engraving_upgrade,package_tier,stripe_total_cents,stripe_checkout_session_id&owner_id=eq." +
     encodeURIComponent(session.user.id) + "&order=created_at.desc", session,
   );
 }

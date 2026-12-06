@@ -12,7 +12,7 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const STRIPE_WEBHOOK_SECRET = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
+const LEGACY_STRIPE_WEBHOOK_SECRET = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
 // Fail closed. Test purchases require an explicit opt-in and a Stripe test-mode key.
 // Live customer collection additionally requires a separate production enable flag.
 const CATALOG_VERSION = "2026-12-02";
@@ -41,6 +41,12 @@ const reply = (req: Request, data: unknown, status = 200) => Response.json(data,
 const admin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
   : null;
+async function webhookSecret(){
+  if(!admin)return "";
+  const {data,error}=await admin.rpc("keep_stripe_webhook_secret");
+  if(error)throw new Error("Webhook configuration could not be read.");
+  return typeof data==="string"&&data.startsWith("whsec_")?data:LEGACY_STRIPE_WEBHOOK_SECRET;
+}
 const uuid = (v: unknown): v is string => typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const nonnegative = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
@@ -155,14 +161,19 @@ async function signedInUser(req: Request) {
 }
 async function createCheckout(req: Request, body: Record<string, unknown>) {
   if (!admin) return reply(req, { error: "Checkout service unavailable." }, 503);
-  if (!CHECKOUT_ENABLED || !STRIPE_WEBHOOK_SECRET || Deno.env.get("KEEP_STRIPE_TAX_VERIFIED") !== "true" || (/^[sr]k_live_/.test(STRIPE_SECRET_KEY) && !ALLOW_LIVE_CHARGES))
+  if (!CHECKOUT_ENABLED || !(await webhookSecret()) || Deno.env.get("KEEP_STRIPE_TAX_VERIFIED") !== "true" || (/^[sr]k_live_/.test(STRIPE_SECRET_KEY) && !ALLOW_LIVE_CHARGES))
     return reply(req, { error: "Secure checkout is not enabled for this environment." }, 503);
   if (!/^[sr]k_(test|live)_/.test(STRIPE_SECRET_KEY)) return reply(req, { error: "Secure checkout is being finalized." }, 503);
+  if(!STRIPE_SECRET_KEY.includes("_live_"))return reply(req,{error:"Test payments must use an isolated test database."},503);
   const cart = cartFrom(body);
   if (!cart) return reply(req, { error: "Please review your package, voices and card quantities." }, 400);
   const configured = prices(cart.version);
   const items = cartItems(cart);
   if (items.some(item => !configured[item.key])) return reply(req, { error: "Stripe price configuration is incomplete." }, 503);
+  for (const item of items) {
+    const price=await stripe("/prices/"+encodeURIComponent(configured[item.key]));
+    if(!price.active||price.unit_amount!==decemberValues[item.key as keyof typeof decemberValues]||price.currency!=="usd"||price.tax_behavior!=="exclusive"||price.livemode!==true)return reply(req,{error:"Current pricing is unavailable."},503);
+  }
   const user = await signedInUser(req);
   const form = new URLSearchParams();
   form.set("mode", "payment");
@@ -191,7 +202,7 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
     engraving_upgrade: String(cart.engravingUpgrade),
     expected_subtotal_cents: String(subtotal(cart)),
   };
-  Object.entries(metadata).forEach(([key, value]) => form.set("metadata[" + key + "]", value));
+  Object.entries(metadata).forEach(([key, value]) => {form.set("metadata[" + key + "]", value);form.set("payment_intent_data[metadata][" + key + "]", value);});
   const checkoutId = uuid(body.checkoutIntentId) ? body.checkoutIntentId : crypto.randomUUID();
   // Retries with the same intent do not create extra checkout sessions.
   const session = await stripe("/checkout/sessions", {
@@ -206,9 +217,11 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
 async function validatedPaidSession(sessionId: string) {
   if (!/^cs_(test_|live_)[A-Za-z0-9]+$/.test(sessionId)) throw new Error("Invalid Stripe session.");
   const session = await stripe("/checkout/sessions/" + encodeURIComponent(sessionId));
+  if(session.livemode!==STRIPE_SECRET_KEY.includes("_live_") || !session.livemode) return null;
   if (session.payment_status !== "paid" || session.mode !== "payment" ||
       session.metadata?.keep_source !== "keep-v1") return null;
   const metadata = session.metadata ?? {};
+  if(metadata.pricing_version!==CATALOG_VERSION || session.payment_link || metadata.checkout_kind==="payment_link") return null;
   const version=metadata.pricing_version===CATALOG_VERSION?CATALOG_VERSION:"2026-11-19";
   const configured=prices(version);
   const lineItems=await stripe("/checkout/sessions/"+encodeURIComponent(session.id)+"/line_items?limit=100");
@@ -226,20 +239,27 @@ async function validatedPaidSession(sessionId: string) {
   const expected=cartItems(cart).map(x=>({id:configured[x.key],quantity:x.quantity}));
   if(expected.some(x=>!x.id)||actual.length!==expected.length||expected.some(e=>!actual.some((a:any)=>a.id===e.id&&a.quantity===e.quantity)))
     throw new Error("Stripe checkout line items do not match the Keep cart.");
+  const shipping=session.collected_information?.shipping_details??session.shipping_details;
+  if(!shipping?.name||!shipping.address?.line1||!shipping.address?.city||!shipping.address?.state||!shipping.address?.postal_code||shipping.address?.country!=="US") throw new Error("Paid session missing complete shipping.");
+  const discount=session.total_details?.amount_discount??0,tax=session.total_details?.amount_tax??0;
+  if(!Number.isInteger(discount)||discount<0||discount>subtotal(cart)||!Number.isInteger(tax)||tax<0||session.amount_total!==subtotal(cart)-discount+tax)throw new Error("Paid total mismatch.");
+  if(typeof session.payment_intent!=="string")throw new Error("Paid session missing payment identity.");
+  const intent=await stripe("/payment_intents/"+encodeURIComponent(session.payment_intent)+"?expand[]=latest_charge");
+  if(intent.status!=="succeeded"||!intent.latest_charge||intent.latest_charge.amount_refunded>0||intent.latest_charge.disputed)return null;
   const email = String(session.customer_details?.email ?? "").trim().toLowerCase();
   if (!email || !email.includes("@")) throw new Error("Customer email missing from paid session.");
-  return { session, cart, email };
+  return { session, cart, email, paidAt:new Date((intent.latest_charge.created??Math.floor(Date.now()/1000))*1000).toISOString() };
 }
 async function recordVerifiedPayment(verified: NonNullable<Awaited<ReturnType<typeof validatedPaidSession>>>) {
   if (!admin) throw new Error("Order database unavailable.");
-  const { session, cart, email } = verified;
+  const { session, cart, email, paidAt } = verified;
   const shipping = session.collected_information?.shipping_details ?? session.shipping_details ?? {};
   const entries = {
     shopify_order_id: "stripe:" + session.id, // legacy non-null identity columns; Stripe ID also stored below
     shopify_line_item_id: "base",
     shopify_variant_id: "stripe:" + prices(cart.version)[cart.tier],
     pricing_version: cart.version===CATALOG_VERSION?CATALOG_VERSION:null,
-    unit_index: 0, purchaser_email: email, paid_at: new Date((session.created ?? Math.floor(Date.now() / 1000)) * 1000).toISOString(),
+    unit_index: 0, purchaser_email: email, paid_at: paidAt,
     status: "paid", stripe_checkout_session_id: session.id,
     stripe_payment_intent_id: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null,
     package_tier: cart.tier, included_card_count: 1 + cart.extraCards,
@@ -287,24 +307,10 @@ async function reserveVerifiedKeep(req: Request, body: Record<string, unknown>) 
     return reply(req, { reserved: true,keepId:purchase.keep_id||body.keepId });
   if (purchase.status !== "paid" || purchase.keep_id || (purchase.owner_id && purchase.owner_id!==user.id))
     return reply(req, { error: "This purchase is already associated with another Keep." }, 409);
-  const { data: existing, error: keepError } = await admin.from("keeps")
-    .select("id,owner_id,status").eq("id", body.keepId).maybeSingle();
-  if (keepError) return reply(req, { error: "Could not validate your Keep." }, 503);
-  if (existing && (existing.owner_id !== user.id || existing.status !== "draft"))
-    return reply(req, { error: "This Keep cannot accept a new purchase." }, 409);
-  if (!existing) {
-    const { error: createError } = await admin.from("keeps").insert({
-      id: body.keepId, owner_id: user.id, recipient_name: "", status: "draft",
-      ...(verified.cart.version===CATALOG_VERSION?{draft_project:{active:true,publicationId:body.keepId,draftOwnerId:user.id,stage:"recipient",draftRevision:crypto.randomUUID(),draftSavedAt:Date.now(),keepOrder:{tier:verified.cart.tier,extraCards:verified.cart.extraCards,extraCardStyle:verified.cart.tier==="basic"?"classic":"engraved",engravingUpgrade:false,pricingVersion:CATALOG_VERSION}}}:{}),
-    });
-    if (createError) return reply(req, { error: "Could not initialize your Keep." }, 409);
-  }
-  const { data, error } = await admin.from("keep_purchases")
-    .update({ owner_id: user.id, keep_id: body.keepId, status: "reserved", updated_at: new Date().toISOString() })
-    .eq("id", purchase.id).eq("status", "paid").is("keep_id", null).or("owner_id.is.null,owner_id.eq."+user.id)
-    .select("id").maybeSingle();
-  if (error || !data) return reply(req, { error: "The payment couldn't be reserved. Please retry." }, 409);
-  return reply(req, { reserved: true,keepId:body.keepId });
+  const draft={active:true,publicationId:body.keepId,draftOwnerId:user.id,stage:"recipient",draftRevision:crypto.randomUUID(),draftSavedAt:Date.now(),keepOrder:{tier:verified.cart.tier,extraCards:verified.cart.extraCards,extraCardStyle:verified.cart.tier==="basic"?"classic":"engraved",engravingUpgrade:false,pricingVersion:CATALOG_VERSION}};
+  const {data,error}=await admin.rpc("keep_reserve_paid_keep",{p_purchase:purchase.id,p_owner:user.id,p_keep:body.keepId,p_draft:draft});
+  if(error||!data)return reply(req,{error:"The payment couldn't be reserved. Please retry."},409);
+  return reply(req,{reserved:true,keepId:data});
 }
 // Current-catalog upgrades have their own attempt and payment identity so
 // Basic -> Signature -> Deluxe can settle without creating a second base order.
@@ -317,7 +323,7 @@ function upgradePrice(from:string,to:string){
  const key=from+":"+to;const config=upgradePrices[key];if(!config)return null;
  return {...config,price:Deno.env.get("STRIPE_PRICE_"+from.toUpperCase()+"_"+to.toUpperCase()+"_20261202")||(/^[sr]k_test_/.test(STRIPE_SECRET_KEY)?"":config.price)};
 }
-async function reconcileTierUpgrade(sessionId:string){
+async function reconcileTierUpgrade(sessionId:string,failed=false){
  if(!admin)return;
  const session=await stripe("/checkout/sessions/"+encodeURIComponent(sessionId));
  const meta=session.metadata??{};
@@ -325,7 +331,7 @@ async function reconcileTierUpgrade(sessionId:string){
  const {data:a,error}=await admin.from("keep_tier_upgrades").select("*").eq("id",meta.attempt_id).maybeSingle();
  if(error||!a||a.purchase_id!==meta.purchase_id||(a.stripe_session_id&&a.stripe_session_id!==session.id))throw new Error("Upgrade identity mismatch.");
  if(a.state==="paid")return;
- if(session.status==="expired"&&session.payment_status!=="paid"){
+ if((failed||session.status==="expired")&&session.payment_status!=="paid"){
   await admin.from("keep_tier_upgrades").update({state:"expired",stripe_session_id:session.id}).eq("id",a.id).eq("state","pending");return;
  }
  if(session.payment_status!=="paid")return;
@@ -340,7 +346,7 @@ async function reconcileTierUpgrade(sessionId:string){
 async function startTierUpgrade(req:Request,body:Record<string,unknown>){
  const user=await signedInUser(req);
  if(!admin||!user||!uuid(body.keepId)||!isTier(body.target))return reply(req,{error:"Invalid upgrade request."},400);
- if(!CHECKOUT_ENABLED||Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")!=="true"||Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")!=="true"||!STRIPE_WEBHOOK_SECRET||(/^[sr]k_live_/.test(STRIPE_SECRET_KEY)&&!ALLOW_LIVE_CHARGES))
+ if(!STRIPE_SECRET_KEY.includes("_live_")||!CHECKOUT_ENABLED||Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")!=="true"||Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")!=="true"||!(await webhookSecret())||(/^[sr]k_live_/.test(STRIPE_SECRET_KEY)&&!ALLOW_LIVE_CHARGES))
   return reply(req,{error:"Secure upgrades are not yet enabled. Your current package is unchanged."},503);
  const {data:purchase,error}=await admin.from("keep_purchases").select("*").eq("keep_id",body.keepId).eq("owner_id",user.id).maybeSingle();
  if(error||!purchase||purchase.pricing_version!==CATALOG_VERSION||purchase.status!=="reserved")return reply(req,{error:"This purchase is not eligible for an upgrade."},409);
@@ -386,78 +392,50 @@ async function keepEntitlement(req:Request,body:Record<string,unknown>){
  }
  return reply(req,{purchase:data??null});
 }
-async function approvePaidKeep(req: Request, body: Record<string, unknown>) {
-  if (!admin || !uuid(body.keepId)) return reply(req, { error: "Invalid Keep approval." }, 400);
-  const user = await signedInUser(req);
-  if (!user?.email_confirmed_at || !user.email) return reply(req, { error: "Sign in to approve your Keep." }, 401);
-  const { data: keep, error: keepError } = await admin.from("keeps")
-    .select("id,owner_id,status,published_at,published_project")
-    .eq("id", body.keepId).eq("owner_id", user.id).maybeSingle();
-  if (keepError || !keep || keep.status !== "ready" || !keep.published_at)
-    return reply(req, { error: "Finish and publish your Keep before approving production." }, 409);
-  const { data: paid, error: purchaseError } = await admin.from("keep_purchases")
-    .select("id,status,package_tier,voice_count,extra_logo_cards,extra_engraved_cards,basic_engraving_upgrade,purchaser_email")
-    .eq("keep_id", keep.id).eq("owner_id", user.id).not("stripe_checkout_session_id", "is", null).maybeSingle();
-  if (purchaseError || !paid || paid.purchaser_email !== user.email.toLowerCase() ||
-      !["reserved", "approved"].includes(paid.status))
-    return reply(req, { error: "Your verified payment couldn't be matched to this Keep." }, 402);
-  const project = keep.published_project ?? {};
-  const order = project.keepOrder ?? {};
-  const voices = project.voiceMode === "together" ? (project.contributors?.length ?? 2) : 1;
-  const extraCards = Number(order.extraCards ?? 0);
-  const engravedExtras = order.extraCardStyle === "engraved" ? extraCards : 0;
-  const logoExtras = extraCards - engravedExtras;
-  if (order.tier !== paid.package_tier || voices > paid.voice_count ||
-      engravedExtras > paid.extra_engraved_cards || logoExtras > paid.extra_logo_cards ||
-      (order.tier === "basic" && !!order.engravingUpgrade && !paid.basic_engraving_upgrade))
-    return reply(req, { error: "The finished Keep includes upgrades not covered by your payment." }, 409);
-  if (paid.status === "reserved") {
-    const { error: approvalError } = await admin.from("keep_purchases")
-      .update({ status: "approved", approved_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", paid.id).eq("status", "reserved");
-    if (approvalError) return reply(req, { error: "Couldn't approve production." }, 503);
-  }
-  const { error: fulfillmentError } = await admin.from("keep_fulfillment")
-    .update({ engraving_approved: true, updated_at: new Date().toISOString() }).eq("purchase_id", paid.id);
-  if (fulfillmentError) return reply(req, { error: "Couldn't approve fulfillment." }, 503);
-  return reply(req, { approved: true });
-}
 async function signatureIsValid(raw: string, header: string) {
-  if (!STRIPE_WEBHOOK_SECRET || !header) return false;
-  const parts = Object.fromEntries(header.split(",").map(x => x.split("=", 2)));
-  const timestamp = Number(parts.t);
-  if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300 || !parts.v1) return false;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(STRIPE_WEBHOOK_SECRET),
+  const secret=await webhookSecret();
+  if (!secret || !header) return false;
+  const parts = header.split(",").map(x=>x.trim().split("=",2));
+  const signatures=parts.filter(([k,v])=>k==="v1"&&/^[a-f0-9]{64}$/.test(v)).map(([,v])=>v);
+  const timestamp = Number(parts.find(([k])=>k==="t")?.[1]);
+  if (!Number.isFinite(timestamp) || Math.abs(Date.now() / 1000 - timestamp) > 300 || !signatures.length) return false;
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret),
     { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const signed = new Uint8Array(await crypto.subtle.sign("HMAC", key,
     new TextEncoder().encode(String(timestamp) + "." + raw)));
   const hex = Array.from(signed, b => b.toString(16).padStart(2, "0")).join("");
   // Compare fixed-length hex bytes without early termination.
   const a = new TextEncoder().encode(hex);
-  const b = new TextEncoder().encode(parts.v1);
-  let diff = a.length ^ b.length;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
-  return diff === 0;
+  return signatures.some(signature=>{
+    const b=new TextEncoder().encode(signature);let diff=a.length^b.length;
+    for(let i=0;i<a.length;i++)diff|=a[i]^(b[i]??0);
+    return diff===0;
+  });
 }
 async function receiveWebhook(req: Request) {
-  if (!STRIPE_WEBHOOK_SECRET || !admin) return reply(req, { error: "Webhook not configured." }, 503);
+  if (!(await webhookSecret()) || !admin) return reply(req, { error: "Webhook not configured." }, 503);
   const raw = await req.text();
   if (raw.length > 500_000) return reply(req, { error: "Webhook too large." }, 413);
   if (!(await signatureIsValid(raw, req.headers.get("stripe-signature") ?? "")))
     return reply(req, { error: "Invalid webhook signature." }, 400);
   const event = JSON.parse(raw);
+  if(event.livemode!==true || !STRIPE_SECRET_KEY.includes("_live_"))return reply(req,{received:true,ignored:true});
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const sessionId = event.data?.object?.id;
     if(event.data?.object?.metadata?.keep_action==="tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
+    if(event.data?.object?.metadata?.keep_source!=="keep-v1")return reply(req,{received:true,ignored:true});
     const paid = await validatedPaidSession(sessionId);
     if (paid) await recordVerifiedPayment(paid);
   } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action==="tier_upgrade") {
-    await reconcileTierUpgrade(event.data.object.id);
-  } else if (event.type === "charge.refunded" && event.data?.object?.refunded === true) {
+    await reconcileTierUpgrade(event.data.object.id,event.type==="checkout.session.async_payment_failed");
+  } else if (["charge.refunded","charge.dispute.created"].includes(event.type)) {
     const paymentIntent = event.data?.object?.payment_intent;
     if (typeof paymentIntent === "string") {
-      const { error } = await admin.from("keep_purchases").update({ status: "refunded", updated_at: new Date().toISOString() })
-        .eq("stripe_payment_intent_id", paymentIntent).in("status", ["paid", "reserved", "approved", "in_production"]);
+      const {data:base,error:findError}=await admin.from("keep_purchases").select("id").eq("stripe_payment_intent_id",paymentIntent).maybeSingle();
+      if(findError)throw findError;
+      if(base){const {error:hold}=await admin.from("keep_fulfillment").update({issue_flag:true}).eq("purchase_id",base.id);if(hold)throw hold;}
+      const { error } = event.type==="charge.refunded"&&event.data?.object?.refunded===true ? await admin.from("keep_purchases").update({ status: "refunded", updated_at: new Date().toISOString() })
+        .eq("stripe_payment_intent_id", paymentIntent).in("status", ["paid", "reserved", "approved", "in_production"]) : {error:null};
       if (error) throw new Error("Could not update refunded order.");
       const {data:attempt}=await admin.from("keep_tier_upgrades").select("purchase_id").eq("stripe_payment_intent_id",paymentIntent).maybeSingle();
       if(attempt){await admin.from("keep_fulfillment").update({issue_flag:true}).eq("purchase_id",attempt.purchase_id);}
@@ -475,12 +453,13 @@ Deno.serve(async req => {
     const origin = req.headers.get("origin");
     if (origin && !allow.has(origin)) return reply(req, { error: "Invalid checkout origin." }, 403);
     const body = await req.json();
+    if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&await webhookSecret()&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true"),pricingVersion:CATALOG_VERSION});
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
     if (body?.action === "reserve") return await reserveVerifiedKeep(req, body);
     if (body?.action === "tier-upgrade") return await startTierUpgrade(req,body);
     if (body?.action === "entitlement") return await keepEntitlement(req,body);
-    if (body?.action === "approve") return await approvePaidKeep(req, body);
+    if (body?.action === "approve") return reply(req,{error:"Review and approve the exact artwork in your finished Keep."},409);
     return reply(req, { error: "Invalid checkout action." }, 400);
   } catch (e) {
     console.error("Keep Stripe commerce error:", e instanceof Error ? e.message : "unknown");

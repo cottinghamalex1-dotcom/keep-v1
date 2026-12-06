@@ -1,0 +1,43 @@
+-- Rollback-only production-schema smoke test, using NO real payment, no private
+-- media, and an existing verified operator's ID only for a synthetic FK.
+do $$
+declare owner uuid; p uuid:=gen_random_uuid(); k uuid:=gen_random_uuid(); reserved uuid;
+ rev timestamptz:=clock_timestamp(); ac jsonb:='[{"quantity":1,"design":{"variant":"basic"},"artwork":{"svg":"<svg/>"}}]';
+ address jsonb:='{"name":"Release test","address1":"1 Test Lane","address2":null,"city":"Test","region":"MI","postalCode":"49000","country":"US"}';
+begin
+ select u.id into owner from auth.users u join keep_private.admin_allowlist a on a.email=lower(u.email) where u.email_confirmed_at is not null limit 1;
+ if owner is null then raise exception 'No test operator'; end if;
+ begin
+ insert into public.keep_purchases(id,shopify_order_id,shopify_line_item_id,unit_index,shopify_variant_id,purchaser_email,paid_at,status,stripe_checkout_session_id,stripe_payment_intent_id,package_tier,included_card_count,stripe_shipping_details,pricing_version)
+ values(p,'release-test:'||p,'base',0,'stripe:release-test','release-test@example.invalid',now(),'paid','cs_live_release_test_'||replace(p::text,'-',''),'pi_release_test_'||replace(p::text,'-',''),'basic',1,'{"name":"Release test","address":{"line1":"1 Test Lane","city":"Test","state":"MI","postal_code":"49000","country":"US"}}','2026-12-02');
+ if not exists(select 1 from public.keep_fulfillment where purchase_id=p and card_count=1 and shipping_region='MI') then raise exception 'Fulfillment did not create'; end if;
+ if (select count(*) from keep_private.email_outbox where reference=p::text and kind in ('purchase','order_paid'))<>2 then raise exception 'Payment email count wrong'; end if;
+ if not exists(select 1 from keep_private.email_outbox where reference=p::text and kind='order_paid' and recipient is not null) then raise exception 'Operator recipient missing'; end if;
+ reserved:=public.keep_reserve_paid_keep(p,owner,k,'{"stage":"recipient","active":true}'::jsonb);
+ if reserved<>k or public.keep_reserve_paid_keep(p,owner,gen_random_uuid(),'{}')<>k then raise exception 'Reservation not idempotent'; end if;
+ update public.keeps set status='ready',published_at=rev,published_project='{"keepOrder":{"tier":"basic","pricingVersion":"2026-12-02"},"voiceDuration":30,"openingMessage":"Hi"}' where id=k;
+ if not exists(select 1 from keep_private.email_outbox where reference=k::text and kind='film_ready') then raise exception 'Film ready email missing'; end if;
+ begin
+  update public.keep_purchases set status='approved' where id=p;
+  raise exception 'Direct approval unexpectedly succeeded' using errcode='ZX001';
+ exception when sqlstate 'ZX001' then raise; when others then null; end;
+ perform public.keep_approve_production(p,owner,rev,ac,address);
+ if not exists(select 1 from public.keep_production_artwork where purchase_id=p and revision=rev and artworks=ac) then raise exception 'SVG not saved'; end if;
+ if not exists(select 1 from public.keep_fulfillment where purchase_id=p and engraving_approved and approved_revision=rev) then raise exception 'Approval not saved'; end if;
+ if not exists(select 1 from keep_private.email_outbox where reference=p::text and kind='order_ready' and recipient is not null) then raise exception 'Production notification missing'; end if;
+ perform public.keep_approve_production(p,owner,rev,ac,address);
+ if (select count(*) from public.keep_production_artwork where purchase_id=p)<>1 then raise exception 'Duplicate SVG'; end if;
+ begin
+  update public.keeps set published_at=clock_timestamp() where id=k;
+  raise exception 'Production revision was editable' using errcode='ZX001';
+ exception when sqlstate 'ZX001' then raise; when others then null; end;
+ perform public.keep_return_production(p);
+ if not exists(select 1 from public.keep_purchases where id=p and status='reserved') or not exists(select 1 from public.keep_production_artwork where purchase_id=p) then raise exception 'Return failed to preserve artwork history'; end if;
+ if exists(select 1 from keep_private.email_outbox where reference in (p::text,k::text) and kind in ('creation_started','words_ready','voice_saved')) then raise exception 'Unexpected micro milestone'; end if;
+ -- All fixture modifications, including the outbox, rollback at this exception.
+ raise exception 'keep_release_test_passed' using errcode='ZX002';
+ exception when sqlstate 'ZX002' then
+  raise notice 'All rollback-only production lifecycle checks passed';
+ end;
+end $$;
+select count(*) as real_orders from public.keep_purchases;

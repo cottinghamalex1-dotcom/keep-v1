@@ -18,7 +18,7 @@ Deno.serve(async req => {
   if(error)return reply({error:'Unable to claim email jobs'},503);
   const events=(data||[]) as Event[];
   for(const event of events){
-    const message=compose(event,env('KEEP_EMAIL_FROM'),env('KEEP_SUPPORT_EMAIL'),env('KEEP_EMAIL_STAFF_FROM')||env('KEEP_EMAIL_FROM'));
+    const message=compose(event,env('KEEP_EMAIL_FROM'),env('KEEP_SUPPORT_EMAIL'),env('KEEP_EMAIL_STAFF_FROM')||env('KEEP_EMAIL_FROM'),env('KEEP_ORDER_ALERT_EMAIL'));
     let state='skipped';
     if(message){
       try{

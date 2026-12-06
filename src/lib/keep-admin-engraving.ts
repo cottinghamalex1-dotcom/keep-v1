@@ -6,14 +6,14 @@ import {
   type Purchase,
 } from "./keep-commerce-client";
 import type { KeepSession } from "./keep-cloud";
-import { savedEngravingDesign, type EngravingDesign } from "./keep-engraving-svg";
+import { savedEngravingDesign, type EngravingDesign, type Artwork } from "./keep-engraving-svg";
 import { activeTier } from "./keep-tier-limits";
 import type { KeepOrderSelection } from "./keep-pricing";
 
 export type OrderArtwork = {
   orderReference: string;
   revision: string;
-  designs: { design: EngravingDesign; quantity: number }[];
+  designs: { design: EngravingDesign; quantity: number; artwork?: Artwork }[];
 };
 
 export function cardQuantities(purchase: Purchase, row: Fulfillment) {
@@ -90,6 +90,16 @@ export async function loadOrderArtwork(
       "This legacy order has a separately authored second card. Review its artwork manually before engraving.",
     );
   if (!purchase.keep_id) throw new Error("Waiting for the creator to finish and save their Keep.");
+  if (row.approved_revision) {
+    const [snapshot] = await keepCommerceRequest<{ revision: string; keep_id: string; artworks: OrderArtwork["designs"] }[]>(
+      "/rest/v1/keep_production_artwork?select=revision,keep_id,artworks&purchase_id=eq." +
+      filter + "&revision=eq." + encodeURIComponent(row.approved_revision), session, {cache:"no-store"});
+    if (!snapshot || snapshot.keep_id !== purchase.keep_id || !snapshot.artworks.every(d=>!!d.artwork?.svg) ||
+      snapshot.artworks.reduce((sum,d)=>sum+d.quantity,0)!==row.card_count)
+      throw new Error("Approved artwork is missing. Put the order on hold and contact support.");
+    return {orderReference:row.order_reference,revision:snapshot.revision,designs:snapshot.artworks};
+  }
+  if (row.engraving_approved) throw new Error("This order has no approved artwork snapshot. Contact support before engraving.");
   const [keep] = await keepCommerceRequest<
     { id: string; published_at: string; published_project: unknown }[]
   >(
