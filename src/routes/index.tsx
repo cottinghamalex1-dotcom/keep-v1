@@ -259,6 +259,7 @@ function KeepApp() {
   const [askLastScope, setAskLastScope] = useState<"section" | "message">("section");
   const [askSuggestion, setAskSuggestion] = useState<null | { paragraphs: string[]; changedIndexes: number[]; note: string }>(null);
   const [aiBusy, setAiBusy] = useState<null | "start" | "transcribe" | "next" | "draft">(null);
+  const aiStartInFlight = useRef(false);
   const interviewViewport = useInterviewViewport(screen === "interview");
   const [interviewInputFocused, setInterviewInputFocused] = useState(false);
   const interviewAnswerRef = useRef<HTMLTextAreaElement>(null);
@@ -763,26 +764,47 @@ function KeepApp() {
     answers: list.filter((a) => a.transcript?.trim()).map((a) => ({ question: a.question, transcript: (a.transcript ?? "").trim() })),
   });
   const runAi = async (kind: "start" | "transcribe" | "next" | "draft", fn: () => Promise<void>) => {
+    if (kind === "start" && aiStartInFlight.current) return;
+    if (kind === "start") aiStartInFlight.current = true;
     setAiBusy(kind); setAiError(null);
-    try { await fn(); } catch { setAiError({ kind, retry: () => void runAi(kind, fn) }); } finally { setAiBusy(null); }
+    try { await fn(); } catch { setAiError({ kind, retry: () => void runAi(kind, fn) }); } finally {
+      if (kind === "start") aiStartInFlight.current = false;
+      setAiBusy(null);
+    }
   };
   const requestFirstInterviewQuestion = () => {
-    if (!aiReady || project.interviewQuestion) return;
+    if (!aiReady || project.interviewQuestion || aiStartInFlight.current) return;
+    const keepId = project.publicationId;
+    // A saved checkpoint may have an answer with its question already recorded.
+    // Recover that question without sending the existing answer again.
+    const savedQuestion = project.interviewAnswers.find(a => a.questionIndex === q)?.question?.trim();
+    if (savedQuestion) {
+      patch({ interviewQuestion: savedQuestion });
+      return;
+    }
     void runAi("start", async () => {
-      const r = await fetchNextQuestion(aiContext([]));
+      const r = await fetchNextQuestion(aiContext());
       if (r.done) throw new Error("no question");
-      patch({ interviewQuestion: r.question, questionIndex: 0, interviewAnswers: [], interviewSummary: "", interviewSummaryOriginal: undefined });
+      // A late response must not overwrite a different Keep or any saved work.
+      setProject(o => o.publicationId !== keepId || o.interviewQuestion ? o : {...o, interviewQuestion: r.question});
     });
   };
+  // Resuming an interrupted interview can restore the welcome flag and an
+  // empty question. Start the request on entry as well as after the welcome.
+  // A synchronous in-flight guard prevents duplicate requests, and errors
+  // require an explicit retry instead of an automatic retry loop.
+  useEffect(() => {
+    if (hydrated && screen === "interview" && project.interviewWelcomeSeen &&
+        !project.interviewQuestion && !aiBusy && !aiError && !project.restoreIncomplete && aiReady) {
+      requestFirstInterviewQuestion();
+    }
+  }, [hydrated, screen, project.publicationId, project.interviewWelcomeSeen, project.interviewQuestion, project.restoreIncomplete, aiBusy, aiError, aiReady]);
   const startInterview = () => {
     if(project.voiceMode==="together"){go("collaboration");return;}
     go("interview");
-    // Let the creator read the reminders before the first question arrives.
-    if (project.interviewWelcomeSeen) requestFirstInterviewQuestion();
   };
   const acknowledgeInterviewTips = () => {
     patch({ interviewWelcomeSeen: true });
-    requestFirstInterviewQuestion();
   };
   const setTypedAnswer = (text: string) => {
     if (!currentAnswer && !text) return;
@@ -2932,7 +2954,10 @@ function KeepApp() {
         </div> : aiBusy === "start" || aiBusy === "next" ? <div className="mx-auto max-w-md py-8 text-center page-enter">
           {wave(17,true)}
           <p className="mt-5 font-display text-2xl">{aiBusy === "start" ? "Getting ready to listen…" : "Thinking about your words…"}</p>
-        </div> : !project.interviewQuestion ? <p className="mx-auto max-w-md py-8 text-center font-display text-2xl">{aiError ? aiErrorText : "Getting ready to listen…"}</p>
+        </div> : !project.interviewQuestion ? <div className="mx-auto max-w-md py-8 text-center">
+          <p className="font-display text-2xl">{aiError ? "Let's try that again." : "Ready when you are."}</p>
+          {!aiError && project.interviewWelcomeSeen && <Button variant="bare" size="sm" className="mt-4 text-accent" onClick={requestFirstInterviewQuestion}><RotateCcw /> Load your first question</Button>}
+        </div>
         : <div className="mx-auto max-w-md page-enter">
           <p className="keep-interview-question__eyebrow">A question for you</p>
           <h1 id="keep-interview-question" className="keep-interview-question__title">{project.interviewQuestion}</h1>
