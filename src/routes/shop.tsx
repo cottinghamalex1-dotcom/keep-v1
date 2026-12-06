@@ -27,7 +27,14 @@ function LaunchShop(){
   <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Launch testing · no real charges</p>
   <h1 className="font-display text-4xl">Choose your Keep</h1><p className="text-muted-foreground">This is the isolated checkout test. Use Stripe test card numbers only. Enter a promotion code here or during Stripe checkout.</p>
   <div className="grid gap-3">{packages.map(p=><button type="button" key={p.id} disabled={busy||applying} onClick={()=>{setTier(p.id);clearApplied()}} aria-pressed={tier===p.id} className={"rounded-xl border p-4 text-left "+(tier===p.id?"border-foreground bg-muted":"border-border")}><div className="flex justify-between"><span className="text-xl font-medium">{p.name}</span><span>${p.amount}</span></div><p className="text-sm text-muted-foreground">{p.description}</p></button>)}</div>
-  <label className="flex items-center justify-between">Additional cards ($39 each)<input type="number" min={0} max={10} value={extraCards} className="w-20 rounded border p-2" disabled={busy||applying} onChange={e=>{setExtraCards(Math.max(0,Math.min(10,Math.floor(Number(e.currentTarget.value)||0))));clearApplied()}}/></label>
+  <div className="flex flex-wrap items-center justify-between gap-3">
+    <div><p id="keep-card-quantity-label">Additional cards ($39 each)</p><p className="text-xs text-muted-foreground">{1+extraCards} {extraCards===0?"card":"cards"} total · 1 included</p></div>
+    <div role="group" aria-labelledby="keep-card-quantity-label" className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-border">
+      <button type="button" aria-label="Remove one additional card" disabled={extraCards===0||busy||applying} onClick={()=>{setExtraCards(n=>Math.max(0,n-1));clearApplied()}} className="flex h-11 w-11 items-center justify-center text-xl disabled:opacity-30">−</button>
+      <output aria-live="polite" aria-atomic="true" className="min-w-10 border-x border-border px-2 text-center text-base tabular-nums">{extraCards}</output>
+      <button type="button" aria-label="Add one additional card" disabled={extraCards===10||busy||applying} onClick={()=>{setExtraCards(n=>Math.min(10,n+1));clearApplied()}} className="flex h-11 w-11 items-center justify-center text-xl disabled:opacity-30">+</button>
+    </div>
+  </div>
   <div className="rounded-xl border border-border p-4 space-y-3">
     <label htmlFor="keep-promo" className="block text-sm font-semibold">Have a promo code?</label>
     <div className="flex gap-2"><input id="keep-promo" placeholder="Enter promo code" value={promo} maxLength={80} autoCapitalize="characters" autoComplete="off" spellCheck={false} disabled={busy||applying} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-3 text-sm" onChange={e=>{setPromo(e.target.value);clearApplied()}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void apply()}}}/><button className="rounded-lg border border-foreground px-4 text-sm font-medium disabled:opacity-50" type="button" disabled={!promo.trim()||busy||applying} onClick={()=>void apply()}>{applying?"Checking…":"Apply"}</button></div>
