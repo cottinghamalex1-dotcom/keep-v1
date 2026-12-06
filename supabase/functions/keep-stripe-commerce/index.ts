@@ -462,14 +462,22 @@ Deno.serve(async req => {
       const {data:allowed}=await admin!.rpc("keep_email_verify_worker",{p_token:worker});
       if(allowed!==true)return reply(req,{error:"Unauthorized."},401);
       const keyMode=/^[sr]k_live_/.test(STRIPE_SECRET_KEY)?"live":/^[sr]k_test_/.test(STRIPE_SECRET_KEY)?"test":STRIPE_SECRET_KEY?"invalid":"missing";
-      let stripeReadVerified=false,accountMatches=false;
-      if(keyMode==="live"){
-        try{const account=await stripe("/account");accountMatches=account.id==="acct_1JQdAcB5i8TaAgYD";
-          const price=await stripe("/prices/"+encodeURIComponent(prices(CATALOG_VERSION).basic));
-          stripeReadVerified=price.active===true&&price.livemode===true&&price.unit_amount===4900&&price.currency==="usd";
-        }catch{/* Do not expose credential details. */}
+      // Independent read-only checks; return only statuses and match booleans to the authenticated worker.
+      async function check(path:string,match:(value:Record<string,unknown>)=>boolean){
+        try{
+          const res=await fetch("https://api.stripe.com/v1"+path,{headers:{Authorization:"Bearer "+STRIPE_SECRET_KEY},signal:AbortSignal.timeout(10000)});
+          if(!res.ok){await res.body?.cancel();return {status:res.status,verified:false};}
+          return {status:res.status,verified:match(await res.json())};
+        }catch{return {status:0,verified:false};}
       }
-      return reply(req,{keyMode,accountMatches,stripeReadVerified,webhookConfigured:!!(await webhookSecret()),checkoutEnabled:CHECKOUT_ENABLED,liveChargesEnabled:ALLOW_LIVE_CHARGES,taxVerified:Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",upgradesEnabled:Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")==="true"});
+      const checks=keyMode==="live" ? await Promise.all([
+        check("/account",v=>v.id==="acct_1JQdAcB5i8TaAgYD"),
+        check("/prices/"+encodeURIComponent(prices(CATALOG_VERSION).basic),v=>v.active===true&&v.livemode===true&&v.unit_amount===4900&&v.currency==="usd"),
+        check("/checkout/sessions?limit=1",v=>v.object==="list"),
+        check("/payment_intents?limit=1",v=>v.object==="list"),
+        check("/charges?limit=1",v=>v.object==="list"),
+      ]) : null;
+      return reply(req,{keyMode,accountMatches:checks?.[0].verified??false,stripeReadVerified:checks?.[1].verified??false,readChecks:checks?{account:checks[0],price:checks[1],checkout:checks[2],payments:checks[3],charges:checks[4]}:null,webhookConfigured:!!(await webhookSecret()),checkoutEnabled:CHECKOUT_ENABLED,liveChargesEnabled:ALLOW_LIVE_CHARGES,taxVerified:Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",upgradesEnabled:Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")==="true"});
     }
     if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&await webhookSecret()&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true"),pricingVersion:CATALOG_VERSION});
     if (body?.action === "checkout") return await createCheckout(req, body);
