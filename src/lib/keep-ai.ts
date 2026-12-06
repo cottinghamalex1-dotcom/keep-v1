@@ -35,10 +35,18 @@ async function post<T>(body: BodyInit, json: boolean, url = URL_, signal?: Abort
 }
 
 export async function fetchNextQuestion(ctx: InterviewContext) {
-  const r = await post<{ done?: boolean; question?: string; summary?: string }>(JSON.stringify({ action: "next_question", ...ctx }), true);
-  const done = !!r.done;
-  if (!done && !r.question?.trim()) throw new Error("empty question");
-  return { done, question: (r.question ?? "").trim(), summary: (r.summary ?? "").trim() };
+  // A suspended mobile tab or stalled network must never leave the interview
+  // waiting indefinitely. Abort the fetch (including reading the body).
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 30000);
+  try {
+    const r = await post<{ done?: boolean; question?: string; summary?: string }>(JSON.stringify({ action: "next_question", ...ctx }), true, URL_, controller.signal);
+    const done = !!r.done;
+    if (!done && !r.question?.trim()) throw new Error("empty question");
+    return { done, question: (r.question ?? "").trim(), summary: (r.summary ?? "").trim() };
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export async function transcribeAudio(blob: Blob, mimeType?: string) {
