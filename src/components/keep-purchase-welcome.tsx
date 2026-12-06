@@ -16,13 +16,13 @@ function pendingEmail(receipt?:string|null):string {
 function rememberPending(receipt:string|null|undefined,email:string){try{localStorage.setItem(pendingKey(receipt),JSON.stringify({email,at:Date.now()}));}catch{/* current tab still works */}}
 function forgetPending(receipt:string|null|undefined){try{localStorage.removeItem(pendingKey(receipt));}catch{/* storage unavailable */}}
 
-export function KeepPurchaseWelcome({receipt,api,onAuthenticated,initialEmail="",initialPending=false}:{receipt?:string|null;api:AuthRequest;onAuthenticated:(session:KeepSession)=>void;initialEmail?:string;initialPending?:boolean}){
+export function KeepPurchaseWelcome({receipt,api,onAuthenticated,initialEmail="",initialPending=false,onForgotPassword,initialReturning=false}:{receipt?:string|null;api:AuthRequest;onAuthenticated:(session:KeepSession)=>void;initialEmail?:string;initialPending?:boolean;onForgotPassword?:(email:string)=>void;initialReturning?:boolean}){
  const [email,setEmail]=useState(()=>pendingEmail(receipt)||initialEmail);
  const [step,setStep]=useState(()=>pendingEmail(receipt)||initialPending?3:0);
  const [name,setName]=useState("");
  const [password,setPassword]=useState("");
  const [showPassword,setShowPassword]=useState(false);
- const [returning,setReturning]=useState(false);
+ const [returning,setReturning]=useState(initialReturning);
  const [code,setCode]=useState("");
  const [busy,setBusy]=useState(false);
  const [error,setError]=useState("");
@@ -69,6 +69,7 @@ export function KeepPurchaseWelcome({receipt,api,onAuthenticated,initialEmail=""
     {!returning&&step===0&&<label className="block"><span className="mb-3 block font-display text-2xl">What’s your name?</span><input className={inputClass} required maxLength={80} autoComplete="name" value={name} onChange={e=>setName(e.target.value)} placeholder="Your name" enterKeyHint="next"/></label>}
     {(returning||step===1)&&<label className="block"><span className="mb-3 block font-display text-2xl">What’s a good email?</span><input className={inputClass} required type="email" autoComplete="email" maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com" enterKeyHint="next"/>{receipt&&<span className="mt-2 block text-xs text-muted-foreground">Use the same email you entered at checkout.</span>}</label>}
     {(returning||step===2)&&<label className="block"><span className="mb-3 block font-display text-2xl">{returning?"Password":"What’s a good password?"}</span><div className="relative"><input className={inputClass+" pr-12"} required minLength={returning?undefined:8} type={showPassword?"text":"password"} autoComplete={returning?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder={returning?"Your password":"At least 8 characters"}/><button type="button" aria-label={showPassword?"Hide password":"Show password"} onClick={()=>setShowPassword(v=>!v)} className="absolute right-4 top-4">{showPassword?<EyeOff/>:<Eye/>}</button></div></label>}
+    {returning&&onForgotPassword&&<button type="button" disabled={busy} className="block ml-auto text-sm font-semibold underline underline-offset-4" onClick={()=>onForgotPassword(email)}>Forgot your password?</button>}
     {!returning&&step===3&&<label className="block"><span className="mb-3 block font-display text-2xl">Your passcode</span><input className={inputClass+" text-center font-mono text-2xl tracking-[.22em] sm:text-3xl"} type="text" inputMode="numeric" autoComplete="one-time-code" pattern={"[0-9]{"+PASSCODE_LENGTH+"}"} required value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,"").slice(0,PASSCODE_LENGTH))} placeholder={"0".repeat(PASSCODE_LENGTH)} enterKeyHint="go"/><span className="mt-2 block text-xs text-muted-foreground">Paste the code or use your phone’s autofill.</span></label>}
     {notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
     {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
