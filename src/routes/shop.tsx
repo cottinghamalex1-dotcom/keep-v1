@@ -6,22 +6,42 @@ const publicKey="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
 const packages=[{id:"basic",name:"Basic",amount:49,voices:1,description:"Logo-only card · up to 1 minute"},{id:"signature",name:"Signature",amount:79,voices:2,description:"Personal engraving · up to 3 minutes"},{id:"deluxe",name:"Deluxe",amount:129,voices:1,description:"Personal engraving · unlimited film and contributors"}] as const;
 export const Route=createFileRoute("/shop")({component:LaunchShop});
 function LaunchShop(){
- const [tier,setTier]=useState<KeepTier>("signature"),[extraCards,setExtraCards]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [tier,setTier]=useState<KeepTier>("signature"),[extraCards,setExtraCards]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[promo,setPromo]=useState(""),[applied,setApplied]=useState<{code:string;discount:number}|null>(null),[applying,setApplying]=useState(false);
  const item=packages.find(x=>x.id===tier)!;
- async function checkout(){setBusy(true);setError("");try{
-  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",checkoutIntentId:crypto.randomUUID()})});
+ function clearApplied(){setApplied(null);setError("");}
+ async function requestCheckout(code?:string){
+  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",checkoutIntentId:crypto.randomUUID(),...(code?{promoCode:code}:{})})});
   const result=await resp.json();if(!resp.ok||!result.sessionId?.startsWith("cs_test_")||!result.url?.startsWith("https://checkout.stripe.com/"))throw Error(result.error||"Sandbox checkout unavailable.");
+  return result;
+ }
+ async function apply(){const code=promo.trim();if(!code||applying||busy)return;setApplying(true);setError("");setApplied(null);try{
+  const result=await requestCheckout(code);
+  if(!Number.isInteger(result.discountCents)||result.discountCents<=0)throw Error("This promotion does not discount your selected package.");
+  setApplied({code:result.promoCode||code,discount:result.discountCents});
+ }catch(e){setError(e instanceof Error?e.message:"Could not apply this code.")}finally{setApplying(false)}}
+ async function checkout(){if(busy||applying)return;setBusy(true);setError("");try{
+  const result=await requestCheckout(applied?.code||promo.trim()||undefined);
   window.location.assign(result.url);
  }catch(e){setError(e instanceof Error?e.message:"Unable to open checkout");setBusy(false)}}
  return <main className="min-h-screen bg-background px-5 py-16"><div className="mx-auto max-w-xl space-y-6">
   <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Launch testing · no real charges</p>
-  <h1 className="font-display text-4xl">Choose your Keep</h1><p className="text-muted-foreground">This is the isolated checkout test. Use Stripe test card numbers only. Enter HOLIDAY20 at Stripe checkout.</p>
-  <div className="grid gap-3">{packages.map(p=><button type="button" key={p.id} onClick={()=>setTier(p.id)} aria-pressed={tier===p.id} className={"rounded-xl border p-4 text-left "+(tier===p.id?"border-foreground bg-muted":"border-border")}><div className="flex justify-between"><span className="text-xl font-medium">{p.name}</span><span>${p.amount}</span></div><p className="text-sm text-muted-foreground">{p.description}</p></button>)}</div>
-  <label className="flex items-center justify-between">Additional cards ($39 each)<input type="number" min={0} max={10} value={extraCards} className="w-20 rounded border p-2" onChange={e=>setExtraCards(Math.max(0,Math.min(10,Math.floor(Number(e.currentTarget.value)||0))))}/></label>
-  <div className="flex justify-between border-t pt-4 text-xl"><span>Subtotal</span><strong>${item.amount+extraCards*39}</strong></div>
+  <h1 className="font-display text-4xl">Choose your Keep</h1><p className="text-muted-foreground">This is the isolated checkout test. Use Stripe test card numbers only. Enter a promotion code here or during Stripe checkout.</p>
+  <div className="grid gap-3">{packages.map(p=><button type="button" key={p.id} disabled={busy||applying} onClick={()=>{setTier(p.id);clearApplied()}} aria-pressed={tier===p.id} className={"rounded-xl border p-4 text-left "+(tier===p.id?"border-foreground bg-muted":"border-border")}><div className="flex justify-between"><span className="text-xl font-medium">{p.name}</span><span>${p.amount}</span></div><p className="text-sm text-muted-foreground">{p.description}</p></button>)}</div>
+  <label className="flex items-center justify-between">Additional cards ($39 each)<input type="number" min={0} max={10} value={extraCards} className="w-20 rounded border p-2" disabled={busy||applying} onChange={e=>{setExtraCards(Math.max(0,Math.min(10,Math.floor(Number(e.currentTarget.value)||0))));clearApplied()}}/></label>
+  <div className="rounded-xl border border-border p-4 space-y-3">
+    <label htmlFor="keep-promo" className="block text-sm font-semibold">Have a promo code?</label>
+    <div className="flex gap-2"><input id="keep-promo" placeholder="Enter promo code" value={promo} maxLength={80} autoCapitalize="characters" autoComplete="off" spellCheck={false} disabled={busy||applying} className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-3 text-sm" onChange={e=>{setPromo(e.target.value);clearApplied()}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void apply()}}}/><button className="rounded-lg border border-foreground px-4 text-sm font-medium disabled:opacity-50" type="button" disabled={!promo.trim()||busy||applying} onClick={()=>void apply()}>{applying?"Checking…":"Apply"}</button></div>
+    {applied?<div className="flex items-center justify-between gap-3 text-sm"><p role="status" className="font-medium text-green-700">{applied.code} applied</p><button className="underline" type="button" disabled={busy||applying} onClick={()=>{setPromo("");clearApplied()}}>Remove</button></div>:<p className="text-xs text-muted-foreground">You can also enter your code at Stripe checkout. One promo per order.</p>}
+    {!applied&&promo.trim()&&error&&<button type="button" className="text-sm underline" onClick={()=>{setPromo("");clearApplied()}}>Clear code and enter it at checkout</button>}
+  </div>
+  <div className="space-y-2 border-t pt-4">
+    <div className="flex justify-between text-base"><span>Subtotal</span><span>${(item.amount+extraCards*39).toFixed(2)}</span></div>
+    {applied&&<div className="flex justify-between text-green-700 text-sm"><span>Promotion</span><span>−${(applied.discount/100).toFixed(2)}</span></div>}
+    <div className="flex justify-between pt-2 text-xl"><span>Estimated total</span><strong>${((item.amount+extraCards*39)-(applied?.discount??0)/100).toFixed(2)}</strong></div>
+  </div>
   <p className="text-sm text-muted-foreground">Standard U.S. shipping included. Tax not enabled in this test yet.</p>
   {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
-  <button type="button" disabled={busy} onClick={checkout} className="w-full rounded-full bg-foreground py-4 text-background">{busy?"Opening test checkout…":"Open sandbox checkout"}</button>
+  <button type="button" disabled={busy||applying} onClick={checkout} className="w-full rounded-full bg-foreground py-4 text-background">{busy?"Opening test checkout…":"Open sandbox checkout"}</button>
   <div className="flex gap-5 text-sm underline"><a href="/app">Creative app</a><a href="/admin">Admin dashboard</a></div>
  </div></main>
 }

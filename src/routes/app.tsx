@@ -18,6 +18,8 @@ import { KeepCollectionCard } from "@/components/keep-collection-card";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
+import { KeepPurchaseGuide } from "@/components/keep-purchase-guide";
+import { tierCommerce, validCheckoutId, type PaidCheckout } from "@/lib/keep-tier-commerce";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
 import { clearDraft, loadDraft, projectBlobIds, type KeepProject } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
@@ -50,6 +52,12 @@ function KeepDashboard() {
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
   const [register, setRegister] = useState(false);
+  const [purchaseHandoffId,setPurchaseHandoffId]=useState<string|null>(null);
+  const [paidHandoff,setPaidHandoff]=useState<PaidCheckout|null>(null);
+  const [handoffError,setHandoffError]=useState("");
+  const [handoffRetry,setHandoffRetry]=useState(0);
+  const [showGuide,setShowGuide]=useState(false);
+  const [confirmationSent,setConfirmationSent]=useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<"home" | "given" | "received" | "account">("home");
   const [expandedKeep, setExpandedKeep] = useState<string | null>(null);
@@ -124,13 +132,34 @@ function KeepDashboard() {
     if (!res.ok) throw new Error(data.msg || data.error_description || data.message || data.error || "Request failed");
     return data;
   }, []);
-  const signOut = useCallback(() => { localStorage.removeItem(sessionKey); setSession(null); setAccountLoadedFor(null); setCards([]); setKeeps([]); setThumbnails({}); setCloudDraft(null); setDisplayName(""); setTab("home"); }, []);
-  useEffect(() => { setSession(readSession()); setReady(true); }, []);
+  const signOut = useCallback(() => { localStorage.removeItem(sessionKey); setSession(null); setPaidHandoff(null); setHandoffError(""); setShowGuide(false); setAccountLoadedFor(null); setCards([]); setKeeps([]); setThumbnails({}); setCloudDraft(null); setDisplayName(""); setTab("home"); }, []);
+  useEffect(() => {
+    const params=new URLSearchParams(window.location.search);
+    const resume=new URLSearchParams(params.get("resumeSearch")??"");
+    const direct=params.get("payment")==="success"?params.get("session_id"):params.get("next")==="keep"&&resume.get("create")==="1"?resume.get("session_id"):null;
+    let receipt:string|null=validCheckoutId(direct)?direct:null;
+    try{if(receipt)sessionStorage.setItem("keep-purchased-handoff",receipt);else{const stored=sessionStorage.getItem("keep-purchased-handoff");if(validCheckoutId(stored))receipt=stored;}}catch{/* URL stays valid */}
+    if(receipt){setPurchaseHandoffId(receipt);setRegister(true);}
+    setSession(readSession());setReady(true);
+  }, []);
+  useEffect(()=>{
+    if(!session||!purchaseHandoffId||accountLoadedFor!==session.access_token)return;
+    let cancelled=false;setPaidHandoff(null);setHandoffError("");
+    void tierCommerce<PaidCheckout>(session,{action:"status",sessionId:purchaseHandoffId}).then(result=>{
+      if(cancelled)return;
+      if(!result.paid){setHandoffError("We’re still verifying this payment. Please try again shortly.");return;}
+      setPaidHandoff(result);setTab("home");
+      if(!result.keepId){let seen=false;try{seen=sessionStorage.getItem("keep-guide:"+session.user.id+":"+purchaseHandoffId)==="seen"}catch{/* guide still works */}
+        if(!seen)setShowGuide(true);}
+    }).catch(e=>{if(!cancelled)setHandoffError(e instanceof Error?e.message:"Couldn’t verify payment. Please retry.");});
+    return()=>{cancelled=true;};
+  },[session?.access_token,purchaseHandoffId,accountLoadedFor,handoffRetry]);
+  const closeGuide=()=>{setShowGuide(false);try{if(session&&purchaseHandoffId)sessionStorage.setItem("keep-guide:"+session.user.id+":"+purchaseHandoffId,"seen")}catch{/* guide can be reopened */}};
+  const purchasedKeepPath=paidHandoff?.paid&&purchaseHandoffId?(paidHandoff.keepId?keepResumePath(paidHandoff.keepId):"/?create=1&session_id="+encodeURIComponent(purchaseHandoffId)):undefined;
   useEffect(() => {
     if (!session || accountLoadedFor !== session.access_token) return;
     const params = new URLSearchParams(window.location.search);
-    const checkoutId=params.get("session_id");
-    if(params.get("payment")==="success" && checkoutId && /^cs_(test_|live_)[A-Za-z0-9]+$/.test(checkoutId)){window.location.replace("/?create=1&session_id="+encodeURIComponent(checkoutId));return;}
+    if(purchaseHandoffId)return;
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
@@ -142,7 +171,7 @@ function KeepDashboard() {
       sessionStorage.removeItem(COLLABORATION_SIGN_IN_TOKEN);
       if (token) window.location.replace("/contribute?invite=" + encodeURIComponent(token));
     }
-  }, [session?.access_token, accountLoadedFor]);
+  }, [session?.access_token, accountLoadedFor, purchaseHandoffId]);
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -178,12 +207,13 @@ function KeepDashboard() {
     e.preventDefault(); setBusy(true);
     try {
       if (register) {
-        const result = await api("/auth/v1/signup", { method: "POST", body: JSON.stringify({ email, password, data: { display_name: name } }) });
+        const redirect=purchaseHandoffId?window.location.origin+"/app?payment=success&session_id="+encodeURIComponent(purchaseHandoffId):window.location.origin+"/app";
+        const result = await api("/auth/v1/signup?redirect_to="+encodeURIComponent(redirect), { method: "POST", body: JSON.stringify({ email, password, data: { display_name: name } }) });
         if (result.access_token) {
           const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };
           localStorage.setItem(sessionKey, JSON.stringify(next)); setSession(next);
           if (name.trim()) await api("/rest/v1/keep_profiles", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: next.user.id, display_name: name.trim() }) }, next.access_token);
-        } else toast.success("Check your email to confirm your account, then sign in.");
+        } else {setConfirmationSent(true);setRegister(false);setPassword("");toast.success("Check your email to confirm your account, then sign in.");}
       } else {
         const result = await api("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) });
         const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };
@@ -197,11 +227,11 @@ function KeepDashboard() {
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
     <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <KeepCustomerAuth
-      register={register} busy={busy} email={email} password={password} name={name}
+      register={register} purchaseHandoff={!!purchaseHandoffId} confirmationSent={confirmationSent} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onSubmit={e => void submit(e)}
     /> : <>
-      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div><KeepCreateCTA {...creationAccess} /><KeepPhoneTip /><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /></section>}
+      {tab === "home" && <section className="keep-dashboard-hero relative isolate mb-9 overflow-hidden pt-5 text-center"><div className="keep-dashboard-intro"><h1 className="keep-editorial-title relative z-10">Say what matters.<span className="mt-1 block italic">Keep it forever.</span></h1><p className="keep-page-description relative z-10 mx-auto mt-6">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p></div>{purchaseHandoffId&&!paidHandoff?.paid?<div className="mt-8 rounded-2xl border border-border bg-muted/40 p-5 text-left" role="status"><strong>Connecting your purchase</strong><p className="mt-2 text-sm leading-6 text-muted-foreground">{handoffError||"We’re looking up your verified payment. Your Keep will be ready in a moment."}</p>{handoffError&&<div className="mt-3 flex flex-wrap gap-4 text-sm"><button className="underline" type="button" onClick={()=>setHandoffRetry(i=>i+1)}>Retry</button><button className="underline" type="button" onClick={signOut}>Use another email</button></div>}</div>:<><KeepCreateCTA {...creationAccess} purchasedKeepPath={purchasedKeepPath} resumePurchase={!!paidHandoff?.keepId}/>{purchasedKeepPath&&!paidHandoff?.keepId&&<div className="mx-auto mt-3 flex items-center justify-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true">↑</span><button type="button" className="underline underline-offset-4" onClick={()=>setShowGuide(true)}>Start here · show me how</button></div>}</>}<KeepPhoneTip /><KeepAccountCommerce key={session.user.id} accountId={session.user.id} /></section>}
       {tab === "home" && <div className="keep-dashboard-content space-y-4" data-has-creations={hasCreations}>
 
         {hasCreations && <section aria-labelledby="your-creations-heading" className="keep-dashboard-creations keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-4 sm:p-5">
@@ -268,6 +298,7 @@ function KeepDashboard() {
         <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
       </KeepAccountDashboard>}
     </>}
+    {session&&showGuide&&purchasedKeepPath&&!paidHandoff?.keepId&&<KeepPurchaseGuide onClose={closeGuide} createPath={purchasedKeepPath}/>}
   </div>
   </main>;
 }

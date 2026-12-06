@@ -4,6 +4,8 @@ import "./keep-customer-auth.css";
 
 type Props = {
   register: boolean;
+  purchaseHandoff?: boolean;
+  confirmationSent?: boolean;
   busy: boolean;
   email: string;
   password: string;
@@ -16,7 +18,7 @@ type Props = {
 };
 
 export function KeepCustomerAuth({
-  register, busy, email, password, name, onEmailChange, onPasswordChange,
+  register, purchaseHandoff=false, confirmationSent=false, busy, email, password, name, onEmailChange, onPasswordChange,
   onNameChange, onToggleRegister, onSubmit,
 }: Props) {
   const [showPassword, setShowPassword] = useState(false);
@@ -30,18 +32,18 @@ export function KeepCustomerAuth({
       <div className="keep-auth-card">
         <div className="keep-auth-intro">
           <span className="keep-auth-seal" aria-hidden="true">
-            <LockKeyhole size={21} strokeWidth={1.5} />
+            {purchaseHandoff?<Gift size={21} strokeWidth={1.5}/>:<LockKeyhole size={21} strokeWidth={1.5} />}
           </span>
           <h1 id="keep-auth-heading" className="font-display">
-            {register ? "Create your account" : "Welcome back"}
+            {purchaseHandoff ? (register?"Let’s create your Keep":"Sign in to your purchased Keep") : register ? "Create your account" : "Welcome back"}
           </h1>
           <p>
-            {register
-              ? "Create an account to save and revisit your Keeps. During prelaunch, checkout and purchase verification are not yet active."
-              : "Return to your Keeps and pick up right where you left off."}
+            {purchaseHandoff ? "Your purchase is waiting for you. Use the same email you entered at checkout to securely create and save your Keep." : register ? "Create an account to save your progress and revisit your Keeps whenever you like." : "Return to your Keeps and pick up right where you left off."}
           </p>
         </div>
         <div className="keep-auth-body">
+          {purchaseHandoff&&<p className="mb-4 rounded-xl border border-border bg-muted/40 p-3 text-sm leading-6 text-muted-foreground"><strong className="text-foreground">One last step.</strong> Your account keeps your words, photos and recordings safe while you create.</p>}
+          {confirmationSent&&<p role="status" className="mb-4 rounded-xl border border-border bg-muted/40 p-3 text-sm leading-6">Check your email for a confirmation link. Once confirmed, return here and sign in using your checkout email. Your purchase will be waiting.</p>}
           <form onSubmit={onSubmit} className="keep-auth-form" aria-busy={busy}>
             {register && (
               <label className="keep-auth-label" htmlFor="keep-auth-name">
@@ -76,7 +78,7 @@ export function KeepCustomerAuth({
             </div>
             <button type="submit" disabled={busy} className="keep-auth-primary">
               {busy && <LoaderCircle className="keep-auth-spinner" size={17} aria-hidden="true" />}
-              {busy ? "Please wait…" : register ? "Create account" : "Sign in"}
+              {busy ? "Please wait…" : register ? "Create my account" : "Sign in"}
             </button>
           </form>
           <div className="keep-auth-switch">
@@ -88,7 +90,7 @@ export function KeepCustomerAuth({
         </div>
       </div>
 
-      <aside className="keep-auth-discover" aria-labelledby="keep-auth-discover-heading">
+      {!purchaseHandoff&&<aside className="keep-auth-discover" aria-labelledby="keep-auth-discover-heading">
         <div className="keep-auth-discover-heading">
           <span className="keep-auth-gift" aria-hidden="true"><Gift size={20} strokeWidth={1.5} /></span>
           <h2 id="keep-auth-discover-heading" className="font-display">New to Keep?</h2>
@@ -97,7 +99,7 @@ export function KeepCustomerAuth({
         <a href="https://mykeepcard.com/shop" className="keep-auth-secondary">
           Explore Keep packages
         </a>
-      </aside>
+      </aside>}
     </section>
   );
 }
