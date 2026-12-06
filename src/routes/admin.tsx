@@ -18,7 +18,7 @@ import "@/components/keep-admin.css";
 
 export const Route = createFileRoute("/admin")({ head: () => ({ meta: [{ title: "Keep — Admin Dashboard" }, { name: "robots", content: "noindex, nofollow" }] }), component: KeepAdmin });
 
-type AdminSection = "finance" | "orders" | "support" | "inbox" | "delivery" | AdminDirectorySection;
+type AdminSection = "testing" | "finance" | "orders" | "support" | "inbox" | "delivery" | AdminDirectorySection;
 const navigation: { title: string; items: { key: AdminSection; title: string; icon: LucideIcon }[] }[] = [
   { title: "Operations", items: [
     { key: "orders", title: "Orders", icon: ShoppingBag },
@@ -35,6 +35,7 @@ const navigation: { title: string; items: { key: AdminSection; title: string; ic
   ] },
   { title: "Production & activity", items: [
     { key: "cards", title: "NFC cards", icon: CreditCard },
+    { key: "testing", title: "Testing & equipment", icon: PackageCheck },
     { key: "media", title: "Media", icon: Image },
     { key: "activity", title: "Gift activity", icon: Gift },
   ] },
@@ -385,7 +386,7 @@ function KeepAdmin() {
                 <span className="keep-admin-icon"><ShoppingBag size={21} aria-hidden="true"/></span>
                 <div><h2 id="keep-admin-orders-title">Orders</h2><p>Review purchases and manage card fulfillment.</p></div>
               </div>
-              <details className="keep-admin-panel keep-admin-order-details"><summary>Practice engraving (no customer order)</summary><KeepAdminEngravingTest/></details>
+
               <div className="keep-admin-ship-bar"><div><strong>{readyToExport.length} {readyToExport.length===1?"order":"orders"} ready for label export</strong><p className="text-xs">Only packed, checked orders with saved addresses and measurements.</p></div><button disabled={!!working||!readyToExport.length} className="keep-admin-button keep-admin-button--primary" onClick={()=>void exportShippingCsv(readyToExport)}><Download size={16}/> Pirate Ship CSV</button></div>
               <div className="keep-admin-order-filters" aria-label="Filter orders">{filters.map(f=><button type="button" key={f.key} aria-pressed={orderFilter===f.key} onClick={()=>setOrderFilter(f.key)} className="keep-admin-filter">{f.label} <span>{queue.filter(row=>f.match(contextFor(row).stage)).length}</span></button>)}</div>
               <label className="keep-admin-search"><span className="sr-only">Find an order</span><Search size={18} aria-hidden="true"/><input className={control} placeholder="Order number, email, recipient…" value={orderSearch} onChange={e => setOrderSearch(e.target.value)}/></label>
@@ -394,7 +395,7 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></article>)}
-            </section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
+            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">

@@ -243,7 +243,9 @@ export function KeepAdminDirectory({ section, refresh, verifiedSession, accountI
               {orderedColumns.map(([key]) => (
                 <td key={key} className="max-w-72 whitespace-nowrap px-4 py-3">
                   {key === "engraving" && section === "keeps" ? (
-                    row["status"] === "ready" && typeof row["published_at"] === "string" && typeof row["id"] === "string"
+                    row["classification"] && row["classification"] !== "Internal / legacy test"
+                      ? <span className="text-xs text-[#716457]">{row["classification"]==="Production approved"?"Download approved SVG from Orders":"Await customer approval"}</span>
+                      : row["status"] === "ready" && typeof row["published_at"] === "string" && typeof row["id"] === "string"
                       ? <KeepAdminPublishedEngraving key={row["id"] + ":" + row["published_at"]} keepId={row["id"]} recipient={String(row["recipient_name"] ?? "Keep")} verifiedSession={verifiedSession}/>
                       : <span className="text-xs text-[#716457]">Available once published</span>
                   ) : key === "viewing_token" && typeof row[key] === "string" && row[key] ? (

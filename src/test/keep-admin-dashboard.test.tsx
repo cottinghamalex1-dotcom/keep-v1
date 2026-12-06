@@ -140,7 +140,7 @@ describe("administrator route guards", () => {
       expect(within(row).getAllByRole("cell")[3]).toHaveTextContent("Birthday");
       expect(within(panel).getByText("Layout saved on this device.")).toBeTruthy();
       const order = headers();
-      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(["engraving","recipient_name","id","occasion","owner_id","status","viewing_token","contributors","published_at","updated_at"]);
+      expect(JSON.parse(localStorage.getItem(storageKey)!)).toEqual(["engraving","recipient_name","id","occasion","owner_id","status","classification","viewing_token","contributors","published_at","updated_at"]);
       fireEvent.click(within(panel).getByRole("button",{name:"Done"}));
       expect(screen.queryByRole("region",{name:"Column layout"})).toBeNull();
       fireEvent.click(screen.getByRole("button",{name:"Customers"}));
@@ -170,7 +170,7 @@ describe("administrator route guards", () => {
       fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
       await screen.findByRole("columnheader",{name:"Recipient"});
       expect(screen.getAllByRole("columnheader").map(header => header.textContent?.trim())).toEqual([
-        "Engraving","Occasion","Recipient","Keep ID","Owner ID","Status","Experience","Contributors","Published","Updated"
+        "Engraving","Occasion","Recipient","Keep ID","Owner ID","Status","Order classification","Experience","Contributors","Published","Updated"
       ]);
       cleanup();
       localStorage.setItem(storageKey, "{broken");
