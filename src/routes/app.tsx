@@ -220,11 +220,11 @@ function KeepDashboard() {
         const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };
         localStorage.setItem(sessionKey, JSON.stringify(next)); setSession(next);
       }
-    } catch (err) { toast.error(err instanceof Error ? err.message : "Couldn't sign in"); }
+    } catch (err) { if(!register&&err instanceof Error&&/email.{0,12}not confirmed|email_not_confirmed/i.test(err.message)){setConfirmationSent(true);setPassword("");}else toast.error(err instanceof Error ? err.message : "Couldn\'t sign in"); }
     finally { setBusy(false); }
   };
   if (!ready) return <KeepLoadingScreen />;
-  if (purchaseHandoffId&&!session) return <KeepPurchaseWelcome key={purchaseHandoffId} receipt={purchaseHandoffId} api={api} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);}}/>;
+  if (!session&&(purchaseHandoffId||register||confirmationSent)) return <KeepPurchaseWelcome key={purchaseHandoffId||"account"} receipt={purchaseHandoffId} api={api} initialEmail={email} initialPending={confirmationSent} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setConfirmationSent(false);setRegister(false);}}/>;
   if (purchaseHandoffId&&session) return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-[540px] px-7 py-12"><span className="keep-wordmark">Keep</span><h1 className="keep-editorial-title mt-12">Let’s begin.</h1><p className="mt-5 text-muted-foreground" role="status">{handoffError||"Connecting your verified purchase to your Keep…"}</p>{handoffError&&<div className="mt-6 flex flex-wrap gap-5"><button className="underline" onClick={()=>setHandoffRetry(i=>i+1)}>Try again</button><button className="underline" onClick={signOut}>Use another email</button></div>}</div></main>;
   if (session && accountLoadedFor !== session.access_token) return <KeepLoadingScreen />;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
