@@ -117,7 +117,8 @@ describe("creator transcript ordering", () => {
 
 describe("creator transcript paragraph deletion", () => {
   it("removes only the selected paragraph and preserves inferred speaker assignments", () => {
-    const legacy = {...project, paragraphSpeakers:undefined, messageParagraphs:["Same", "Same", "Different"]};
+    const legacy = {...newProject(), contributors:project.contributors, messageParagraphs:["Same", "Same", "Different"]};
+    delete legacy.paragraphSpeakers;
     expect(deleteTranscriptParagraph(legacy, 0)).toMatchObject({
       messageParagraphs:["Same","Different"], paragraphSpeakers:["hannah","alex"], activeParagraph:0,
     });
