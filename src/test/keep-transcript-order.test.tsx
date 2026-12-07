@@ -4,7 +4,7 @@ import { KeepTranscriptOrder } from "@/components/keep-transcript-order";
 import { finishedCollaborationParagraphs, getSpeakerParts } from "@/components/keep-remote-script-approval";
 import { newProject } from "@/lib/keep-project";
 import { listRemoteInvites, type RemoteInviteStatus } from "@/lib/keep-remote";
-import { applyTranscriptOrder, arrangeTranscript, moveTranscriptPart, transcriptOrderLocked } from "@/lib/keep-transcript-order";
+import { applyTranscriptOrder, arrangeTranscript, deleteTranscriptParagraph, moveTranscriptPart, transcriptOrderLocked } from "@/lib/keep-transcript-order";
 
 vi.mock("@/lib/keep-remote", () => ({ listRemoteInvites: vi.fn() }));
 const project = {
@@ -111,5 +111,34 @@ describe("creator transcript ordering", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't check invitations.");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("creator transcript paragraph deletion", () => {
+  it("removes only the selected paragraph and preserves inferred speaker assignments", () => {
+    const legacy = {...project, paragraphSpeakers:undefined, messageParagraphs:["Same", "Same", "Different"]};
+    expect(deleteTranscriptParagraph(legacy, 0)).toMatchObject({
+      messageParagraphs:["Same","Different"], paragraphSpeakers:["hannah","alex"], activeParagraph:0,
+    });
+  });
+
+  it("removes an empty added paragraph, clamps the active index, and updates the saved writing", () => {
+    const draft = {...project, messageSource:"own" as const, writtenText:"First",
+      messageParagraphs:["First", ""], paragraphSpeakers:["alex","hannah"], remoteReviewFinished:true};
+    expect(deleteTranscriptParagraph(draft, 1)).toMatchObject({
+      messageParagraphs:["First"], paragraphSpeakers:["alex"], activeParagraph:0,
+      writtenText:"First", remoteReviewFinished:false,
+    });
+  });
+
+  it("keeps one blank editable slot when the only written paragraph is deleted", () => {
+    expect(deleteTranscriptParagraph({...project, messageParagraphs:["Only words"], paragraphSpeakers:["alex"]}, 0))
+      .toMatchObject({messageParagraphs:[""], paragraphSpeakers:["alex"], activeParagraph:0});
+  });
+
+  it("rejects stale indices and protects existing recordings", () => {
+    expect(() => deleteTranscriptParagraph(project, 10)).toThrow("transcript changed");
+    expect(() => deleteTranscriptParagraph({...project, finalVoiceRecording:{durationSec:15,demo:false}}, 0)).toThrow("recorded");
   });
 });

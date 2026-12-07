@@ -51,3 +51,32 @@ export function transcriptOrderLocked(project: KeepProject, invites: RemoteInvit
     !!project.selfieVideos?.length ||
     invites.some(invite => invite.reviewRequired || invite.total > 0 || invite.completed > 0);
 }
+
+
+/** Remove a paragraph before recording, keeping the original speaker with each
+ * remaining paragraph. Keep one blank writing slot if the last paragraph is removed. */
+export function deleteTranscriptParagraph(project: KeepProject, index: number): Partial<KeepProject> {
+  const parts = transcriptParts(project);
+  if (!Number.isInteger(index) || index < 0 || index >= parts.length) {
+    throw new Error("The transcript changed. Please try again.");
+  }
+  if (transcriptOrderLocked(project)) {
+    throw new Error("Paragraphs cannot be deleted after the transcript has been recorded.");
+  }
+  const remaining = parts.filter(part => part.index !== index);
+  const messageParagraphs = remaining.length ? remaining.map(part => part.text) : [""];
+  const paragraphSpeakers = remaining.length ? remaining.map(part => part.speaker) : [parts[index]!.speaker];
+  const change: Partial<KeepProject> = {
+    messageParagraphs,
+    paragraphSpeakers,
+    activeParagraph: Math.min(index, messageParagraphs.length - 1),
+    groupPartIndex: 0,
+    remoteReviewFinished: false,
+    remoteInviteStep: 0,
+  };
+  if (project.messageSource === "own") change.writtenText = messageParagraphs.join("\n\n");
+  if (project.contributionSourceIndexes?.length === parts.length) {
+    change.contributionSourceIndexes = remaining.map(part => project.contributionSourceIndexes![part.index]!);
+  }
+  return change;
+}
