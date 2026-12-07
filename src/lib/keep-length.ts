@@ -5,13 +5,22 @@ import { keepOpeningLeadSeconds, KEEP_MUSIC_TAIL_SECONDS } from "../../supabase/
 import { keepLengthPolicy, KEEP_WORDS_PER_MINUTE, KEEP_TARGET_LENGTH, KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS } from "../../supabase/functions/keep-ai/length-policy";
 export * from "../../supabase/functions/keep-ai/length-policy";
 
+export const KEEP_PHOTO_MIN_SECONDS = 5;
+export const KEEP_PHOTO_MAX_SECONDS = 10;
+export const KEEP_PHOTO_PACE = `${KEEP_PHOTO_MIN_SECONDS}–${KEEP_PHOTO_MAX_SECONDS} seconds`;
+
 /** Match the guide to actual narration when available; otherwise use the middle of the target. */
 export function keepMomentGuide(seconds?: number, contributorCount = 1) {
   const policy = keepLengthPolicy(contributorCount);
   const duration = seconds && Number.isFinite(seconds) && seconds > 0
     ? seconds
     : (policy.minSeconds + policy.targetSeconds) / 2 - (policy.people === 1 ? KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS : 0);
-  return { min: Math.ceil(duration / 5), max: Math.ceil(duration / 3), ideal: Math.max(1, Math.round(duration / 4)) };
+  const min = Math.max(1, Math.ceil(duration / KEEP_PHOTO_MAX_SECONDS));
+  const max = Math.max(min, Math.floor(duration / KEEP_PHOTO_MIN_SECONDS));
+  const ideal = Math.max(min, Math.min(max, Math.round(duration / ((KEEP_PHOTO_MIN_SECONDS + KEEP_PHOTO_MAX_SECONDS) / 2))));
+  const perPersonMin = Math.max(1, Math.ceil(min / policy.people));
+  const perPersonMax = Math.max(perPersonMin, Math.floor(max / policy.people));
+  return { min, max, ideal, perPerson: { min: perPersonMin, max: perPersonMax } };
 }
 
 export function countKeepWords(text: string): number {

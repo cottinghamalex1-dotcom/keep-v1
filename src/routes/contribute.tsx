@@ -9,7 +9,7 @@ import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
 import { KeepContributorConfirmation } from "@/components/keep-contributor-confirmation";
 import { KEEP_TARGET_LENGTH, keepLengthPolicy, countKeepWords, estimateKeepSeconds, formatKeepTime } from "@/lib/keep-length";
-import { remoteContributionCount } from "@/lib/keep-remote-moment-guide";
+import { remoteContributionCount, remoteMomentWordCount } from "@/lib/keep-remote-moment-guide";
 import { KeepRemoteMediaContributor } from "@/components/keep-remote-media-contributor";
 import { useRecorder } from "@/hooks/use-recorder";
 import { resolveRemoteInvitation, resumeOwnerCollaboration, uploadRemoteMedia, uploadRemoteRecording, type RemoteInviteDetails } from "@/lib/keep-remote";
@@ -246,7 +246,7 @@ function KeepRemoteContributorFlow() {
       {error&&<p role="alert" className="mt-2 text-[11px] text-[#9D4C3B]">{error}</p>}
     </section>}
     <KeepRemoteMediaContributor helpTarget={helpTarget} helpDisabled={sending||selfieBackupOpen} token={token} mediaCount={invite.mediaCount??0}
-      contributorCount={remoteContributionCount(invite)} totalWordCount={invite.totalWordCount??0}
+      contributorCount={remoteContributionCount(invite)} totalWordCount={remoteMomentWordCount(invite)}
       onBusyChange={setMediaBusy} onUploaded={count=>setInvite(old=>old?{...old,mediaCount:count}:old)}/>
     <button type="button" disabled={mediaBusy||sending||!!selfieRetry} onClick={continueFromMedia} className="mt-4 keep-contribution-action keep-contribution-action--finish">
       <span>{spaceMediaOnly?"Return to collaboration":pending.length>0?(started?"Return to recording":"Continue to recording"):"I'm finished · Thank you"}</span>

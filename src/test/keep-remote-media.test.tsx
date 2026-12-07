@@ -273,3 +273,10 @@ it("returns to the selection screen when a contributor deletes the last moment",
   expect(busy).toHaveBeenLastCalledWith(false);
   expect(uploadRemoteMedia).not.toHaveBeenCalled();
 });
+
+it("shows the slower photo pace and the suggested share for a remote contributor",()=>{
+  render(<KeepRemoteMediaContributor token="private-invite" mediaCount={0} onUploaded={vi.fn()} contributorCount={3} totalWordCount={300}/>);
+  expect(screen.getByText("3–6")).toBeInTheDocument();
+  expect(screen.getByText(/9–18 moments for the whole Keep, divided across 3 contributors/)).toBeInTheDocument();
+  expect(screen.getByText(/photo about every 5–10 seconds of narration/)).toBeInTheDocument();
+});

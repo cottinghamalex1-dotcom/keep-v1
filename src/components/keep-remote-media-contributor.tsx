@@ -7,6 +7,7 @@ import { CheckCircle2, ImagePlus, Images, Loader2, Video } from "lucide-react";
 import { uploadRemoteMedia } from "@/lib/keep-remote";
 import { prepareRemoteMoment, REMOTE_MEDIA_LIMIT } from "@/lib/keep-remote-media-prep";
 import { KEEP_VIDEO_LIMIT, KEEP_VIDEO_LIMIT_MESSAGE, isKeepVideoFile } from "@/lib/keep-video-upload";
+import { KEEP_PHOTO_PACE } from "@/lib/keep-length";
 import { remoteMomentGuide } from "@/lib/keep-remote-moment-guide";
 import { KeepFramingReview } from "@/components/keep-framing-review";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -177,7 +178,7 @@ export function KeepRemoteMediaContributor({token,mediaCount,onUploaded,contribu
     <div className="mt-4 rounded-xl border border-[#E1D2C0] bg-[#F5ECE0] px-4 py-4">
       <p className="text-[10px] font-semibold uppercase tracking-[.12em] text-[#87694D]">YOUR SUGGESTED CONTRIBUTION</p>
       <p className="mt-1 font-display text-[30px] leading-tight text-[#382B21]">{guide.min}–{guide.max} <span className="text-[20px]">photos & videos</span></p>
-      <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">That's your share of about {guide.totalMin}–{guide.totalMax} moments for the whole Keep, divided across {guide.people} {guide.people===1?"contributor":"contributors"}. Mostly photos work beautifully, with a few optional videos.</p>
+      <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">That's your share of about {guide.totalMin}–{guide.totalMax} moments for the whole Keep, divided across {guide.people} {guide.people===1?"contributor":"contributors"}. We suggest a photo about every {KEEP_PHOTO_PACE} of narration so each memory has time to sink in. Mostly photos work beautifully, with a few optional videos.</p>
       <p className="mt-2 text-[11px] leading-5 text-[#715E4C]">This is a helpful goal, not a requirement. Even a few favorite memories are worth sharing.</p>
     </div>
     <p className="mt-3 rounded-lg bg-[#F3EBE0] px-3 py-2 text-[11px] leading-5 text-[#715E4C]">

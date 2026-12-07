@@ -24,10 +24,10 @@ it("counts words and never blocks longer messages",()=>{
   expect(getKeepLengthFeedback(530)).toMatch(/longer/i);
 });
 it("uses the group target before recording and actual duration afterwards",()=>{
-  expect(keepMomentGuide()).toEqual({min:20,max:33,ideal:25});
-  expect(keepMomentGuide(undefined,5)).toEqual({min:36,max:60,ideal:45});
-  expect(keepMomentGuide(225,5)).toEqual({min:45,max:75,ideal:56});
-  expect(keepMomentGuide(60,5)).toEqual({min:12,max:20,ideal:15});
+  expect(keepMomentGuide()).toEqual({min:10,max:19,ideal:13,perPerson:{min:10,max:19}});
+  expect(keepMomentGuide(undefined,5)).toEqual({min:18,max:36,ideal:24,perPerson:{min:4,max:7}});
+  expect(keepMomentGuide(225,5)).toEqual({min:23,max:45,ideal:30,perPerson:{min:5,max:9}});
+  expect(keepMomentGuide(60,5)).toEqual({min:6,max:12,ideal:8,perPerson:{min:2,max:2}});
 });
 
 it("calibrates to recorded speaking pace and includes actual dedication and ending", () => {
@@ -41,4 +41,13 @@ it("calibrates to recorded speaking pace and includes actual dedication and endi
   expect(estimateKeepFilmSeconds(KEEP_BASIC_MAX_WORDS, "a".repeat(160))).toBeLessThanOrEqual(60);
   expect(estimateKeepFilmSeconds(KEEP_TARGET_MIN_WORDS)).toBeGreaterThanOrEqual(105);
   expect(estimateKeepFilmSeconds(KEEP_TARGET_MAX_WORDS)).toBeLessThanOrEqual(120);
+});
+
+it("recommends a photo every 5–10 seconds and divides the same range among contributors", () => {
+  expect(keepMomentGuide(90)).toMatchObject({min:9,max:18,ideal:12});
+  expect(keepMomentGuide(90,2).perPerson).toEqual({min:5,max:9});
+  expect(keepMomentGuide(90,3).perPerson).toEqual({min:3,max:6});
+  expect(keepMomentGuide(90,4).perPerson).toEqual({min:3,max:4});
+  expect(keepMomentGuide(91)).toMatchObject({min:10,max:18});
+  expect(keepMomentGuide(3)).toMatchObject({min:1,max:1,ideal:1});
 });
