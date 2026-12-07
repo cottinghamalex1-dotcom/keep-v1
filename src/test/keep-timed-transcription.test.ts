@@ -187,6 +187,59 @@ describe("long Keep caption transcription", () => {
     await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("section 1 of 1");
   });
 
+  it("recovers section four of a 90-second Keep from contextual audio without reprocessing the four verified sections", async () => {
+    const {blob} = fakeVoice(90);
+    const checkpoint: CaptionSyncCheckpoint = new Map();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      return name.startsWith("keep-voice-4") ? response(bad()) : response(valid(name));
+    }));
+    await expect(transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint})).rejects.toThrow("4 of 5 sections");
+    expect(checkpoint.size).toBe(4);
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      calls.push(name);
+      if (name === "keep-voice-4-repair-1-verify.wav") {
+        return new Response(JSON.stringify({transcript:"Always here."}));
+      }
+      if (name === "keep-voice-4-repair-1-context.wav") {
+        // The failed clip begins at 54s, context begins at 53.25s.
+        // The neighboring words must never be copied into this section.
+        return response([
+          {word:"before", start:0.1,end:0.4},
+          {word:"Always", start:0.95,end:1.3},
+          {word:"here.", start:1.4,end:1.8},
+          {word:"after", start:3.4,end:3.7},
+        ]);
+      }
+      if (/4-repair-[2-9]\.wav$/.test(name)) {
+        return response([{word:"continued",start:1.8,end:2.1}]);
+      }
+      return response(bad());
+    }));
+    const result = await transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint,troubleshooting:true});
+    expect(calls.every(name=>name.startsWith("keep-voice-4"))).toBe(true);
+    expect(result.words).toContainEqual({word:"Always",start:54.2,end:54.55});
+    expect(result.words).toContainEqual({word:"here.",start:54.65,end:55.05});
+    expect(result.transcript).not.toMatch(/before|after|wrong/);
+    expect(result.words.filter(w=>w.word.startsWith("keep-voice")).map(w=>w.start)).toEqual([0.4,18.4,36.4,72.4]);
+  });
+
+  it("rejects contextual audio if the independent clip text or boundary is not verified", async () => {
+    const {blob} = fakeVoice(10);
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      const fd = init.body as FormData;
+      const name = (fd.get("file") as File).name;
+      if (fd.get("action") === "transcribe") return new Response(JSON.stringify({transcript:"You are loved."}));
+      if (name.endsWith("-context.wav")) return response([{word:"Different",start:1,end:1.4}]);
+      return response(bad());
+    });
+    vi.stubGlobal("fetch", fetch);
+    await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("section 1 of 1");
+  });
+
   it("does not repeat a previous failure when the user requests troubleshooting on an apparently valid track", async () => {
     const {blob} = fakeVoice(6);
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {

@@ -43,7 +43,7 @@ export function KeepCaptionRecovery({ status, onResync, onTroubleshoot, progress
             <div className="min-w-0 flex-1" role={syncing ? "status" : "alert"}>
               <p className="font-display text-xl leading-tight">{syncing ? troubleshooting ? "Troubleshooting captions…" : "Syncing your captions…" : "Let's sync your captions."}</p>
               <p className="mt-1.5 text-xs leading-5 text-[#D9CBBA]">{descriptions[status]}</p>
-              {status === "failed" && errorMessage && <p className="mt-1.5 text-[11px] leading-4 text-[#E5BFAE]">{errorMessage.split(". ")[0]}.</p>}
+              {status === "failed" && errorMessage && <p className="mt-1.5 text-[11px] leading-4 text-[#E5BFAE]">{errorMessage.split(". ").slice(0, /^Caption timing could not be verified/.test(errorMessage) ? 2 : 1).join(". ").replace(/\.$/, "")}.</p>}
               {syncing && progress && progress.total > 0 && <p className="mt-2 text-xs tabular-nums text-[#E4CAAA]">Section {progress.completed} of {progress.total} completed</p>}
             </div>
             <button type="button" aria-label="Minimize caption reminder" onClick={() => setExpanded(false)} className="flex size-9 shrink-0 items-center justify-center rounded-full text-[#D9CBBA] hover:bg-white/10 focus-visible:outline-2"><X className="size-4" /></button>

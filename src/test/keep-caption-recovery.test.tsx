@@ -50,8 +50,9 @@ describe("automatic creator caption recovery", () => {
   it("offers a distinct troubleshooting action after a failed sync and shows repair progress", () => {
     const onResync = vi.fn();
     const onTroubleshoot = vi.fn();
-    const {rerender} = render(<KeepCaptionRecovery status="failed" onResync={onResync} onTroubleshoot={onTroubleshoot} errorMessage="Caption timing could not be verified for section 7 of 7." />);
+    const {rerender} = render(<KeepCaptionRecovery status="failed" onResync={onResync} onTroubleshoot={onTroubleshoot} errorMessage="Caption timing could not be verified for section 7 of 7. 6 of 7 sections are safely aligned for this session. Use Troubleshoot captions to reprocess only the remaining audio." />);
     expect(screen.getByRole("alert")).toHaveTextContent("section 7 of 7");
+    expect(screen.getByRole("alert")).toHaveTextContent("6 of 7 sections are safely aligned");
     fireEvent.click(screen.getByRole("button", {name:"Troubleshoot captions"}));
     expect(onTroubleshoot).toHaveBeenCalledOnce();
     expect(onResync).not.toHaveBeenCalled();

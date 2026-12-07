@@ -455,7 +455,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
       // and the recording has a sustained, measurable local audio window.
       // This is phrase-level timing, never interpolated per-word timestamps.
       const range = piece.speechRange;
-      if (range && recognizedTexts.size && range.end - range.start >= 0.18) {
+      if (range && range.end - range.start >= 0.18) {
         try {
           const fd = new FormData();
           fd.append("action", "transcribe");
@@ -466,10 +466,35 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
           const text = typeof verification.transcript === "string" && verification.words === undefined && verification.segments === undefined
             ? verification.transcript.trim() : "";
           const count = text.split(/\s+/u).filter(Boolean).length;
-          if (text && timingText(text) && count <= Math.min(18, Math.ceil((range.end-range.start)*6+2)) &&
-              [...recognizedTexts].some(candidate => transcriptMatches(candidate, [text]))) {
-            return { transcript:text, words:[{word:text, start:Number((piece.offset+range.start).toFixed(3)),
-              end:Number((piece.offset+range.end).toFixed(3)), phrase:true}], clipAligned:true };
+          if (text && timingText(text) && count <= Math.min(18, Math.ceil((range.end-range.start)*6+2))) {
+            if ([...recognizedTexts].some(candidate => transcriptMatches(candidate, [text]))) {
+              return { transcript:text, words:[{word:text, start:Number((piece.offset+range.start).toFixed(3)),
+                end:Number((piece.offset+range.end).toFixed(3)), phrase:true}], clipAligned:true };
+            }
+            // A cut inside a spoken phrase can make two independent recognizers
+            // disagree. Artificial silence can't restore the missing context.
+            // Retry with the original neighboring audio, without crossing a
+            // speaker handoff, and accept only exact, independently verified
+            // words whose real timing lies wholly inside the failed clip.
+            const start = piece.offset;
+            const end = start + piece.duration;
+            const boundaries = (options.speakerHandoffs ?? []).filter(t => Number.isFinite(t));
+            const contextStart = Math.max(0, start - 0.75, ...boundaries.filter(t => t <= start));
+            const contextEnd = Math.min(duration, end + 0.75, ...boundaries.filter(t => t >= end));
+            if (contextStart < start - 0.05 || contextEnd > end + 0.05) {
+              try {
+                const context = decoded.slice(contextStart, contextEnd);
+                const retry = await transcribe(context, false, name + "-context");
+                for (const aligned of [retry.primary, retry.fallback]) {
+                  if (!aligned) continue;
+                  const inClip = aligned.words.filter(w => (w.start+w.end)/2 >= start && (w.start+w.end)/2 < end);
+                  if (inClip.length && inClip.every(w => w.start >= start - 0.001 && w.end <= end + 0.001) &&
+                      transcriptMatches(text, inClip.map(w => w.word))) {
+                    return { transcript:text, words:inClip };
+                  }
+                }
+              } catch { /* Keep the failed clip unverified. */ }
+            }
           }
         } catch { /* Keep the original voice/captions and allow another repair. */ }
       }
@@ -485,13 +510,21 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     const pieces = decoded.recoveryPieces(part, alternate);
     if (pieces.length < 2) return null;
     const aligned: AlignedChunk[] = [];
+    let incomplete = false;
     for (const [i, piece] of pieces.entries()) {
       const key = keyFor(piece);
       const result = checkpoint.get(key) ?? await recognizePadded(piece, `${label}-repair-${i + 1}`);
-      if (!result) return null;
+      if (!result) {
+        // Keep automatic recovery bounded; a requested troubleshooting pass
+        // can finish other pieces now to avoid wasting work on the next retry.
+        if (!alternate) return null;
+        incomplete = true;
+        continue;
+      }
       checkpoint.set(key, result);
       aligned.push(result);
     }
+    if (incomplete) return null;
     const result: AlignedChunk = { transcript: aligned.map(r => r.transcript).filter(Boolean).join(" "), words: aligned.flatMap(r => r.words), ...(aligned.some(r=>r.clipAligned) ? {clipAligned:true} : {}) };
     checkpoint.set(keyFor(part), result);
     return result;
@@ -508,7 +541,10 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
       catch { /* A failed request can still recover through separately encoded audio. */ }
       if (!result && !options.troubleshooting) result = await rescue(part, label);
     }
-    if (!result && resumeFailedOnly && !decoded) {
+    if (!result && resumeFailedOnly) {
+      // Alternate recovery can also fail transiently. Retry only this section
+      // using unpadded audio and any previously verified ordinary subclips,
+      // rather than trapping every subsequent Troubleshoot in the same path.
       try { result = await align(part, label, 0, false); } catch { /* Keep earlier sections. */ }
     }
     if (!result) {
