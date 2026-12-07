@@ -53,6 +53,7 @@ type Props = {
   onVoiceOnly?: (() => void) | undefined;
   onPhotos?: (() => void) | undefined;
   keepId?: string | undefined;
+  repairUnavailableReason?: string | undefined;
   onRepair?: ((category: RepairCategory, progress: (label: string) => void) => Promise<RepairOutcome>) | undefined;
 };
 type Topic = {
@@ -202,6 +203,7 @@ export function KeepCreativeHelp({
   onPhotos,
   keepId,
   onRepair,
+  repairUnavailableReason,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [repair, setRepair] = useState(false);
@@ -532,6 +534,10 @@ export function KeepCreativeHelp({
                 {repairResult.ticketId && <p className="mt-1 break-all text-[10px] text-[#73675c]">Case reference: {repairResult.ticketId}</p>}
                 {repairResult.status !== "escalated" && <button type="button" className="mt-3 text-xs underline" onClick={() => {setRepair(false); setSupport(true);}}>Still having trouble? Contact Keep support</button>}
                 <button type="button" className="keep-creative-help-primary mt-4" onClick={close}>Back to my Keep<ArrowRight size={16}/></button>
+              </div> : !onRepair ? <div role="status" className="rounded-2xl border border-[#ded3c8] bg-[#f2ebe2] p-4">
+                <strong className="block text-sm">Keep AI needs your saved Keep.</strong>
+                <p className="mt-2 text-xs leading-5">{repairUnavailableReason ?? "Save your Keep to your account, then reopen editor Help to run a private repair."}</p>
+                <button type="button" className="mt-3 text-xs underline" onClick={() => {setRepair(false); setSupport(true);}}>Contact Keep support</button>
               </div> : <>
                 <label className="block text-sm font-medium">What needs attention?
                   <select className="mt-2 block w-full rounded-xl border border-[#d8cbbd] bg-white p-3 text-sm" value={repairCategory} onChange={e => setRepairCategory(e.target.value as RepairCategory)}>
@@ -642,7 +648,7 @@ export function KeepCreativeHelp({
             </div>
           ) : (
             <div className="mt-5 divide-y divide-[#e4dbd0]">
-              {onRepair && <button type="button" onClick={() => {setRepair(true); setRepairResult(null); setRepairError(""); setRepairCategory("all");}} className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-[#28231f] px-4 py-4 text-left text-[#fbf8f3]">
+              {(onRepair || stage === "editing" || repairUnavailableReason) && <button type="button" onClick={() => {setRepair(true); setRepairResult(null); setRepairError(""); setRepairCategory("all");}} className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-[#28231f] px-4 py-4 text-left text-[#fbf8f3]">
                 <span className="grid size-10 shrink-0 place-items-center rounded-full border border-[#8b7967]"><Sparkles size={19}/></span>
                 <span className="flex-1"><strong className="block text-sm font-medium">Let Keep AI fix my Keep</strong><small className="mt-1 block text-xs leading-4 text-[#e0d4c5]">Diagnose, repair and check it again — no need to wait for support.</small></span>
                 <ArrowRight size={16} className="shrink-0"/>
