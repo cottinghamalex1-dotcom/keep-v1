@@ -319,6 +319,60 @@ describe("inline editor full-film transport", () => {
     expect(screen.getByLabelText("Preview playback")).toHaveTextContent("0:04 / 0:30");
   });
 
+  it("keeps the scrubber under the finger and only seeks the narration when released", async () => {
+    const { audio } = await openEditor();
+    const slider = screen.getByRole("slider", { name: "Seek through your Keep" }) as HTMLInputElement;
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({ left: 20, width: 324 } as DOMRect);
+    const pointer = (type: string, clientX: number, pointerId = 1) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      Object.defineProperties(event, { pointerId: { value: pointerId }, isPrimary: { value: pointerId === 1 } });
+      fireEvent(slider, event);
+    };
+
+    fireEvent.change(slider, { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+    pointer("pointerdown", 82); // 5 seconds
+    expect(screen.getByRole("button", { name: "Play preview" })).toBeInTheDocument();
+    pointer("pointermove", 182); // 15 seconds
+    expect(slider).toHaveValue("15");
+    expect(screen.getByLabelText("Preview playback")).toHaveTextContent("0:15 / 0:30");
+    expect(audio.currentTime).toBe(5);
+    // A queued playback event and incidental second touch cannot pull it back.
+    audio.currentTime = 5.1;
+    fireEvent.timeUpdate(audio);
+    pointer("pointermove", 332, 2);
+    expect(slider).toHaveValue("15");
+    pointer("pointermove", 282); // 25 seconds
+    expect(slider).toHaveValue("25");
+    expect(audio.currentTime).toBe(5.1);
+    pointer("pointerup", 282);
+    expect(audio.currentTime).toBe(25);
+    expect(slider).toHaveValue("25");
+    pointer("lostpointercapture", 0);
+    expect(audio.currentTime).toBe(25);
+    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+    expect(audio.currentTime).toBe(25);
+    fireEvent.click(screen.getByRole("button", { name: "Pause preview" }));
+
+    // Tap anywhere on the track, move outside it, or lose the gesture.
+    pointer("pointerdown", 132);
+    pointer("pointerup", 132);
+    expect(audio.currentTime).toBe(10);
+    pointer("pointerdown", 132);
+    pointer("pointermove", -20);
+    expect(slider).toHaveValue("0");
+    pointer("pointercancel", -20);
+    expect(audio.currentTime).toBe(0);
+    pointer("pointerdown", 132);
+    pointer("pointerup", 500);
+    expect(audio.currentTime).toBe(30);
+    expect(slider).toHaveValue("30");
+
+    // Native keyboard/assistive-technology changes still use the same transport.
+    fireEvent.change(slider, { target: { value: "12.5" } });
+    expect(audio.currentTime).toBe(12.5);
+  });
+
   it("defaults new Keeps to one-line short captions", async () => {
     const fresh = project();
     expect(fresh.captionLines).toBe(1);

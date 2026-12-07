@@ -69,7 +69,7 @@ import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflict
 import { CinematicMedia } from "@/components/cinematic-media";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
-import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronLeft, ChevronRight, CircleHelp, Download, Ellipsis, GripVertical, Images, LockKeyhole, MessageCircle, Mic, Music2, Loader2, Pause, Play, Plus, Radio, RotateCcw, Settings2, Sparkles, Square, Trash2, Undo2, Redo2, VolumeX, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -342,16 +342,24 @@ function KeepApp() {
   const editorPublishedTimeRef = useRef(0);
   const editorSliderRef = useRef<HTMLInputElement>(null);
   const editorElapsedRef = useRef<HTMLSpanElement>(null);
-  const paintEditorPosition = (time: number) => {
-    editorPositionRef.current = time;
+  // While dragging, the finger owns the displayed position. Native playback
+  // events must not overwrite it, and decoding waits until the gesture ends.
+  const editorScrubRef = useRef<{ pointerId: number; time: number } | null>(null);
+  const paintEditorScrubPosition = (time: number) => {
     const slider = editorSliderRef.current;
     if (slider) {
       const value = String(Math.min(Math.round(time * 100) / 100, Number(slider.max)));
       if (slider.value !== value) slider.value = value;
+      slider.style.setProperty("--keep-scrub-progress", `${Number(value) / Number(slider.max) * 100}%`);
     }
     const elapsed = editorElapsedRef.current;
     const label = fmt(time);
     if (elapsed && elapsed.textContent !== label) elapsed.textContent = label;
+  };
+  const paintEditorPosition = (time: number) => {
+    if (editorScrubRef.current) return;
+    editorPositionRef.current = time;
+    paintEditorScrubPosition(time);
   };
   const setEditorPosition = (time: number) => {
     paintEditorPosition(time);
@@ -360,7 +368,12 @@ function KeepApp() {
   };
   // Repaint immediately when the controls mount again or React changes the
   // duration. Uncontrolled range values are otherwise owned by the clock.
-  useLayoutEffect(() => { paintEditorPosition(editorPositionRef.current); });
+  useLayoutEffect(() => {
+    if (!editorSliderRef.current) editorScrubRef.current = null;
+    const scrub = editorScrubRef.current;
+    if (scrub) paintEditorScrubPosition(scrub.time);
+    else paintEditorPosition(editorPositionRef.current);
+  });
   const [editorSeekRevision, setEditorSeekRevision] = useState(0);
   const editorAudioRef = useRef<HTMLAudioElement>(null);
   const [editorAudioMetadata, setEditorAudioMetadata] = useState<{ url: string; duration: number } | null>(null);
@@ -2242,6 +2255,7 @@ function KeepApp() {
   const editorCueAtRef = useRef((time: number) => captionAtTime(project.captionCues, time));
   editorCueAtRef.current = time => captionAtTime(project.captionCues, time);
   const updateEditorPlaybackPosition = (time: number) => {
+    if (editorScrubRef.current) return;
     paintEditorPosition(time);
     const published = editorPublishedTimeRef.current;
     const nextFrame = editorSceneAtRef.current(time);
@@ -2277,8 +2291,43 @@ function KeepApp() {
     setEditorPosition(next);
     setFrame(editorSceneAt(next));
   };
+  const updateEditorScrub = (event: ReactPointerEvent<HTMLInputElement>) => {
+    const scrub = editorScrubRef.current;
+    if (!scrub || scrub.pointerId !== event.pointerId) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    // The native thumb is 24px wide; its center travels between these insets.
+    const inset = Math.min(12, rect.width / 2);
+    const travel = rect.width - inset * 2;
+    if (travel <= 0) return;
+    const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left - inset) / travel));
+    scrub.time = Math.min(editorDuration, Math.round(fraction * editorDuration * 100) / 100);
+    paintEditorScrubPosition(scrub.time);
+  };
+  const beginEditorScrub = (event: ReactPointerEvent<HTMLInputElement>) => {
+    if (event.button !== 0 || event.isPrimary === false || editorScrubRef.current) return;
+    event.preventDefault(); // Avoid competing native range drag/scroll behavior on mobile.
+    editorScrubRef.current = { pointerId: event.pointerId, time: editorPositionRef.current };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    event.currentTarget.focus({ preventScroll: true });
+    setEditorPlaying(false);
+    cancelEditorIntro();
+    clearEditorOutro();
+    editorAudioRef.current?.pause();
+    void editorMixRef.current?.pause().catch(() => undefined);
+    updateEditorScrub(event);
+  };
+  const finishEditorScrub = (event: ReactPointerEvent<HTMLInputElement>, useFinalPosition = false) => {
+    if (editorScrubRef.current?.pointerId !== event.pointerId) return;
+    if (useFinalPosition) updateEditorScrub(event);
+    const scrub = editorScrubRef.current;
+    if (!scrub) return;
+    editorScrubRef.current = null;
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    // Exactly one transport seek aligns photos, captions, narration and music.
+    seekEditor(scrub.time);
+  };
   const startEditorPreview = () => {
-    if (captionSyncing) return;
+    if (captionSyncing || editorScrubRef.current) return;
     // Start the complete film after local edits. A deliberate scrub or an
     // ordinary pause/resume still uses the playhead.
     if (editorInspectionRef.current || editorPositionRef.current >= editorDuration - .1) seekEditor(0);
@@ -2485,7 +2534,7 @@ function KeepApp() {
   // animation-frame clock. Paint the scrubber every frame, but update the more
   // expensive editor tree only as needed (and immediately at cue/scene changes).
   useEffect(() => {
-    if (screen !== "editor") return;
+    if (screen !== "editor" || editorScrubRef.current) return;
     if (!editorPlaying) {
       const time = Math.min(editorDuration, editorPositionRef.current);
       if (time !== editorPublishedTimeRef.current) {
@@ -3510,7 +3559,7 @@ function KeepApp() {
         const duration = event.currentTarget.duration;
         if (Number.isFinite(duration) && duration > 0) setEditorAudioMetadata({ url: rec.audioUrl!, duration });
       }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { if (!editorPlaying || editorPrimingRef.current || e.currentTarget.seeking) return; updateEditorPlaybackPosition(Math.min(editorDuration, e.currentTarget.currentTime)); }} onEnded={() => {
-        if (!editorPlaying || editorPrimingRef.current) return;
+        if (!editorPlaying || editorPrimingRef.current || editorScrubRef.current) return;
         setEditorPosition(editorDuration);
         setFrame(editorSceneAt(editorDuration));
         clearEditorOutro();
@@ -3582,7 +3631,12 @@ function KeepApp() {
         </button>
         <input ref={editorSliderRef} type="range" aria-label="Seek through your Keep" min={0} max={Math.max(1,editorDuration)} step={0.01}
           defaultValue={Math.min(editorDuration,editorPositionRef.current)}
-          onChange={(e) => { setEditorPlaying(false); seekEditor(Number(e.target.value)); }}
+          onPointerDown={beginEditorScrub}
+          onPointerMove={updateEditorScrub}
+          onPointerUp={(event) => finishEditorScrub(event, true)}
+          onPointerCancel={(event) => finishEditorScrub(event)}
+          onLostPointerCapture={(event) => finishEditorScrub(event)}
+          onChange={(e) => { if (!editorScrubRef.current) { setEditorPlaying(false); seekEditor(Number(e.target.value)); } }}
           className="keep-studio-preview-range" />
         <span className="keep-studio-preview-time"><span ref={editorElapsedRef}>{fmt(editorPositionRef.current)}</span> / {fmt(editorDuration)}</span>
       </section>}
