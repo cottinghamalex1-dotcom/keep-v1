@@ -85,7 +85,7 @@ import { KeepWritingStep } from "@/components/keep-writing-step";
 import { relationshipGroups, chosenKeepRecipientRelationship } from "@/lib/keep-recipient-categories";
 import { checkKeepVideo, KEEP_VIDEO_MAX_SOURCE_BYTES, KEEP_VIDEO_MAX_SECONDS, KEEP_VIDEO_LIMIT_MESSAGE, remainingKeepVideos, needsKeepVideoTrim, isKeepVideoFile, readKeepVideoDuration } from "@/lib/keep-video-upload";
 import { keepOptimizedPhotoId, keepPhotoSavings, optimizeKeepPhoto, shouldOptimizeKeepPhoto } from "@/lib/keep-photo-optimization";
-import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, keepMomentGuide } from "@/lib/keep-length";
+import { countKeepWords, estimateKeepSeconds, KEEP_TARGET_LENGTH, KEEP_PHOTO_PACE, keepMomentGuide } from "@/lib/keep-length";
 import { useRecorder, type RecordingResult } from "@/hooks/use-recorder";
 import { joinKeepVoiceParts, speakerHandoffsFromParts } from "@/lib/keep-collaborative-audio";
 import { enhanceIndividualVoice, individualVoiceDuration, normalizeIndividualVoice, previewIndividualVoice, replaceVoiceParts, voiceSpansFromParts, type IndividualVoiceSettings } from "@/lib/keep-individual-voice";
@@ -1683,7 +1683,8 @@ function KeepApp() {
   const estimatedNarrationSec = narrationWordCount ? estimateKeepSeconds(narrationWordCount) : 0;
   const recordedNarrationSec = rec && !rec.demo && rec.durationSec > 0 ? rec.durationSec : 0;
   const guidanceSeconds = recordedNarrationSec || estimatedNarrationSec;
-  const {min:minRecommendedMoments,max:maxRecommendedMoments,ideal:idealRecommendedMoments}=keepMomentGuide(guidanceSeconds);
+  const momentContributorCount = isTogether ? project.contributors!.length : 1;
+  const {min:minRecommendedMoments,max:maxRecommendedMoments,ideal:idealRecommendedMoments,perPerson:recommendedPerContributor}=keepMomentGuide(guidanceSeconds, momentContributorCount);
   const narrationLengthText = guidanceSeconds ? (guidanceSeconds < 60 ? `${Math.round(guidanceSeconds)} seconds` : `${Math.floor(guidanceSeconds / 60)} min${Math.round(guidanceSeconds % 60) ? ` ${Math.round(guidanceSeconds % 60)} sec` : ""}`) : "";
 
   const suggestedStyle = recommendedStyle(personalMedia.length, rec?.durationSec ?? 150);
@@ -3420,10 +3421,11 @@ function KeepApp() {
         {guidanceSeconds > 0 ? <>
           <p className="mt-3 font-display text-[33px] leading-none text-foreground">{minRecommendedMoments}–{maxRecommendedMoments} <span className="text-[23px]">moments</span></p>
           <p className="mt-2 text-[11px] font-semibold uppercase tracking-[.1em] text-[#79654F]">Mostly photos · up to five videos</p>
-          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every 3–5 seconds of narration. Add up to <strong>five optional videos</strong> when movement adds something special. You can upload longer videos now and trim them to your favorite 3–5 seconds later. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
+          <p className="mt-3 text-xs leading-6 text-muted-foreground">We recommend mostly <strong>photos</strong>, changing about every {KEEP_PHOTO_PACE} of narration so each memory has time to sink in. Add up to <strong>five optional videos</strong> when movement adds something special. You can upload longer videos now and trim them to your favorite 3–5 seconds later. Photos load faster and keep the viewing experience smooth. {recordedNarrationSec ? "This is based on your recording." : "This is estimated from your message length."} Around {idealRecommendedMoments} total moments is a great starting point.</p>
           <p className="mt-3 text-xs text-[#6A5849]">{photoCount} photos · {videoCount} videos · {personalMedia.length} total{personalMedia.length >= minRecommendedMoments && personalMedia.length <= maxRecommendedMoments ? " · In the suggested range" : personalMedia.length < minRecommendedMoments ? " · " + (minRecommendedMoments - personalMedia.length) + " more to reach the range" : " · More than suggested is okay"}</p>
           {videoCount > photoCount && videoCount >= 3 && <p className="mt-2 text-[11px] leading-5 text-[#806B57]">Tip: add more photos if you can. A photo-first Keep will usually upload and play more smoothly.</p>}
-        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For a {KEEP_TARGET_LENGTH} Keep, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, with up to five optional videos. You can upload longer videos now and trim them to your favorite 3–5 seconds later.</p>}
+        </> : <p className="mt-3 text-sm leading-6 text-muted-foreground">Add a message or record your voice to see a personalized recommendation. For {isTogether ? `a Keep with ${momentContributorCount} contributors` : `a ${KEEP_TARGET_LENGTH} Keep`}, start with about {minRecommendedMoments}–{maxRecommendedMoments} total moments — mostly photos, changing about every {KEEP_PHOTO_PACE} of narration, with up to five optional videos. You can upload longer videos now and trim them to your favorite 3–5 seconds later.</p>}
+        {isTogether && <p className="mt-3 text-xs leading-5 text-[#6A5849]"><strong>About {recommendedPerContributor.min}–{recommendedPerContributor.max} moments per contributor</strong> when sharing evenly across {momentContributorCount} people. Choose what feels meaningful; each person can share more or fewer.</p>}
         <p className="mt-3 border-t border-border/50 pt-3 text-[11px] leading-5 text-muted-foreground">Just a guide — use as many or as few photos as you'd like. Videos are optional, with a maximum of five per Keep.</p>
       </div>
       <KeepMomentsUploader
