@@ -120,6 +120,25 @@ describe("Guided photo and video review", () => {
     fireEvent(surface, new MouseEvent("pointermove", { bubbles: true, clientX: 0, clientY: 0 }));
     expect(changes).toHaveBeenCalledOnce();
   });
+
+  it("keeps the framing surface and controls independent of the dynamic browser viewport", () => {
+    const focus = vi.fn();
+    render(<KeepFramingReview moments={[video]} index={0} onIndex={vi.fn()} onFocus={focus} onTrim={vi.fn()} onComplete={vi.fn()} />);
+    const controls = screen.getByTestId("framing-controls");
+    const surface = screen.getByRole("group", {name:"Reposition video 1"});
+    expect(controls.className).toContain("max-w-[320px]");
+    expect(controls.getAttribute("style") ?? "").not.toMatch(/dvh|vh/);
+    expect(surface.className).toContain("max-w-[272px]");
+    expect(surface.getAttribute("style") ?? "").not.toMatch(/dvh|vh/);
+    const zoom = screen.getByRole("slider", {name:"Zoom"});
+    const initialZoom = (zoom as HTMLInputElement).value;
+    fireEvent.resize(window);
+    fireEvent.scroll(document);
+    expect(surface.className).toContain("max-w-[272px]");
+    expect(surface.getAttribute("style") ?? "").not.toMatch(/dvh|vh/);
+    expect(zoom).toHaveValue(initialZoom);
+    expect(focus).not.toHaveBeenCalled();
+  });
   it("allows a creator to assign the reviewed moment to any contributor without changing the framing", () => {
     const onAssignContributor=vi.fn();
     const focus=vi.fn();
@@ -154,7 +173,7 @@ it("requires long videos to be trimmed and preserves the selected range", () => 
   Object.defineProperty(element,"duration",{value:15});
   fireEvent.loadedMetadata(element);
   expect(screen.getByRole("button", {name:"Finish review"})).toBeDisabled();
-  expect(screen.getByText(/Choose your favorite 3–5 seconds. A short clip/)).toBeInTheDocument();
+  expect(screen.getByText("Choose your favorite 3–5 seconds of this video.")).toBeInTheDocument();
   const start=screen.getByRole("slider",{name:"Clip start"});
   const length=screen.getByRole("slider",{name:"Clip length"});
   expect(length).toHaveAttribute("max","5");
@@ -163,6 +182,8 @@ it("requires long videos to be trimmed and preserves the selected range", () => 
   expect(start).toHaveValue("5");
   expect(length).toHaveValue("4");
   expect(screen.getByRole("button",{name:/Trim video.*4.0s/})).toBeInTheDocument();
+  expect(screen.getByRole("img", {name:"Selected portion of video: 5.0s to 9.0s of 15.0s"})).toBeInTheDocument();
+  expect(screen.getByRole("button", {name:"Finish review"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button", {name:"Use this clip"}));
   expect(screen.getByRole("button", {name:"Clip selected"})).toBeDisabled();
   expect(screen.getByText("Your 4.0s clip is selected. Original stays unchanged.")).toBeInTheDocument();
@@ -171,12 +192,16 @@ it("requires long videos to be trimmed and preserves the selected range", () => 
   // A new selection needs its own confirmation, and preview remains separate.
   fireEvent.change(start,{target:{value:"6"}});
   expect(screen.getByRole("button", {name:"Use this clip"})).toBeEnabled();
+  expect(screen.getByRole("button", {name:"Finish review"})).toBeDisabled();
   expect(screen.queryByText("Your 4.0s clip is selected. Original stays unchanged.")).not.toBeInTheDocument();
   fireEvent.change(start,{target:{value:"5"}});
   fireEvent.click(screen.getByRole("button", {name:"Use this clip"}));
   expect(screen.getByRole("button", {name:"Clip selected"})).toBeDisabled();
   fireEvent.click(screen.getByRole("button", {name:"Preview clip"}));
   expect((element as HTMLVideoElement).currentTime).toBe(5);
+  expect(screen.getByRole("button", {name:"Pause preview"})).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", {name:"Pause preview"}));
+  expect(screen.getByRole("button", {name:"Preview clip"})).toBeEnabled();
   expect(screen.getByRole("button", {name:"Finish review"})).toBeEnabled();
   fireEvent.click(screen.getByRole("button", {name:"Previous moment"}));
   fireEvent.click(screen.getByRole("button", {name:"Next moment"}));
