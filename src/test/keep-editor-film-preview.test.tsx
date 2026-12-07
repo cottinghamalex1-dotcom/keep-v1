@@ -157,7 +157,7 @@ describe("shared creator film preview", () => {
     expect(screen.queryByRole("button", { name: "Open navigation menu" })).not.toBeInTheDocument();
   });
 
-  it.each(modes)("%s opens the current film directly, replays it, and returns to the editor", async (_, voiceMode, voiceRecordingLocation) => {
+  it.each(modes)("%s opens the current film directly and automatically returns to the editor when it finishes", async (_, voiceMode, voiceRecordingLocation) => {
     const project: KeepProject = {
       ...newProject(),
       active: true, draftOwnerId: "creator", publicationId: "test-keep",
@@ -184,17 +184,19 @@ describe("shared creator film preview", () => {
     expect(screen.queryByText("Arrange read-version photos")).not.toBeInTheDocument();
     expect(screen.queryByText("Listen & Read")).not.toBeInTheDocument();
 
+    const editorLocation = window.location.href;
     fireEvent.click(screen.getByRole("button", { name: "Finish film" }));
-    fireEvent.click(screen.getByRole("button", { name: "Experience it again" }));
-    expect(screen.getByRole("region", { name: "Main film preview" })).toBeInTheDocument();
-    expect(screen.queryByText("Listen & Read")).not.toBeInTheDocument();
-    expect(screen.queryByText("Read", { exact: true })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
+    expect(screen.getByRole("navigation", { name: "Editing tools" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Preview" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Main film preview" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to editor" })).not.toBeInTheDocument();
+    expect(window.location.href).toBe(editorLocation);
 
+    // A second preview opens the same film, and the manual exit still works.
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    fireEvent.click(screen.getByRole("button", { name: "Finish film" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back to editor" }));
+    expect(screen.getByRole("region", { name: "Main film preview" })).toHaveTextContent("/mom.jpg");
+    fireEvent.click(screen.getByRole("button", { name: "Exit preview" }));
     expect(screen.getByRole("button", { name: "Preview" })).toBeInTheDocument();
   });
 });
