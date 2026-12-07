@@ -219,6 +219,10 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
   let pendingStart: Promise<void> | null = null;
   let narrationPrimed = false;
   let pendingPrime: Promise<boolean> | null = null;
+  let primeEpoch = 0;
+  // A user seek or pause supersedes an in-flight silent authorization. Its
+  // delayed promise must never pause/rewind a newer audible play gesture.
+  const cancelNarrationPrime = () => { ++primeEpoch; pendingPrime = null; };
   /**
    * Safari grants audible media permission per HTMLMediaElement. Invoke
    * play() in the original Experience tap, not after the opening timer.
@@ -229,16 +233,17 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     if (disposed) return Promise.resolve(false);
     if (narrationPrimed) return Promise.resolve(true);
     if (pendingPrime) return pendingPrime;
+    const id = ++primeEpoch;
     narrationHeld = true;
     closeVoice();
     let nativePlay: Promise<void>;
     try { nativePlay = audio.play(); } catch { return Promise.resolve(false); }
     const prime = Promise.resolve(nativePlay).then(async () => {
-      if (disposed) return false;
+      if (disposed || id !== primeEpoch) return false;
       audio.pause();
       // currentTime is only the requested position during an asynchronous
       // WebKit seek, not evidence that the decoder has actually rewound.
-      if (!(await settleNarrationPosition(audio, position)) || disposed) return false;
+      if (!(await settleNarrationPosition(audio, position)) || disposed || id !== primeEpoch) return false;
       narrationPrimed = true;
       return true;
     }).catch(() => false).finally(() => {
@@ -318,6 +323,7 @@ export function createKeepVoiceMix(audio: HTMLAudioElement, mood: string, balanc
     context: ctx,
     unlock,
     primeNarration,
+    cancelNarrationPrime,
     holdNarration,
     releaseNarration,
     // Warm the verified PCM without claiming audio focus or starting playback.
