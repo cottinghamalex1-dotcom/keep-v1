@@ -563,6 +563,25 @@ it("silently primes the exact narration element on the first gesture and rewinds
   await mix.stop();
 });
 
+it("never lets a cancelled silent prime pause or rewind a subsequent direct seek", async () => {
+  const { pause } = harness();
+  const narration = new Audio();
+  const mix = createKeepVoiceMix(narration, "Piano", "Balanced", 100)!;
+  let finish!: () => void;
+  vi.mocked(narration.play).mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+  const previous = mix.primeNarration(0);
+  mix.cancelNarrationPrime();
+  narration.currentTime = 62;
+  mix.releaseNarration();
+  await narration.play();
+  pause.mockClear();
+  finish();
+  expect(await previous).toBe(false);
+  expect(pause).not.toHaveBeenCalled();
+  expect(narration.currentTime).toBe(62);
+  await mix.stop();
+});
+
 it("keeps the narration gate closed on a failed priming attempt and allows a new gesture to retry", async () => {
   const { gains } = harness();
   const narration = new Audio();

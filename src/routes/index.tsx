@@ -381,6 +381,8 @@ function KeepApp() {
   const editorInspectionRef = useRef(false);
   const editorPrimeRef = useRef<Promise<boolean> | null>(null);
   const editorPrimingRef = useRef(false);
+  // Mid-film playback uses the actual button gesture, never a delayed silent prime.
+  const editorDirectPlayRef = useRef<{ audio: HTMLAudioElement; promise: Promise<void> } | null>(null);
   const editorRequestedTimeRef = useRef(0);
   const editorMixRef = useRef<ReturnType<typeof createKeepVoiceMix>>(null);
   const editorIntroRemainingRef = useRef(KEEP_MUSIC_LEAD_SECONDS*1000);
@@ -397,6 +399,10 @@ function KeepApp() {
   const editorNarrationStartedRef = useRef(false);
   const cancelEditorIntro = () => {
     editorPlayAttemptRef.current++;
+    editorDirectPlayRef.current = null;
+    editorPrimeRef.current = null;
+    editorPrimingRef.current = false;
+    editorMixRef.current?.cancelNarrationPrime?.();
     if(editorIntroTimerRef.current!==null){
       window.clearInterval(editorIntroTimerRef.current);
       editorIntroTimerRef.current=null;
@@ -2280,7 +2286,12 @@ function KeepApp() {
     editorRequestedTimeRef.current = next;
     // Both original tracks share the same film clock. Rewinding captions or
     // replaying begins at the music intro; scrubbing aligns to the same song time.
-    if (editorAudioRef.current && Math.abs(editorAudioRef.current.currentTime - next) > 0.001) editorAudioRef.current.currentTime = next;
+    const audio = editorAudioRef.current;
+    if (audio && Math.abs(audio.currentTime - next) > 0.001) {
+      // WebKit can temporarily reject a seek before metadata is available.
+      // Keep the chosen playhead; the Play gesture will apply it again.
+      try { audio.currentTime = next; } catch { /* retain requested position */ }
+    }
     editorMixRef.current?.seekNarration(next);
     if(next<0.05){
       editorNarrationStartedRef.current=false;
@@ -2308,7 +2319,7 @@ function KeepApp() {
     if (event.button !== 0 || event.isPrimary === false || editorScrubRef.current) return;
     event.preventDefault(); // Avoid competing native range drag/scroll behavior on mobile.
     editorScrubRef.current = { pointerId: event.pointerId, time: editorPositionRef.current };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    try { event.currentTarget.setPointerCapture?.(event.pointerId); } catch { /* capture can be lost by the browser */ }
     event.currentTarget.focus({ preventScroll: true });
     setEditorPlaying(false);
     cancelEditorIntro();
@@ -2323,26 +2334,59 @@ function KeepApp() {
     const scrub = editorScrubRef.current;
     if (!scrub) return;
     editorScrubRef.current = null;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    // Exactly one transport seek aligns photos, captions, narration and music.
+    // Commit before releasing capture; WebKit can lose it before pointerup.
     seekEditor(scrub.time);
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* already released */ }
   };
   const startEditorPreview = () => {
-    if (captionSyncing || editorScrubRef.current) return;
+    if (captionSyncing) return;
+    // If a mobile browser dropped pointerup/lostpointercapture, Play still
+    // commits the user's last selected time instead of silently doing nothing.
+    const scrub = editorScrubRef.current;
+    if (scrub) {
+      editorScrubRef.current = null;
+      seekEditor(scrub.time);
+      try {
+        if (editorSliderRef.current?.hasPointerCapture?.(scrub.pointerId)) editorSliderRef.current.releasePointerCapture(scrub.pointerId);
+      } catch { /* already released */ }
+    }
     // Start the complete film after local edits. A deliberate scrub or an
     // ordinary pause/resume still uses the playhead.
     if (editorInspectionRef.current || editorPositionRef.current >= editorDuration - .1) seekEditor(0);
     editorInspectionRef.current = false;
     const audio = editorAudioRef.current;
     const controller = editorMixRef.current;
-    if (audio && controller) {
-      // Authorize the same native audio element during the tap, before the
-      // asynchronous music intro. Otherwise iOS may block narration later.
-      void controller.unlock().catch(() => undefined);
-      if (!editorPrimeRef.current) {
-        editorRequestedTimeRef.current = audio.currentTime;
+    const target = editorPositionRef.current;
+    editorRequestedTimeRef.current = target;
+    if (audio) {
+      // Trust the scrubbed selection, not the decoder's potentially stale time.
+      try {
+        if (Math.abs(audio.currentTime - target) > 0.015) audio.currentTime = target;
+      } catch {
+        toast.error("The voice is still loading. Tap play again in a moment.");
+        return;
+      }
+      void controller?.unlock().catch(() => undefined);
+      if (!controller || target >= 0.05 || editorNarrationStartedRef.current) {
+        // A nonzero seek has no opening music lead. Request native playback
+        // synchronously in the tap even while the decoder is seeking; waiting
+        // for a silent play/pause/rewind here can lose iOS's user activation.
+        cancelEditorIntro();
+        editorNarrationStartedRef.current = true;
+        editorIntroRemainingRef.current = 0;
+        controller?.releaseNarration();
+        let promise: Promise<void>;
+        try { promise = Promise.resolve(audio.play()); }
+        catch (error) { promise = Promise.reject(error); }
+        void promise.catch(() => undefined);
+        editorDirectPlayRef.current = { audio, promise };
+      } else if (!editorPrimeRef.current) {
+        // The true beginning still uses silent authorization and the original
+        // soundtrack lead-in; cancelled primes cannot rewind a newer gesture.
         editorPrimingRef.current = true;
-        const prime = controller.primeNarration(editorRequestedTimeRef.current).then(async ok => {
+        const prime = controller.primeNarration(target).then(async ok => {
           if (editorPrimeRef.current !== prime) return false;
           return ok && await settleNarrationPosition(audio, editorRequestedTimeRef.current);
         }).finally(() => {
@@ -2350,9 +2394,6 @@ function KeepApp() {
         });
         editorPrimeRef.current = prime;
       }
-    } else if (audio) {
-      // Browsers without Web Audio can still authorize native narration.
-      void audio.play().catch(() => undefined);
     }
     setEditorPlaying(true);
   };
@@ -2392,7 +2433,11 @@ function KeepApp() {
       setEditorPosition(0);
       setFrame(0);
       setEditorPlaying(false);
-      if (controller) void controller.pause();
+      if (controller) {
+        void controller.pause();
+        // Warm the verified soundtrack before the first mid-film seek.
+        void controller.prepare?.().catch(() => undefined);
+      }
     } catch {
       toast.error("Music mixing is unavailable on this device. Voice playback will still work.");
     }
@@ -2415,6 +2460,7 @@ function KeepApp() {
   useEffect(() => {
     if (screen !== "editor" || !editorMixRef.current) return;
     editorMixRef.current.restartMusic(project.musicMood, project.voiceMusicBalance as MusicBalance, mix);
+    void editorMixRef.current.prepare?.().catch(() => undefined);
   }, [screen, project.musicMood, project.voiceMusicBalance, mix.fadeIn, mix.fadeOut, mix.ducking]);
   useEffect(() => { editorMixRef.current?.setTrackMutes(mix.voiceMuted, mix.musicMuted); }, [screen, mix.voiceMuted, mix.musicMuted]);
   useEffect(() => { editorMixRef.current?.setLevels(project.voiceVolume ?? 60, project.musicVolume ?? 60); }, [screen, project.voiceVolume, project.musicVolume]);
@@ -2473,12 +2519,35 @@ function KeepApp() {
     stopMusicSample();
     setMusicSampling("");
     const attempt=++editorPlayAttemptRef.current;
+    let startupTimer: number | undefined;
     void (async()=>{
       try{
         const controller=editorMixRef.current;
+        const direct = editorDirectPlayRef.current;
+        if (direct?.audio === audio) {
+          // Native play() already ran inside the tap. Do not wait for seeked
+          // before invoking it, or run another play/pause prime on this element.
+          await Promise.race([direct.promise, new Promise<never>((_, reject) => {
+            startupTimer = window.setTimeout(() => reject(new Error("Voice playback did not start")), 8000);
+          })]);
+          if (startupTimer !== undefined) window.clearTimeout(startupTimer);
+          if (attempt !== editorPlayAttemptRef.current || editorDirectPlayRef.current !== direct) return;
+          editorDirectPlayRef.current = null;
+          // Start the score at the actual decoder position, not at the old
+          // playhead. It may have advanced slightly while buffering resolved.
+          if (controller) {
+            controller.seekNarration(audio.currentTime);
+            await controller.play();
+            if (attempt !== editorPlayAttemptRef.current) return;
+            const musicTime = controller.musicPosition?.();
+            if (!audio.paused && !audio.seeking && typeof musicTime === "number" && Math.abs(musicTime - (audio.currentTime + KEEP_MUSIC_LEAD_SECONDS)) > 0.25) controller.seekNarration(audio.currentTime);
+          }
+          return;
+        }
         // Complete the silent native authorization before starting the soundtrack.
         const prime = editorPrimeRef.current;
         if (prime && !(await prime)) {
+          if (attempt !== editorPlayAttemptRef.current) return;
           if (editorPrimeRef.current === prime) editorPrimeRef.current = null;
           throw new Error("Narration was not authorized");
         }
@@ -2515,11 +2584,14 @@ function KeepApp() {
         }else startVoice();
       }catch{
         if(attempt!==editorPlayAttemptRef.current)return;
+        if (startupTimer !== undefined) window.clearTimeout(startupTimer);
+        editorDirectPlayRef.current = null;
         setEditorPlaying(false);
-        toast.error("The soundtrack couldn't start. Tap play again.");
+        toast.error("Playback couldn't start. Tap play to try again.");
       }
     })();
     return ()=>{
+      if (startupTimer !== undefined) window.clearTimeout(startupTimer);
       cancelEditorIntro();
       audio.pause();
     };
@@ -3560,7 +3632,7 @@ function KeepApp() {
       {rec?.audioUrl && !rec.demo && <audio key={rec.audioUrl} ref={editorAudioRef} src={rec.audioUrl} preload="auto" onLoadedMetadata={(event) => {
         const duration = event.currentTarget.duration;
         if (Number.isFinite(duration) && duration > 0) setEditorAudioMetadata({ url: rec.audioUrl!, duration });
-      }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.play().catch(()=>undefined);}} onTimeUpdate={(e) => { if (!editorPlaying || editorPrimingRef.current || e.currentTarget.seeking) return; updateEditorPlaybackPosition(Math.min(editorDuration, e.currentTarget.currentTime)); }} onEnded={() => {
+      }} onWaiting={() => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current)void editorMixRef.current?.pause();}} onStalled={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && event.currentTarget.readyState < 3)void editorMixRef.current?.pause();}} onPlaying={(event) => {if(editorPlaying && editorNarrationStartedRef.current && !editorPrimingRef.current && !editorDirectPlayRef.current){ const controller=editorMixRef.current; const time=event.currentTarget.currentTime; if(controller){const musicTime=controller.musicPosition?.(); if(typeof musicTime === "number" && Math.abs(musicTime-(time+KEEP_MUSIC_LEAD_SECONDS))>0.25)controller.seekNarration(time); void controller.play().catch(()=>undefined);}}}} onTimeUpdate={(e) => { if (!editorPlaying || editorPrimingRef.current || e.currentTarget.seeking) return; updateEditorPlaybackPosition(Math.min(editorDuration, e.currentTarget.currentTime)); }} onEnded={() => {
         if (!editorPlaying || editorPrimingRef.current || editorScrubRef.current) return;
         setEditorPosition(editorDuration);
         setFrame(editorSceneAt(editorDuration));

@@ -373,6 +373,87 @@ describe("inline editor full-film transport", () => {
     expect(audio.currentTime).toBe(12.5);
   });
 
+  it("plays directly from a scrambled mobile gesture, without another silent prime or the opening lead", async () => {
+    const mix = {
+      unlock: vi.fn(async () => {}), prepare: vi.fn(async () => {}),
+      primeNarration: vi.fn(async () => true), cancelNarrationPrime: vi.fn(),
+      releaseNarration: vi.fn(), play: vi.fn(async () => {}), pause: vi.fn(async () => {}),
+      stop: vi.fn(async () => {}), seekNarration: vi.fn(), setLevels: vi.fn(),
+      setNarrationDuration: vi.fn(), setTrackMutes: vi.fn(), setVoiceTone: vi.fn(),
+      restartMusic: vi.fn(), musicPosition: vi.fn(() => 0),
+    };
+    createMix.mockReturnValue(mix);
+    const { audio } = await openEditor();
+    const slider = screen.getByRole("slider", { name: "Seek through your Keep" }) as HTMLInputElement;
+    vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({ left: 20, width: 324 } as DOMRect);
+    const pointer = (type: string, clientX: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX, button: 0 });
+      Object.defineProperties(event, { pointerId: { value: 1 }, isPrimary: { value: true } });
+      fireEvent(slider, event);
+    };
+    let finishPrime!: (ok: boolean) => void;
+    mix.primeNarration.mockImplementationOnce(() => new Promise<boolean>(resolve => { finishPrime = resolve; }));
+    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+    expect(mix.primeNarration).toHaveBeenCalledOnce();
+
+    // Drop pointerup (mobile browser lost capture), then tap Play anyway.
+    pointer("pointerdown", 132);
+    pointer("pointermove", 252); // 22 seconds
+    expect(slider).toHaveValue("22");
+    const nativePlay = vi.mocked(HTMLMediaElement.prototype.play);
+    nativePlay.mockClear();
+    let finishPlay!: () => void;
+    nativePlay.mockImplementationOnce(() => new Promise<void>(resolve => { finishPlay = resolve; }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+      expect(nativePlay).toHaveBeenCalledOnce(); // native request in original tap
+      expect(audio.currentTime).toBe(22);
+      expect(mix.primeNarration).toHaveBeenCalledOnce();
+      expect(mix.releaseNarration).toHaveBeenCalledOnce();
+      finishPrime(false); // obsolete authorization must not stop the new playback
+      finishPlay();
+    });
+    expect(mix.play).toHaveBeenCalled();
+    expect(mix.seekNarration).toHaveBeenLastCalledWith(22);
+    expect(screen.getByRole("button", { name: "Pause preview" })).toBeInTheDocument();
+    expect(document.querySelector(".keep-studio-canvas")).toHaveTextContent("Happy birthday.");
+    audio.currentTime = 23;
+    fireEvent.timeUpdate(audio);
+    expect(slider).toHaveValue("23");
+
+    // A second seek while the previous play request is pending must not be
+    // cancelled by the old request rejecting, and must resume its own time.
+    fireEvent.click(screen.getByRole("button", { name: "Pause preview" }));
+    pointer("pointerdown", 152);
+    pointer("pointerup", 152);
+    let rejectOld!: (error: Error) => void;
+    nativePlay.mockImplementationOnce(() => new Promise<void>((_, reject) => { rejectOld = reject; }));
+    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+    pointer("pointerdown", 232);
+    pointer("pointerup", 232);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+      rejectOld(new Error("Superseded"));
+    });
+    expect(audio.currentTime).toBe(20);
+    expect(mix.seekNarration).toHaveBeenLastCalledWith(20);
+    expect(screen.getByRole("button", { name: "Pause preview" })).toBeInTheDocument();
+  });
+
+  it("times out an unresolved mid-film play attempt instead of leaving the editor stuck", async () => {
+    const { audio } = await openEditor();
+    const slider = screen.getByRole("slider", { name: "Seek through your Keep" });
+    fireEvent.change(slider, { target: { value: "20" } });
+    vi.useFakeTimers();
+    vi.mocked(HTMLMediaElement.prototype.play).mockImplementationOnce(() => new Promise<void>(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Play preview" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(8050); });
+    expect(screen.getByRole("button", { name: "Play preview" })).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Play preview" })); });
+    expect(audio.currentTime).toBe(20);
+    expect(screen.getByRole("button", { name: "Pause preview" })).toBeInTheDocument();
+  });
+
   it("defaults new Keeps to one-line short captions", async () => {
     const fresh = project();
     expect(fresh.captionLines).toBe(1);
