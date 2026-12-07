@@ -227,6 +227,63 @@ describe("long Keep caption transcription", () => {
     expect(result.words.filter(w=>w.word.startsWith("keep-voice")).map(w=>w.start)).toEqual([0.4,18.4,36.4,72.4]);
   });
 
+  it("accepts dense measured phrases with over eighteen words without inventing word times", async () => {
+    const {blob} = fakeVoice(18);
+    const phrases = Array.from({length:4}, (_, i) => ({
+      text: Array.from({length:i === 3 ? 17 : 20}, (_, j) => `word${i}-${j}`).join(" "),
+      start: i*4.4 + .2, end: i*4.4 + 4.2,
+    }));
+    const transcript = phrases.map(p=>p.text).join(" ");
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      if (name.startsWith("keep-voice-caption-phrase")) return response(bad());
+      return new Response(JSON.stringify({transcript, words:bad(), segments:phrases}));
+    }));
+    const result = await transcribeTimedAudio(blob,"audio/wav");
+    expect(result.words).toEqual(phrases.map(({text,...bounds})=>({word:text,...bounds,start:Number(bounds.start.toFixed(3)),end:Number(bounds.end.toFixed(3)),phrase:true})));
+    const cues = groupTimedWords(result.words);
+    expect(cues.map(c=>c.text).join(" ")).toBe(transcript);
+    expect(cues.every(c=>c.text.split(" ").length <= 5)).toBe(true);
+    expect(captionTimingIsBroken(result.words,cues,18)).toBe(false);
+  });
+
+  it("recovers section four with slower recognition after both ordinary timing streams fail", async () => {
+    const {blob,liveContext} = fakeVoice(90.482);
+    const checkpoint: CaptionSyncCheckpoint = new Map();
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const name = ((init.body as FormData).get("file") as File).name;
+      return name.startsWith("keep-voice-4") ? response(bad()) : response(valid(name));
+    }));
+    await expect(transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint})).rejects.toThrow("4 of 5 sections");
+    expect(checkpoint.size).toBe(4);
+    const calls:string[]=[];
+    vi.stubGlobal("fetch", vi.fn(async (_url:string, init:RequestInit) => {
+      const file=(init.body as FormData).get("file") as File;
+      calls.push(file.name);
+      if (file.name === "keep-voice-4-repair-slow.wav") {
+        expect(file.size).toBe(44+24*16000*2);
+        return response([{word:"Keep",start:1.2,end:1.6},{word:"going",start:2,end:2.4}]);
+      }
+      return response(bad());
+    }));
+    const result=await transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint,troubleshooting:true});
+    expect(calls.every(n=>n.startsWith("keep-voice-4"))).toBe(true);
+    expect(result.words).toContainEqual({word:"Keep",start:54.9,end:55.2});
+    expect(result.words).toContainEqual({word:"going",start:55.5,end:55.8});
+    expect(result.words.filter(w=>w.word.startsWith("keep-voice")).map(w=>w.start)).toEqual([.4,18.4,36.4,72.4]);
+    expect(result.audioDurationSec).toBe(90.482);
+    expect(liveContext).not.toHaveBeenCalled();
+  });
+
+  it("rejects slowed recognition timestamps outside the original recording", async () => {
+    const {blob}=fakeVoice(6);
+    vi.stubGlobal("fetch",vi.fn(async (_url:string,init:RequestInit)=>{
+      const name=((init.body as FormData).get("file") as File).name;
+      return response(name.includes("-slow") ? [{word:"outside",start:9,end:10}] : bad());
+    }));
+    await expect(transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{troubleshooting:true})).rejects.toThrow("section 1 of 1");
+  });
+
   it("rejects contextual audio if the independent clip text or boundary is not verified", async () => {
     const {blob} = fakeVoice(10);
     const fetch = vi.fn(async (_url: string, init: RequestInit) => {
