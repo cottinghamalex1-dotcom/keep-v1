@@ -14,6 +14,7 @@ import { KeepOwnerCollaboration } from "@/components/keep-owner-collaboration";
 import { KeepRecipientChoice } from "@/components/keep-recipient-choice";
 import { KeepRemoteScriptApproval, finishedCollaborationParagraphs } from "@/components/keep-remote-script-approval";
 import { KeepTranscriptOrder } from "@/components/keep-transcript-order";
+import { deleteTranscriptParagraph, transcriptOrderLocked, transcriptParts } from "@/lib/keep-transcript-order";
 import { KeepCreativeCollaboration } from "@/components/keep-creative-collaboration";
 import { KeepCollaborativeVoices } from "@/components/keep-collaborative-voices";
 import { KeepOccasionChoices, KeepHeartAndFeelings, chosenKeepOccasion } from "@/components/keep-occasion-and-feelings";
@@ -249,6 +250,10 @@ function KeepApp() {
   const activeParagraph=Math.min(project.activeParagraph??0,Math.max(0,project.messageParagraphs.length-1));
   const setActiveParagraph=(index:number)=>setProject(p=>p.activeParagraph===index?p:{...p,activeParagraph:index});
   const [askOpen, setAskOpen] = useState(false);
+  const [deletingParagraph, setDeletingParagraph] = useState(false);
+  const deleteParagraphInFlight = useRef(false);
+  const messageScreenRef = useRef(screen);
+  useLayoutEffect(() => { messageScreenRef.current = screen; }, [screen]);
   const [appliedAiOriginal, setAppliedAiOriginal] = useState<{ before: string[]; changedIndexes: number[] } | null>(null);
   const [editingAiParagraph, setEditingAiParagraph] = useState<number | null>(null);
   const [askPrompt, setAskPrompt] = useState("");
@@ -1008,6 +1013,39 @@ function KeepApp() {
   const isTogether = project.voiceMode === "together" && (project.contributors?.length ?? 0) > 1;
   const speakerFor = (i: number) => project.paragraphSpeakers?.[i] || project.contributors?.[i % Math.max(1,project.contributors.length)]?.id || "";
   const speakerName = (i: number) => project.contributors?.find(c => c.id === speakerFor(i))?.name || "Contributor";
+  const removeMessageParagraph = async (index: number) => {
+    if (deleteParagraphInFlight.current || transcriptOrderLocked(project)) return;
+    const paragraph = project.messageParagraphs[index];
+    if (paragraph === undefined) return;
+    if (paragraph.trim() && !window.confirm(`Delete paragraph ${index + 1}? Its words will be removed from your message.`)) return;
+    const signature = JSON.stringify(transcriptParts(project));
+    deleteParagraphInFlight.current = true;
+    setDeletingParagraph(true);
+    try {
+      if (usesRemoteRecording(project)) {
+        if (!project.publicationId) throw new Error("Please save your Keep before deleting a paragraph.");
+        const { invites } = await listRemoteInvites(project.publicationId);
+        if (transcriptOrderLocked(project, invites)) {
+          throw new Error("This transcript has already been shared for review or recording, so its paragraphs are locked.");
+        }
+      }
+      const current = mediaProject.current;
+      if (!mediaMounted.current || messageScreenRef.current !== "message") return;
+      if (current.publicationId !== project.publicationId || JSON.stringify(transcriptParts(current)) !== signature) {
+        throw new Error("Your transcript changed. Please try deleting the paragraph again.");
+      }
+      patch(deleteTranscriptParagraph(current, index));
+      setAppliedAiOriginal(null);
+      setEditingAiParagraph(null);
+      setAskSuggestion(null);
+      toast.success("Paragraph removed.");
+    } catch (issue) {
+      toast.error(issue instanceof Error ? issue.message : "Couldn't delete the paragraph. Your message is safe.");
+    } finally {
+      deleteParagraphInFlight.current = false;
+      if (mediaMounted.current) setDeletingParagraph(false);
+    }
+  };
   const readyPart = (i: number) => (project.voiceParts ?? []).find(part => part.paragraphIndex === i && part.contributorId === speakerFor(i) && part.textFingerprint === (project.messageParagraphs[i] ?? "").trim() && !!part.audioId);
   const readyCount = project.messageParagraphs.filter((p,i) => p.trim() && readyPart(i)).length;
   const speakingPartCount = project.messageParagraphs.filter(p => p.trim()).length;
@@ -3044,11 +3082,19 @@ function KeepApp() {
           {project.messageParagraphs.map((p, i) => {
             const highlighted = !!appliedAiOriginal?.changedIndexes.includes(i) && editingAiParagraph !== i && appliedAiOriginal.before[i] !== p;
             return <div key={i} className={`keep-message-paragraph${highlighted ? " keep-message-paragraph--revised" : ""}`}>
-              {highlighted ? <button type="button" aria-label={`Edit updated paragraph ${i + 1}`} className="keep-message-paragraph__revision" onClick={() => { setActiveParagraph(i); setEditingAiParagraph(i); }}>
-                <div className="keep-message-paragraph__head"><span>Paragraph {String(i + 1).padStart(2, "0")}</span><span className="keep-message-paragraph__status"><Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> AI edited · Edit</span></div>
+              <div className="keep-message-paragraph__head flex-wrap">
+                <span>Paragraph {String(i + 1).padStart(2, "0")}</span>
+                <div className="flex flex-wrap items-center justify-end gap-x-2">
+                  {highlighted ? <button type="button" aria-label={`Edit updated paragraph ${i + 1}`} className="keep-message-paragraph__status min-h-11" onClick={() => { setActiveParagraph(i); setEditingAiParagraph(i); }}><Sparkles size={13} strokeWidth={1.6} aria-hidden="true" /> AI edited · Edit</button>
+                  : <label className="keep-message-paragraph__status min-h-11 cursor-text" htmlFor={`keep-message-paragraph-${i}`}><Settings2 size={14} strokeWidth={1.5} aria-hidden="true" /> Edit</label>}
+                  <button type="button" aria-label={`Delete paragraph ${i + 1}`} title={transcriptOrderLocked(project) ? "Paragraphs are locked after recording" : "Delete paragraph"} disabled={deletingParagraph || transcriptOrderLocked(project) || (project.messageParagraphs.length === 1 && !p.trim())} onClick={() => void removeMessageParagraph(i)} className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium normal-case tracking-normal text-[#93554B] hover:text-[#773C33] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#8B7157] disabled:opacity-35">
+                    <Trash2 size={15} strokeWidth={1.6} aria-hidden="true" /><span>Delete</span>
+                  </button>
+                </div>
+              </div>
+              {highlighted ? <button type="button" aria-label={`Review updated paragraph ${i + 1}`} className="keep-message-paragraph__revision" onClick={() => { setActiveParagraph(i); setEditingAiParagraph(i); }}>
                 <p className="keep-message-copy__revised"><KeepWordChanges before={appliedAiOriginal!.before[i] ?? ""} after={p}/></p>
               </button> : <>
-                <label className="keep-message-paragraph__head" htmlFor={`keep-message-paragraph-${i}`}><span>Paragraph {String(i + 1).padStart(2, "0")}</span><span className="keep-message-paragraph__status"><Settings2 size={14} strokeWidth={1.5} aria-hidden="true" /> Edit</span></label>
                 <div className="keep-message-copy">
                   <div aria-hidden="true" className="keep-message-copy__measure">{p || " "}{" "}</div>
                   <textarea id={`keep-message-paragraph-${i}`} aria-label={`Message paragraph ${i + 1}`} rows={2}
@@ -3076,7 +3122,7 @@ function KeepApp() {
           setRemoteReviewFinished(false);
           if(usesRemoteRecording(project))patch({remoteReviewFinished:false,remoteInviteStep:0});
           go(nextAfterMessage(project, returnToEditorAfterRecording));
-        }} disabled={!project.messageParagraphs.some((p) => p.trim()) || (isTogether && (project.contributors??[]).some(person=>!project.messageParagraphs.some((p,i)=>p.trim()&&speakerFor(i)===person.id)))}>
+        }} disabled={deletingParagraph || !project.messageParagraphs.some((p) => p.trim()) || (isTogether && (project.contributors??[]).some(person=>!project.messageParagraphs.some((p,i)=>p.trim()&&speakerFor(i)===person.id)))}>
           <span>{nextAfterMessage(project, returnToEditorAfterRecording) === "memories" ? "Choose photos & videos" : isTogether ? project.voiceRecordingLocation==="remote" ? project.collaborativeCreative ? "Review & approve together" : "Record yours & invite others" : "Record together" : "Record Your Keep"}</span>
           <span className="keep-message-actions__arrow" aria-hidden="true"><ArrowRight size={19} strokeWidth={1.6}/></span>
         </button>
