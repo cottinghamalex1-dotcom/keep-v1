@@ -31,27 +31,25 @@ export function KeepAdminAiRepairs({ verifiedSession, keepId, ticketId, onOpenTi
   }, [keepId, ticketId, filter, search]);
   useEffect(() => {
     let active = true;
-    const key = keepId || (search.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i) ? search : "");
-    const path =
-      "/rest/v1/keep_ai_repairs?select=*&order=created_at.desc,id&limit=51&offset=" +
-      page * 50 +
-      (key
-        ? "&or=(keep_id.eq." +
-          encodeURIComponent(key) +
-          ",owner_id.eq." +
-          encodeURIComponent(key) +
-          ",id.eq." +
-          encodeURIComponent(key) +
-          ",ticket_id.eq." +
-          encodeURIComponent(key) +
-          ")"
-        : "") +
-      (!key && ticketId ? "&ticket_id=eq." + encodeURIComponent(ticketId) : "") +
-      (filter !== "all" ? "&status=eq." + encodeURIComponent(filter) : "");
+    const key = search.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i) ? search : "";
+    const queryPath = () => {
+      const cutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+      return "/rest/v1/keep_ai_repairs?select=*&order=created_at.desc,id&limit=51&offset=" + page * 50 +
+      (keepId ? "&keep_id=eq." + encodeURIComponent(keepId) : "") +
+      (ticketId ? "&ticket_id=eq." + encodeURIComponent(ticketId) : "") +
+      (key ? "&and=(or(keep_id.eq." + key + ",owner_id.eq." + key + ",id.eq." + key + ",ticket_id.eq." + key + "))" : "") +
+      (filter === "interrupted" ? "&or=(status.eq.interrupted,and(status.eq.running,updated_at.lt." + encodeURIComponent(cutoff) + "))"
+        : filter === "running" ? "&status=eq.running&updated_at.gte." + encodeURIComponent(cutoff)
+        : filter !== "all" ? "&status=eq." + encodeURIComponent(filter) : "");
+    };
+    if (search && !key) {
+      setRows([]); setMore(false); setLoading(false); setError("");
+      return;
+    }
     const load = async () => {
       try {
         const session = await verifiedSession();
-        const result = await keepCommerceRequest<RepairRecord[]>(path, session);
+        const result = await keepCommerceRequest<RepairRecord[]>(queryPath(), session);
         if (active) {
           setRows(result.slice(0, 50));
           setMore(result.length > 50);
@@ -145,7 +143,7 @@ export function KeepAdminAiRepairs({ verifiedSession, keepId, ticketId, onOpenTi
                   <strong className="block text-sm">{repairCategoryLabel(r.category)}</strong>
                   <small className="text-xs text-muted-foreground">
                     {new Date(r.created_at).toLocaleString()} ·{" "}
-                    {r.stage === "card" ? "Final touches" : "Editor"}
+                    {r.stage === "card" ? "Final touches" : r.stage === "restore" ? "File recovery" : "Editor"}
                   </small>
                 </span>
                 <span
@@ -167,6 +165,8 @@ export function KeepAdminAiRepairs({ verifiedSession, keepId, ticketId, onOpenTi
                     Keep ID: {r.keep_id} · Account ID: {r.owner_id}
                   </p>
                   <p className="break-all">Repair ID: {r.id}</p>
+                  <p>Last activity: {new Date(r.updated_at).toLocaleString()}</p>
+                  <p>{r.events.filter(e => e.code.startsWith("verified:")).length} verified correction(s) · {r.events.filter(e => e.code.startsWith("unresolved:")).length} remaining finding(s)</p>
                   <ol className="space-y-2 border-l border-border pl-3">
                     {r.events.map((e, i) => (
                       <li key={i}>

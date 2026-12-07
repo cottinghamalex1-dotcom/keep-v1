@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from "vitest";
 vi.mock("@/components/keep-player", () => ({ memoryImages: [] }));
 vi.mock("@/lib/keep-media-store", () => ({ getBlob: vi.fn().mockResolvedValue(null), putBlob: vi.fn().mockResolvedValue(true) }));
 import { loadEditableKeep, retryMissingCloudMedia, type KeepSession } from "@/lib/keep-cloud";
+import { getBlob, putBlob } from "@/lib/keep-media-store";
 import { newProject } from "@/lib/keep-project";
 
 const session: KeepSession = { access_token: "test-token", refresh_token: "test-refresh", user: {id:"owner"} };
@@ -52,4 +53,20 @@ it("only retries missing images and enables saving once all files restore", asyn
   expect(result.restoreIncomplete).toBe(false);
   expect(result.memories.map(m=>m.url)).toEqual(["blob:cached","blob:recovered"]);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+
+it("explicitly recovers the original from private cloud even if a stale blob exists locally", async () => {
+  const p = {...newProject(), active:true, draftOwnerId:"owner",
+    memories:[{id:"damaged",kind:"image" as const,source:"upload" as const,url:"blob:broken"},
+      {id:"good",kind:"image" as const,source:"upload" as const,url:"blob:good"}]};
+  vi.mocked(getBlob).mockResolvedValueOnce(new Blob(["bad cache"]));
+  const fetcher = vi.fn().mockResolvedValue(new Response(new Blob(["original"]),{status:200}));
+  vi.stubGlobal("fetch",fetcher);
+  vi.stubGlobal("URL",{createObjectURL:vi.fn(()=>"blob:private-original")});
+  const result = await retryMissingCloudMedia(p,session,undefined,new Set(["damaged"]));
+  expect(result.memories.map(m=>m.url)).toEqual(["blob:private-original","blob:good"]);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls[0]![0]).toContain("/owner/damaged");
+  expect(putBlob).toHaveBeenCalledWith("damaged",expect.any(Blob));
 });
