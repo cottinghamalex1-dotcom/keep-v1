@@ -1,4 +1,5 @@
 import { getBlob, putBlob } from "./keep-media-store";
+import { readVoiceSourceBlob } from "./keep-voice-source";
 import { acknowledgeDraftRevision, rememberDraftRevision, newProject, type KeepProject } from "./keep-project";
 import { memoryImages } from "@/components/keep-player";
 
@@ -54,10 +55,10 @@ async function request(path: string, session: KeepSession, options: RequestInit 
  * could not restore its temporary blob: URL during the full media download.
  * Storage access uses the signed-in owner's token; no public URLs are created.
  */
-export async function loadSavedVoiceForCaptionSync(audioId: string): Promise<Blob> {
+export async function loadSavedVoiceForCaptionSync(audioId: string, audioUrl?: string): Promise<Blob> {
   if (!audioId?.trim()) throw new Error("This Keep has no saved voice recording.");
   try {
-    const local = await getBlob(audioId);
+    const local = await readVoiceSourceBlob(audioId, audioUrl);
     if (local?.size) return local;
   } catch { /* IndexedDB may be unavailable on iOS; use the owner's cloud copy. */ }
   const session = await activeKeepSession();
@@ -73,7 +74,7 @@ export async function loadSavedVoiceForCaptionSync(audioId: string): Promise<Blo
   if (!blob.size) throw new Error("The voice backup was empty. Please retry.");
   // The cloud copy is authoritative; an IndexedDB quota failure should not
   // prevent the caption sync from proceeding with the recovered voice.
-  try { await putBlob(audioId, blob); } catch { /* safe to process in memory */ }
+  try { await withTimeout(() => putBlob(audioId, blob), 2500); } catch { /* safe to process in memory */ }
   return blob;
 }
 
@@ -206,7 +207,10 @@ export async function saveCloudDraft(project:KeepProject,session:KeepSession,sav
   // Do not commit metadata pointing at files that failed to upload.
   for(const id of fileRefs(project)) {
     if (uploadedThisSession.has(session.user.id+":"+id)) continue;
-    const original=await getBlob(id);
+    const voice = project.finalVoiceRecording;
+    const original = voice?.audioId === id
+      ? await readVoiceSourceBlob(id, voice.audioUrl)
+      : await getBlob(id);
     if (!original) throw new Error("A recording or photo is missing from this device. Sync was not completed.");
     await uploadBlob(session,id,original);
   }

@@ -3,6 +3,7 @@ export { exchangeCardForViewingLink } from "./keep-view-access";
 import { activeTier } from "./keep-tier-limits";
 import { activeKeepSession, type KeepSession } from './keep-cloud';
 import { getBlob } from './keep-media-store';
+import { readVoiceSourceBlob } from './keep-voice-source';
 import { optimizeKeepPhoto } from './keep-photo-optimization';
 import type { KeepProject, MediaItem } from './keep-project';
 import { renderKeepVoice } from './keep-voice-render';
@@ -238,7 +239,7 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
     }
     memories.push({...sceneSettings(m),storagePath});
   }
-  const voice = await getBlob(p.finalVoiceRecording.audioId);
+  const voice = await readVoiceSourceBlob(p.finalVoiceRecording.audioId, p.finalVoiceRecording.audioUrl);
   if (!voice) throw new Error('Your voice recording is missing from this phone. Reopen your saved draft or record it again.');
   const voicePath = await upload(voice, 'voice');
   let renderVoicePath: string | undefined;

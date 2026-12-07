@@ -55,7 +55,13 @@ export type QualityIssue = {
   videoMetadata?: { id: string; duration: number; end?: number }[];
 };
 type MediaInfo = { width: number; height: number; duration?: number };
-export type AudioInfo = { duration: number; rms: number; quietRms: number; clipped: boolean };
+export type AudioInfo = {
+  duration: number;
+  rms: number;
+  quietRms: number;
+  clipped: boolean;
+  levelsUnverified?: boolean;
+};
 export type QualityProbes = {
   media: (m: MediaItem, signal: AbortSignal) => Promise<MediaInfo>;
   audio: (url: string, signal: AbortSignal, mood?: string, audioId?: string) => Promise<AudioInfo>;
@@ -157,11 +163,10 @@ export function measureQualityAudio(
   };
 }
 
-async function probeAudio(
+async function decodeQualityAudio(
   url: string,
   signal: AbortSignal,
   mood?: string,
-  audioId?: string,
 ): Promise<AudioInfo> {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -178,9 +183,8 @@ async function probeAudio(
           ...(integrity ? { integrity, cache: "force-cache" as const } : {}),
         });
         if (!response.ok) throw new Error("Audio could not load.");
-        const blob = audioId ? await savedBlob(audioId) : await response.blob();
+        const blob = await response.blob();
         const bytes = await blob.arrayBuffer();
-        if (audioId) void response.body?.cancel().catch(() => undefined);
         if (!bytes.byteLength) throw new Error("Audio is empty.");
         if (mood && globalThis.crypto?.subtle) {
           const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -218,6 +222,60 @@ async function probeAudio(
     abort();
   }
 }
+/** Native media playback supports recordings some mobile Web Audio decoders
+ * cannot analyze. Verify the very same URL that Preview uses, without playing
+ * sound or creating a second persistent copy. Metadata alone is not enough. */
+function probeVoicePlayback(url: string, signal: AbortSignal): Promise<AudioInfo> {
+  return new Promise((resolve, reject) => {
+    const audio = document.createElement("audio");
+    let finished = false;
+    const finish = (playable: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", fail);
+      audio.onloadeddata = audio.oncanplay = audio.onerror = null;
+      const duration = audio.duration;
+      audio.removeAttribute("src");
+      audio.load();
+      if (playable && (!Number.isFinite(duration) || duration > 0))
+        resolve({
+          duration: Number.isFinite(duration) ? duration : NaN,
+          rms: 0,
+          quietRms: 0,
+          clipped: false,
+          levelsUnverified: true,
+        });
+      else reject(new Error("Voice playback could not be verified."));
+    };
+    const fail = () => finish(false);
+    const timer = setTimeout(fail, 4500);
+    signal.addEventListener("abort", fail, { once: true });
+    if (signal.aborted) return fail();
+    audio.preload = "auto";
+    audio.onloadeddata = audio.oncanplay = () => finish(true);
+    audio.onerror = fail;
+    audio.src = url;
+    audio.load();
+  });
+}
+
+async function probeAudio(
+  url: string,
+  signal: AbortSignal,
+  mood?: string,
+  audioId?: string,
+): Promise<AudioInfo> {
+  try {
+    // Preview plays this URL. Requiring an additional IndexedDB lookup here
+    // falsely rejected otherwise valid iPhone recordings.
+    return await decodeQualityAudio(url, signal, mood);
+  } catch (error) {
+    if (signal.aborted || mood || !audioId) throw error;
+    return probeVoicePlayback(url, signal);
+  }
+}
+
 export const browserQualityProbes: QualityProbes = { media: probeMedia, audio: probeAudio };
 
 /** Detect a missing displayed caption across measured words without treating a
@@ -341,12 +399,28 @@ export async function checkEditorQuality(
               // Correct only a known source clock or a slightly overlong
               // endpoint. Never select a new favorite section of a long video.
               const duration = info.duration!;
-              if (Number.isFinite(duration) && duration > 0 && Number.isFinite(start) &&
-                  start >= 0 && start < duration && Number.isFinite(end) && end > start &&
-                  (scene.isSelfie || Math.min(end, duration) - start <= KEEP_VIDEO_MAX_SECONDS + 0.001) &&
-                  (scene.isSelfie || duration <= KEEP_VIDEO_MAX_SECONDS || Math.min(end, duration) - start >= 2.999) &&
-                  (!Number.isFinite(scene.videoDurationSec) || Math.abs(scene.videoDurationSec! - duration) > 0.01 || end > duration + 0.001)) {
-                videoMetadata.push({ id: scene.id, duration, ...(end > duration + 0.001 ? { end: duration } : {}) });
+              if (
+                Number.isFinite(duration) &&
+                duration > 0 &&
+                Number.isFinite(start) &&
+                start >= 0 &&
+                start < duration &&
+                Number.isFinite(end) &&
+                end > start &&
+                (scene.isSelfie ||
+                  Math.min(end, duration) - start <= KEEP_VIDEO_MAX_SECONDS + 0.001) &&
+                (scene.isSelfie ||
+                  duration <= KEEP_VIDEO_MAX_SECONDS ||
+                  Math.min(end, duration) - start >= 2.999) &&
+                (!Number.isFinite(scene.videoDurationSec) ||
+                  Math.abs(scene.videoDurationSec! - duration) > 0.01 ||
+                  end > duration + 0.001)
+              ) {
+                videoMetadata.push({
+                  id: scene.id,
+                  duration,
+                  ...(end > duration + 0.001 ? { end: duration } : {}),
+                });
               } else if (
                 !Number.isFinite(info.duration) ||
                 !Number.isFinite(start) ||
@@ -399,9 +473,14 @@ export async function checkEditorQuality(
     });
   if (videoMetadata.length)
     add({
-      id: "video-metadata", category: "Memories", title: "Repair video clip timing",
-      detail: "Correct the source duration and any endpoint beyond the actual video without changing the chosen section.",
-      blocking: true, fix: "videoMetadata", videoMetadata,
+      id: "video-metadata",
+      category: "Memories",
+      title: "Repair video clip timing",
+      detail:
+        "Correct the source duration and any endpoint beyond the actual video without changing the chosen section.",
+      blocking: true,
+      fix: "videoMetadata",
+      videoMetadata,
     });
   if (invalidVideo.length)
     add({
@@ -454,12 +533,26 @@ export async function checkEditorQuality(
   // If the cues vanished but the complete measured words survived, restore
   // them locally rather than sending the recording for another transcription.
   const savedWords = p.captionWords ?? [];
-  const localCues = p.captionStyle !== "None" && rec && !rec.demo &&
-    !p.captionCues.some(c => c.text.trim()) && !p.captionTimingEstimated &&
-    savedWords.length && savedWords.every(w => Number.isFinite(w.start) && Number.isFinite(w.end) && w.start >= 0 && w.end > w.start && w.end <= rec.durationSec + 0.25) &&
+  const localCues =
+    p.captionStyle !== "None" &&
+    rec &&
+    !rec.demo &&
+    !p.captionCues.some((c) => c.text.trim()) &&
+    !p.captionTimingEstimated &&
+    savedWords.length &&
+    savedWords.every(
+      (w) =>
+        Number.isFinite(w.start) &&
+        Number.isFinite(w.end) &&
+        w.start >= 0 &&
+        w.end > w.start &&
+        w.end <= rec.durationSec + 0.25,
+    ) &&
     !captionCoverageGaps(p.messageParagraphs.join(" "), savedWords, rec.durationSec).length
-    ? groupTimedWords(savedWords, Math.round(clamp(p.captionWordsPerCue, 1, 12, 5))) : [];
-  const canRestoreCues = localCues.length > 0 && !captionTimingIsBroken(savedWords, localCues, rec?.durationSec ?? 0);
+      ? groupTimedWords(savedWords, Math.round(clamp(p.captionWordsPerCue, 1, 12, 5)))
+      : [];
+  const canRestoreCues =
+    localCues.length > 0 && !captionTimingIsBroken(savedWords, localCues, rec?.durationSec ?? 0);
   if (
     (captions && captions !== "ready") ||
     displayedGaps ||
@@ -469,8 +562,11 @@ export async function checkEditorQuality(
     add({
       id: "caption-sync",
       category: "Captions",
-      title: canRestoreCues ? "Restore missing captions from saved timing" : "Captions need another sync",
-      detail: canRestoreCues ? "Rebuild the missing display from your existing timed words without another transcription."
+      title: canRestoreCues
+        ? "Restore missing captions from saved timing"
+        : "Captions need another sync",
+      detail: canRestoreCues
+        ? "Rebuild the missing display from your existing timed words without another transcription."
         : "Re-align captions to the actual recording to repair missing or unreliable timing. This may replace manual caption edits.",
       blocking: true,
       fix: canRestoreCues ? "captionRestore" : "captions",
@@ -505,12 +601,7 @@ export async function checkEditorQuality(
         "Return to the shared recordings and combine the latest contributions before finishing.",
       blocking: true,
     });
-  if (
-    !rec ||
-    rec.demo ||
-    !rec.audioId ||
-    !rec.audioUrl
-  )
+  if (!rec || rec.demo || !rec.audioId || !rec.audioUrl)
     add({
       id: "voice-missing",
       category: "Voice",
@@ -522,17 +613,43 @@ export async function checkEditorQuality(
   else if (rec.audioUrl) {
     try {
       voice = await probes.audio(rec.audioUrl, signal, undefined, rec.audioId);
-      if (!Number.isFinite(rec.durationSec) || rec.durationSec <= 0 || Math.abs(voice.duration - rec.durationSec) > Math.max(0.35, rec.durationSec * 0.005))
+      if (
+        Number.isFinite(voice.duration) &&
+        (!Number.isFinite(rec.durationSec) ||
+          rec.durationSec <= 0 ||
+          Math.abs(voice.duration - rec.durationSec) > Math.max(0.35, rec.durationSec * 0.005))
+      )
         add({
           id: "voice-clock",
           category: "Voice",
           title: "Recording and timeline lengths differ",
-          detail: "Correct the film clock to the recording's measured duration; then check the captions again.",
+          detail:
+            "Correct the film clock to the recording's measured duration; then check the captions again.",
           blocking: true,
           fix: "voiceClock",
           measuredDuration: voice.duration,
         });
-      if (!mix.voiceMuted && voiceVolume > 0) {
+      if (
+        !Number.isFinite(voice.duration) &&
+        (!Number.isFinite(rec.durationSec) || rec.durationSec <= 0)
+      )
+        add({
+          id: "voice-missing",
+          category: "Voice",
+          title: "Your recording length could not be restored",
+          detail: "Recover the saved recording or return to recording before finishing.",
+          blocking: true,
+          fix: "restore",
+        });
+      if (voice.levelsUnverified)
+        add({
+          id: "voice-analysis",
+          category: "Voice",
+          title: "Your voice is available",
+          detail:
+            "Your browser could open the recording, but couldn't measure its sound levels. Listen below if you'd like; you can continue if it sounds good.",
+        });
+      if (!voice.levelsUnverified && !mix.voiceMuted && voiceVolume > 0) {
         if (voice.rms < 0.003)
           add({
             id: "silent-voice",
@@ -556,10 +673,12 @@ export async function checkEditorQuality(
             title: "Some voice levels may be hard to hear",
             detail:
               "Raise the voice level or listen to individual voices and adjust quieter recordings.",
-            ...(!voice.clipped && voiceVolume < 100 ? {
-              fix: "voiceLevel" as const,
-              measuredVolume: Math.min(100, Math.max(voiceVolume, Math.ceil(2.4 / voice.rms))),
-            } : {}),
+            ...(!voice.clipped && voiceVolume < 100
+              ? {
+                  fix: "voiceLevel" as const,
+                  measuredVolume: Math.min(100, Math.max(voiceVolume, Math.ceil(2.4 / voice.rms))),
+                }
+              : {}),
           });
         }
         if (voice.rms >= 0.003 && voice.quietRms < voice.rms * 0.16 && voice.quietRms < 0.012) {
@@ -576,9 +695,9 @@ export async function checkEditorQuality(
       add({
         id: "voice-read",
         category: "Voice",
-        title: "Voice audio couldn't be checked",
+        title: "We couldn't automatically verify your voice",
         detail:
-          "Restore or retry opening your saved voice. If it plays in the editor, listen before continuing.",
+          "This doesn't mean your recording is damaged. Play your saved voice below and confirm it sounds good, or try recovering it if it won't play.",
         blocking: true,
         ...(rec.audioId ? { fix: "restore" as const } : {}),
       });
@@ -591,7 +710,10 @@ export async function checkEditorQuality(
     !valid(mix.fadeIn, 0, 6) ||
     !valid(mix.fadeOut, 0, 8) ||
     typeof mix.ducking !== "boolean" ||
-    (mix.voiceTone !== undefined && !["natural", "warm", "soft", "vintage", "radio", "dreamscape", "clear", "studio"].includes(mix.voiceTone)) ||
+    (mix.voiceTone !== undefined &&
+      !["natural", "warm", "soft", "vintage", "radio", "dreamscape", "clear", "studio"].includes(
+        mix.voiceTone,
+      )) ||
     (mix.voiceTreatmentVersion !== undefined && ![1, 2].includes(mix.voiceTreatmentVersion))
   )
     add({
@@ -613,6 +735,7 @@ export async function checkEditorQuality(
         musicUnderLevel(musicBalanceLevel(p.voiceMusicBalance), mix.ducking);
       if (
         voice &&
+        !voice.levelsUnverified &&
         !mix.voiceMuted &&
         voiceVolume > 0 &&
         voice.rms > 0.003 &&
@@ -624,10 +747,16 @@ export async function checkEditorQuality(
           title: "Music may overpower your words",
           detail: "Lower the backing track and turn on voice priority so the narration stands out.",
           fix: "balance",
-          measuredVolume: Math.max(1, Math.min(musicVolume, Math.floor(
-            ((voice.rms * voiceVolume) / 100) * 0.65 * 100 /
-            (music.rms * 2.5 * musicUnderLevel(musicBalanceLevel(p.voiceMusicBalance), true))
-          ))),
+          measuredVolume: Math.max(
+            1,
+            Math.min(
+              musicVolume,
+              Math.floor(
+                (((voice.rms * voiceVolume) / 100) * 0.65 * 100) /
+                  (music.rms * 2.5 * musicUnderLevel(musicBalanceLevel(p.voiceMusicBalance), true)),
+              ),
+            ),
+          ),
         });
     } catch {
       add({
@@ -677,7 +806,11 @@ export async function checkEditorQuality(
 
 /** Safe, explicit repairs only. Missing media and real caption alignment use
  * the existing private restore/sync flows. Never replace authored words or media. */
-export function repairEditorQuality(p: KeepProject, fix: QualityFix, issue?: QualityIssue): KeepProject {
+export function repairEditorQuality(
+  p: KeepProject,
+  fix: QualityFix,
+  issue?: QualityIssue,
+): KeepProject {
   const mix = { ...defaultAudioMix, ...p.audioMix };
   switch (fix) {
     case "levels":
@@ -690,38 +823,78 @@ export function repairEditorQuality(p: KeepProject, fix: QualityFix, issue?: Qua
           fadeIn: clamp(mix.fadeIn, 0, 6, 2.5),
           fadeOut: clamp(mix.fadeOut, 0, 8, 3),
           ducking: typeof mix.ducking === "boolean" ? mix.ducking : true,
-          ...(!["natural", "warm", "soft", "vintage", "radio", "dreamscape", "clear", "studio"].includes(mix.voiceTone ?? "natural") ? { voiceTone: "natural" as const } : {}),
-          ...(mix.voiceTreatmentVersion !== undefined && ![1, 2].includes(mix.voiceTreatmentVersion) ? { voiceTreatmentVersion: 2 as const } : {}),
+          ...(![
+            "natural",
+            "warm",
+            "soft",
+            "vintage",
+            "radio",
+            "dreamscape",
+            "clear",
+            "studio",
+          ].includes(mix.voiceTone ?? "natural")
+            ? { voiceTone: "natural" as const }
+            : {}),
+          ...(mix.voiceTreatmentVersion !== undefined && ![1, 2].includes(mix.voiceTreatmentVersion)
+            ? { voiceTreatmentVersion: 2 as const }
+            : {}),
         },
       };
     case "balance":
       return {
         ...p,
-        musicVolume: issue?.measuredVolume !== undefined
-          ? Math.min(p.musicVolume ?? 60, clamp(issue.measuredVolume, 0, 100, 25))
-          : Math.max(0, Math.min(25, (p.musicVolume ?? 60) * 0.5)),
+        musicVolume:
+          issue?.measuredVolume !== undefined
+            ? Math.min(p.musicVolume ?? 60, clamp(issue.measuredVolume, 0, 100, 25))
+            : Math.max(0, Math.min(25, (p.musicVolume ?? 60) * 0.5)),
         audioMix: { ...mix, ducking: true },
       };
     case "voiceLevel":
-      return { ...p, voiceVolume: Math.max(p.voiceVolume ?? 60, clamp(issue?.measuredVolume, 0, 100, 90)) };
+      return {
+        ...p,
+        voiceVolume: Math.max(p.voiceVolume ?? 60, clamp(issue?.measuredVolume, 0, 100, 90)),
+      };
     case "captionRestore":
-      return !p.captionCues.some(c => c.text.trim()) && p.captionWords?.length
-        ? { ...p, captionCues: groupTimedWords(p.captionWords, Math.round(clamp(p.captionWordsPerCue, 1, 12, 5))) }
+      return !p.captionCues.some((c) => c.text.trim()) && p.captionWords?.length
+        ? {
+            ...p,
+            captionCues: groupTimedWords(
+              p.captionWords,
+              Math.round(clamp(p.captionWordsPerCue, 1, 12, 5)),
+            ),
+          }
         : p;
     case "voiceClock":
-      return p.finalVoiceRecording && Number.isFinite(issue?.measuredDuration) && issue!.measuredDuration! > 0
-        ? { ...p, finalVoiceRecording: { ...p.finalVoiceRecording, durationSec: issue!.measuredDuration! } }
+      return p.finalVoiceRecording &&
+        Number.isFinite(issue?.measuredDuration) &&
+        issue!.measuredDuration! > 0
+        ? {
+            ...p,
+            finalVoiceRecording: {
+              ...p.finalVoiceRecording,
+              durationSec: issue!.measuredDuration!,
+            },
+          }
         : p;
     case "videoMetadata": {
-      const updates = new Map(issue?.videoMetadata?.map(value => [value.id, value]));
+      const updates = new Map(issue?.videoMetadata?.map((value) => [value.id, value]));
       if (!updates.size) return p;
       const repair = (m: MediaItem): MediaItem => {
         const value = updates.get(m.id);
-        return value ? { ...m, videoDurationSec: value.duration, ...(value.end !== undefined ? { videoEndSec: value.end } : {}) } : m;
+        return value
+          ? {
+              ...m,
+              videoDurationSec: value.duration,
+              ...(value.end !== undefined ? { videoEndSec: value.end } : {}),
+            }
+          : m;
       };
-      return { ...p, memories: p.memories.map(repair),
+      return {
+        ...p,
+        memories: p.memories.map(repair),
         ...(p.selfieBaseMedia ? { selfieBaseMedia: p.selfieBaseMedia.map(repair) } : {}),
-        ...(p.selfieVideos ? { selfieVideos: p.selfieVideos.map(repair) } : {}) };
+        ...(p.selfieVideos ? { selfieVideos: p.selfieVideos.map(repair) } : {}),
+      };
     }
     case "style":
       return { ...p, visualStyle: "Natural" };
