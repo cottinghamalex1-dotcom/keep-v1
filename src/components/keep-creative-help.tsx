@@ -8,6 +8,7 @@ import {
   CircleHelp,
   HeartHandshake,
   Lightbulb,
+  Loader2,
   MessageCircle,
   Mic,
   RefreshCw,
@@ -22,6 +23,8 @@ import {
   type HelpStage,
 } from "@/lib/keep-creative-help";
 import { currentKeepUser, keepCommerceRequest } from "@/lib/keep-commerce-client";
+
+import { REPAIR_CATEGORIES, type RepairCategory, type RepairOutcome } from "@/lib/keep-ai-repair";
 
 type Action = { label: string; run: () => void };
 type HelpMode = "Solo" | "Together" | "Remote creator" | "Remote contributor";
@@ -49,6 +52,9 @@ type Props = {
   onOpen?: (() => void) | undefined;
   onVoiceOnly?: (() => void) | undefined;
   onPhotos?: (() => void) | undefined;
+  keepId?: string | undefined;
+  repairUnavailableReason?: string | undefined;
+  onRepair?: ((category: RepairCategory, progress: (label: string) => void) => Promise<RepairOutcome>) | undefined;
 };
 type Topic = {
   title: string;
@@ -195,8 +201,34 @@ export function KeepCreativeHelp({
   onOpen,
   onVoiceOnly,
   onPhotos,
+  keepId,
+  onRepair,
+  repairUnavailableReason,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const [repair, setRepair] = useState(false);
+  const [repairCategory, setRepairCategory] = useState<RepairCategory>("all");
+  const [repairWorking, setRepairWorking] = useState(false);
+  const [repairProgress, setRepairProgress] = useState("");
+  const [repairResult, setRepairResult] = useState<RepairOutcome | null>(null);
+  const [repairError, setRepairError] = useState("");
+  const repairLock = useRef(false);
+  const startRepair = async () => {
+    if (!onRepair || repairLock.current) return;
+    repairLock.current = true;
+    setRepairWorking(true);
+    setRepairError("");
+    setRepairResult(null);
+    setRepairProgress("Opening a private repair session…");
+    try {
+      setRepairResult(await onRepair(repairCategory, setRepairProgress));
+    } catch {
+      setRepairError("We couldn't complete the repair session. Your original recordings and memories are safe. Try again or contact Keep support.");
+    } finally {
+      setRepairWorking(false);
+      repairLock.current = false;
+    }
+  };
   const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
   const [support, setSupport] = useState(false);
   const [prompt, setPrompt] = useState(false);
@@ -216,6 +248,7 @@ export function KeepCreativeHelp({
     setPrompt(false);
     setSelectedTitle(null);
     setSupport(false);
+    setRepair(false);
     setOpen(false);
   }, [stage, stepKey]);
   useEffect(() => {
@@ -233,8 +266,8 @@ export function KeepCreativeHelp({
     return () => window.clearTimeout(idleTimer.current);
   }, [idle, disabled, open, stage, stepKey, issue]);
   useEffect(() => {
-    if (disabled && !sending) setOpen(false);
-  }, [disabled, sending]);
+    if (disabled && !sending && !repair) setOpen(false);
+  }, [disabled, sending, repair]);
   const show = () => {
     if (disabled) return;
     shown.current = true;
@@ -243,8 +276,9 @@ export function KeepCreativeHelp({
     setOpen(true);
   };
   const close = () => {
-    if (!sending) {
+    if (!sending && !repairLock.current) {
       setOpen(false);
+      setRepair(false);
       setSelectedTitle(null);
       setSupport(false);
     }
@@ -379,6 +413,7 @@ export function KeepCreativeHelp({
         method: "POST",
         body: JSON.stringify({
           owner_id: account.user.id,
+          ...(keepId ? { keep_id: keepId } : {}),
           subject: includeContext ? "Creative help: " + helpStageLabels[stage] : "Creative help",
           description: supportDescription(description, stage, mode, issue ?? "", includeContext),
         }),
@@ -453,10 +488,10 @@ export function KeepCreativeHelp({
               ?.focus();
           }}
           onEscapeKeyDown={(e) => {
-            if (sending) e.preventDefault();
+            if (sending || repairWorking) e.preventDefault();
           }}
           onPointerDownOutside={(e) => {
-            if (sending) e.preventDefault();
+            if (sending || repairWorking) e.preventDefault();
           }}
         >
           <div className="flex items-center justify-between">
@@ -466,7 +501,7 @@ export function KeepCreativeHelp({
             <Dialog.Close asChild>
               <button
                 type="button"
-                disabled={sending}
+                disabled={sending || repairWorking}
                 aria-label="Close help"
                 className="grid size-10 place-items-center rounded-full border border-[#ded3c8]"
               >
@@ -475,16 +510,47 @@ export function KeepCreativeHelp({
             </Dialog.Close>
           </div>
           <Dialog.Title className="mt-3 font-display text-[34px] leading-tight tracking-[-.035em]">
-            {support ? "Talk to Keep." : selected ? selected.title : "Need a hand?"}
+            {repair ? "Let Keep AI help." : support ? "Talk to Keep." : selected ? selected.title : "Need a hand?"}
           </Dialog.Title>
           <Dialog.Description className="mt-2 text-sm leading-6 text-[#73675c]">
-            {support
+            {repair ? "We’ll check your film, repair what we can, and verify the result." : support
               ? "We're here to help you finish your Keep."
               : selected
                 ? selected.subtitle
                 : "Take your time. We're here to help you create something meaningful."}
           </Dialog.Description>
-          {support ? (
+          {repair ? (
+            <div className="mt-5 space-y-4">
+              {repairWorking ? <div role="status" className="rounded-2xl border border-[#ded3c8] bg-[#f2ebe2] p-5">
+                <Loader2 className="mb-3 size-6 animate-spin text-[#826e5a]" />
+                <strong className="text-sm">{repairProgress}</strong>
+                <p className="mt-2 text-xs leading-5">Keep this page open while we work. Caption alignment may take a few minutes.</p>
+              </div> : repairResult ? <div role="status" className="rounded-2xl border border-[#ded3c8] bg-[#f2ebe2] p-4">
+                <strong className="block text-lg font-display">{repairResult.status === "escalated" ? "We've sent this to Keep support." : repairResult.status === "repaired" ? "Your repairs are saved." : "Your Keep has been checked."}</strong>
+                <p className="mt-2 text-xs leading-5">{repairResult.status === "escalated" ? "We couldn't verify a complete fix. The team has a private case with our diagnostic history, so you won't need to explain it again." : repairResult.status === "repaired" ? "The repaired draft passed the relevant checks. Preview your Keep before saving or publishing." : "No automatic repair was applied. Preview your Keep and tell us if something still seems wrong."}</p>
+                {repairResult.applied.length > 0 && <ul className="mt-3 space-y-1 text-xs">{repairResult.applied.map(title => <li key={title} className="flex gap-2"><Check size={14} className="shrink-0"/>{title}</li>)}</ul>}
+                {repairResult.remaining.length > 0 && <div className="mt-3 border-t border-[#ded3c8] pt-3 text-xs"><strong>Still worth reviewing</strong><ul className="mt-1 space-y-1">{repairResult.remaining.map(i => <li key={i.id} className="mt-2"><strong>{i.title}</strong><p className="mt-0.5 text-[#73675c]">{i.detail}</p></li>)}</ul></div>}
+                {repairResult.status === "escalated" && <a className="mt-3 block text-xs underline" href="/support" target="_blank" rel="noopener noreferrer">View your support case</a>}
+                {repairResult.ticketId && <p className="mt-1 break-all text-[10px] text-[#73675c]">Case reference: {repairResult.ticketId}</p>}
+                {repairResult.status !== "escalated" && <button type="button" className="mt-3 text-xs underline" onClick={() => {setRepair(false); setSupport(true);}}>Still having trouble? Contact Keep support</button>}
+                <button type="button" className="keep-creative-help-primary mt-4" onClick={close}>Back to my Keep<ArrowRight size={16}/></button>
+              </div> : !onRepair ? <div role="status" className="rounded-2xl border border-[#ded3c8] bg-[#f2ebe2] p-4">
+                <strong className="block text-sm">Keep AI needs your saved Keep.</strong>
+                <p className="mt-2 text-xs leading-5">{repairUnavailableReason ?? "Save your Keep to your account, then reopen editor Help to run a private repair."}</p>
+                <button type="button" className="mt-3 text-xs underline" onClick={() => {setRepair(false); setSupport(true);}}>Contact Keep support</button>
+              </div> : <>
+                <label className="block text-sm font-medium">What needs attention?
+                  <select className="mt-2 block w-full rounded-xl border border-[#d8cbbd] bg-white p-3 text-sm" value={repairCategory} onChange={e => setRepairCategory(e.target.value as RepairCategory)}>
+                    {REPAIR_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </select>
+                </label>
+                <p className="text-xs leading-5 text-[#73675c]">Checks include missing or unreadable files, video clip bounds, actual recording length, caption alignment and layout, voice clarity, music balance, and film framing.</p>
+                <p className="text-xs leading-5 text-[#73675c]">Your original voice, photos, videos and message stay intact. If captions need rebuilding, custom caption edits may be replaced. We save a private repair history and send a case to support only if we cannot resolve the issue.</p>
+                <button type="button" className="keep-creative-help-primary" onClick={() => void startRepair()}><Sparkles size={17}/> Diagnose &amp; fix my Keep<ArrowRight size={16}/></button>
+                {repairError && <p role="alert" className="text-xs leading-5 text-red-800">{repairError}</p>}
+              </>}
+            </div>
+          ) : support ? (
             <div className="mt-5 space-y-4">
               {sent ? (
                 <div
@@ -582,6 +648,11 @@ export function KeepCreativeHelp({
             </div>
           ) : (
             <div className="mt-5 divide-y divide-[#e4dbd0]">
+              {(onRepair || stage === "editing" || repairUnavailableReason) && <button type="button" onClick={() => {setRepair(true); setRepairResult(null); setRepairError(""); setRepairCategory("all");}} className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-[#28231f] px-4 py-4 text-left text-[#fbf8f3]">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full border border-[#8b7967]"><Sparkles size={19}/></span>
+                <span className="flex-1"><strong className="block text-sm font-medium">Let Keep AI fix my Keep</strong><small className="mt-1 block text-xs leading-4 text-[#e0d4c5]">Diagnose, repair and check it again — no need to wait for support.</small></span>
+                <ArrowRight size={16} className="shrink-0"/>
+              </button>}
               {list.map((item) => (
                 <button
                   key={item.title}
@@ -623,7 +694,7 @@ export function KeepCreativeHelp({
               </button>
             </div>
           )}
-          {(selected || support) && (
+          {(selected || support || repair) && !repairWorking && (
             <button
               type="button"
               disabled={sending}
@@ -631,6 +702,7 @@ export function KeepCreativeHelp({
               onClick={() => {
                 setSelectedTitle(null);
                 setSupport(false);
+                setRepair(false);
               }}
             >
               <ArrowLeft size={15} /> All help options

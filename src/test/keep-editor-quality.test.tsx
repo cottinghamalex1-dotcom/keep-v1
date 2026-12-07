@@ -178,6 +178,59 @@ describe("editor final quality scan", () => {
     expect(fixed.captionCues).toBe(p.captionCues);
     expect(p.memories[0]?.focusX).toBe(-10);
   });
+  it("corrects measured recording duration without touching intentional caption settings or original audio", async () => {
+    const p = fixture();
+    p.captionStyle = "None";
+    p.finalVoiceRecording!.durationSec = 0;
+    const {issues} = await scan(p);
+    const issue = issues.find(i => i.id === "voice-clock")!;
+    expect(issue).toMatchObject({fix:"voiceClock",measuredDuration:12,blocking:true});
+    const fixed = repairEditorQuality(p,issue.fix!,issue);
+    expect(fixed.finalVoiceRecording).toMatchObject({audioId:"voice",audioUrl:"blob:voice",durationSec:12});
+    expect(fixed.captionStyle).toBe("None");
+    expect(fixed.captionCues).toBe(p.captionCues);
+    expect((await scan(fixed)).issues.find(i => i.id === "voice-clock")).toBeUndefined();
+  });
+  it("clamps a known video endpoint but never picks a new artistic trim", async () => {
+    const p = fixture();
+    p.memories = [{id:"video",source:"upload",kind:"video",url:"blob:video",videoDurationSec:10,videoStartSec:5,videoEndSec:10}];
+    const probe = {media:async () => ({width:1080,height:1920,duration:9.5})};
+    const issue = (await scan(p,probe)).issues.find(i => i.id === "video-metadata")!;
+    expect(issue.fix).toBe("videoMetadata");
+    const fixed = repairEditorQuality(p,issue.fix!,issue);
+    expect(fixed.memories[0]).toMatchObject({videoStartSec:5,videoEndSec:9.5,videoDurationSec:9.5,url:"blob:video"});
+    expect((await scan(fixed,probe)).issues.some(i => i.id === "video-metadata" || i.id === "video-trim")).toBe(false);
+    p.memories[0]!.videoStartSec = 20;
+    const invalid = (await scan(p,probe)).issues.find(i => i.id === "video-trim");
+    expect(invalid).toBeDefined();
+    expect(invalid?.fix).toBeUndefined();
+  });
+  it("uses measured audio balance and never unmutes an intentional mute", async () => {
+    const p = fixture();
+    p.voiceVolume = 60;
+    p.musicVolume = 80;
+    const custom = {audio: async (_u:string,_s:AbortSignal,mood?:string) => ({
+      duration: mood ? 180 : 12, rms: mood ? .8 : .05, quietRms: .04, clipped:false,
+    })};
+    const issue = (await scan(p,custom)).issues.find(i => i.id === "balance")!;
+    expect(issue.measuredVolume).toBeLessThan(25);
+    const fixed = repairEditorQuality(p,issue.fix!,issue);
+    expect(fixed.musicMood).toBe(p.musicMood);
+    expect((await scan(fixed,custom)).issues.find(i => i.id === "balance")).toBeUndefined();
+    fixed.audioMix = {...fixed.audioMix!, musicMuted:true};
+    expect((await scan(fixed,custom)).issues.find(i => i.id === "balance")).toBeUndefined();
+  });
+  it("reconstructs missing captions from complete original timed words", async () => {
+    const p = fixture();
+    p.captionWords = p.messageParagraphs[0]!.split(" ").map((word,i) => ({word,start:i*.5,end:(i+1)*.5}));
+    p.captionCues = [];
+    const issue = (await scan(p)).issues.find(i => i.id === "caption-sync")!;
+    expect(issue.fix).toBe("captionRestore");
+    const fixed = repairEditorQuality(p,issue.fix!,issue);
+    expect(fixed.captionWords).toBe(p.captionWords);
+    expect(fixed.captionCues.map(c => c.text).join(" ")).toBe(p.messageParagraphs[0]);
+    expect((await scan(fixed)).issues.find(i => i.id === "caption-sync")).toBeUndefined();
+  });
   it("measures quiet later audio, silence and clipping from decoded samples", () => {
     const data = new Float32Array(8000 * 4);
     data.fill(0.2, 0, 8000);

@@ -85,6 +85,17 @@ describe("contextual creative concierge", () => {
     await waitFor(() => expect(help).toHaveFocus());
     expect(help).toHaveAttribute("aria-expanded", "false");
   });
+  it("puts Keep AI first even when the editor draft is not yet eligible for repair", () => {
+    render(<KeepCreativeHelp stage="editing" trigger="button" repairUnavailableReason="Save this draft before repair." />);
+    fireEvent.click(screen.getByRole("button", {name:"Help"}));
+    const primary = screen.getByRole("button", {name:/Let Keep AI fix my Keep/});
+    expect(primary.nextElementSibling).toHaveTextContent(/How do I|Make it beautiful|Something sounds/);
+    fireEvent.click(primary);
+    expect(screen.getByText("Save this draft before repair.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:/Diagnose & fix my Keep/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Contact Keep support"}));
+    expect(screen.getByRole("dialog", {name:"Talk to Keep."})).toBeInTheDocument();
+  });
   it("keeps direct help visible but disabled when help is locked", () => {
     render(<KeepCreativeHelp stage="editing" trigger="button" disabled />);
     const help = screen.getByRole("button", { name: "Help" });
@@ -184,5 +195,34 @@ describe("contextual creative concierge", () => {
     expect(creativeHelpStage("groupRecord")).toBe("recording");
     const first = alternateHelpQuestion("What is your favorite thing about them?", "Birthday");
     expect(alternateHelpQuestion(first, "Birthday")).not.toEqual(first);
+  });
+});
+
+describe("Keep AI repair in creative help", () => {
+  it("promotes diagnosis above FAQs and only starts work on explicit confirmation", async () => {
+    const repair = vi.fn().mockResolvedValue({status:"repaired",applied:["Captions need another sync"],remaining:[]});
+    render(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Help"}));
+    const primary=screen.getByRole("button",{name:/Let Keep AI fix my Keep/});
+    expect(primary.nextElementSibling).toHaveTextContent("How do I make it look right?");
+    fireEvent.click(primary);
+    expect(repair).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox"),{target:{value:"captions"}});
+    fireEvent.click(screen.getByRole("button",{name:/Diagnose & fix my Keep/}));
+    await waitFor(()=>expect(screen.getByText("Your repairs are saved.")).toBeInTheDocument());
+    expect(repair).toHaveBeenCalledWith("captions",expect.any(Function));
+  });
+  it("keeps the diagnosis dialog open during a caption repair even when help becomes locked", async () => {
+    let done: (result: {status:"escalated"; applied:string[]; remaining:[]}) => void = () => {};
+    const repair=vi.fn(()=>new Promise<{status:"escalated";applied:string[];remaining:[]}>(resolve=>{done=resolve;}));
+    const {rerender}=render(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Help"}));
+    fireEvent.click(screen.getByRole("button",{name:/Let Keep AI fix my Keep/}));
+    fireEvent.click(screen.getByRole("button",{name:/Diagnose & fix my Keep/}));
+    rerender(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair} disabled/>);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Close help"})).toBeDisabled();
+    await act(async()=>{done({status:"escalated",applied:[],remaining:[]});});
+    expect(screen.getByText("We've sent this to Keep support.")).toBeInTheDocument();
   });
 });

@@ -240,14 +240,18 @@ export function KeepEditorQualityDialog(props: Props) {
                           )
                             return;
                           const duration = recording?.durationSec ?? 0;
-                          if (Number.isFinite(audio.duration) && audio.duration <= 0) return;
+                          if (
+                            !Number.isFinite(duration) ||
+                            duration <= 0 ||
+                            (Number.isFinite(audio.duration) && audio.duration <= 0)
+                          )
+                            return;
                           if (
                             Number.isFinite(audio.duration) &&
-                            latest.current.getProject().captionStyle !== "None" &&
-                            Math.abs(audio.duration - duration) > Math.max(0.75, duration * 0.02)
+                            Math.abs(audio.duration - duration) > Math.max(0.35, duration * 0.005)
                           ) {
                             setMessage(
-                              "The recording length differs from the caption timeline. Return to the editor and re-sync captions before continuing.",
+                              "The recording length differs from the film timeline. Check again to repair the timing before continuing.",
                             );
                             setHeardVoice("");
                             setConfirmedVoice("");

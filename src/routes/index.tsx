@@ -49,7 +49,8 @@ import { KeepVoiceTransition } from "@/components/keep-voice-transition";
 import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepEditorQualityDialog } from "@/components/keep-editor-quality-dialog";
-import { repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
+import { checkEditorQuality, repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
+import { repairRequest, runKeepRepair, type RepairCategory, type RepairOutcome } from "@/lib/keep-ai-repair";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
@@ -429,9 +430,14 @@ function KeepApp() {
   const [orphanVoices, setOrphanVoices] = useState<{id:string;size:number;mimeType:string;recordedAt:number}[]>([]);
   const [recoveryPreview, setRecoveryPreview] = useState<{id:string;url:string;blob:Blob;durationSec:number}|null>(null);
   const [captionSyncing, setCaptionSyncing] = useState(false);
+  const [repairRunning, setRepairRunning] = useState(false);
+  const [repairingRestore, setRepairingRestore] = useState(false);
+  const repairInFlight = useRef(false);
   const [editorQualityOpen, setEditorQualityOpen] = useState(false);
   const editorQualityContinuing = useRef(false);
   const [captionSyncError, setCaptionSyncError] = useState(false);
+  const repairCaptionFailed = useRef(false);
+  repairCaptionFailed.current = captionSyncError;
   const [captionSyncErrorMessage, setCaptionSyncErrorMessage] = useState("");
   const [captionSyncProgress, setCaptionSyncProgress] = useState<{completed: number; total: number} | null>(null);
   const captionRetryInFlight = useRef(false);
@@ -652,7 +658,7 @@ function KeepApp() {
     return () => { cancelled = true; };
   }, []);
   const checkpointStage=!viewingDemo&&creationScreens.includes(screen)&&!publishing?resumeScreen(screen):project.stage;
-  const autosave=useKeepAutosave(project,checkpointStage,hydrated&&!viewingDemo,cloudSyncAllowed,()=>{
+  const autosave=useKeepAutosave(project,checkpointStage,hydrated&&!viewingDemo&&!repairRunning,cloudSyncAllowed,()=>{
     setCloudSyncAllowed(false);
     toast.error("This Keep was updated on another device. Your local edits are preserved.",{duration:15000});
   });
@@ -1151,6 +1157,7 @@ function KeepApp() {
       captionCheckpoint.current = recording ? { recording, sections: new Map() } : null;
     }
     const checkpoint = captionCheckpoint.current?.sections;
+    const wordsPerCue = mediaProject.current.captionWordsPerCue ?? 5;
     setCaptionTroubleshooting(troubleshooting);
     setCaptionSyncing(true);
     setCaptionSyncError(false);
@@ -1160,8 +1167,8 @@ function KeepApp() {
       const prompt = expectedScript.slice(0, 700);
       const timed = await transcribeTimedAudio(blob, mimeType, prompt, (completed, total) => {
         if (request === captionSyncToken.current) setCaptionSyncProgress({completed, total});
-      }, { troubleshooting, expectedScript, ...(speakerHandoffs ? {speakerHandoffs} : {}), wordsPerCue: project.captionWordsPerCue ?? 5, ...(checkpoint ? { checkpoint } : {}) });
-      const cues = groupTimedWords(timed.words, project.captionWordsPerCue ?? 5);
+      }, { troubleshooting, expectedScript, ...(speakerHandoffs ? {speakerHandoffs} : {}), wordsPerCue, ...(checkpoint ? { checkpoint } : {}) });
+      const cues = groupTimedWords(timed.words, wordsPerCue);
       const trueDuration = timed.audioDurationSec > 0 ? timed.audioDurationSec : recordedDuration;
       if (!cues.length || captionTimingIsBroken(timed.words, cues, trueDuration)) {
         checkpoint?.clear();
@@ -1483,7 +1490,7 @@ function KeepApp() {
   // when the exact saved draft is idle, and only once per request.
   const redoReady = hydrated && !viewingDemo && screen==="editor" && isTogether && project.voiceRecordingLocation==="remote" &&
     !!project.publicationId && !!rec?.audioId && groupReady && project.groupVoiceSignature===groupSignature &&
-    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy && !editorQualityOpen;
+    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy && !editorQualityOpen && !repairRunning;
   const redoReadyRef=useRef(false);
   redoReadyRef.current=redoReady;
   const requestRedo=async(contributorId:string)=>{
@@ -1496,7 +1503,7 @@ function KeepApp() {
     return createRedo(latest.publicationId,contributorId);
   };
   const checkVoiceRedos=async(manual=false)=>{
-    if(!redoReadyRef.current||redoInFlight.current||publishingLock.current)return;
+    if(!redoReadyRef.current||redoInFlight.current||publishingLock.current||repairInFlight.current)return;
     const snapshot=mediaProject.current;
     if(!snapshot.publicationId||!snapshot.finalVoiceRecording?.audioId)return;
     redoInFlight.current=true;
@@ -1583,6 +1590,7 @@ function KeepApp() {
   },[redoReady,project.publicationId]);
 
   const retryCaptionSync = async (troubleshooting = false): Promise<boolean> => {
+    const rec = mediaProject.current.finalVoiceRecording;
     if (!rec || rec.demo || (!rec.audioId && !rec.audioUrl)) {
       toast.error("This Keep has no saved voice recording to re-sync.");
       return false;
@@ -1611,7 +1619,7 @@ function KeepApp() {
       if (!blob?.size) throw new Error("Your recorded voice is unavailable. Try reopening your saved Keep.");
       if (rec.audioId && !rec.audioUrl) {
         const restoredUrl = URL.createObjectURL(blob);
-        setProject(old => old.finalVoiceRecording?.audioId === rec.audioId
+        setProject(old => old.finalVoiceRecording && old.finalVoiceRecording.audioId === rec.audioId
           ? { ...old, finalVoiceRecording: { ...old.finalVoiceRecording, audioUrl: restoredUrl } }
           : old);
       }
@@ -1655,14 +1663,14 @@ function KeepApp() {
   }, [screen, captionSyncing]);
   useEffect(() => {
     if (screen !== "editor" && screen !== "recorded") return;
-    if (!rec?.audioUrl || rec.demo || project.captionCues.length || captionSyncing || captionSyncError) return;
+    if (repairInFlight.current || !rec?.audioUrl || rec.demo || project.captionCues.length || captionSyncing || captionSyncError) return;
     void retryCaptionSync();
   }, [screen, rec?.audioUrl, rec?.demo, project.captionCues.length, captionSyncing, captionSyncError]);
 
   // Recover previously saved Keeps that contain broken timestamp metadata.
   // The original voice blob and caption text are left untouched.
   useEffect(() => {
-    if (!hydrated || !project.active || !rec?.durationSec || rec.demo || !project.captionCues.length || project.captionTimingEstimated) return;
+    if (repairInFlight.current || !hydrated || !project.active || !rec?.durationSec || rec.demo || !project.captionCues.length || project.captionTimingEstimated) return;
     const corrected = recoverCaptionTiming(project.captionWords ?? [], project.captionCues, rec.durationSec);
     if (!corrected.repaired) return;
     setProject((old) => ({
@@ -2750,7 +2758,7 @@ function KeepApp() {
   // After an interrupted explicit Save, resume only the identical authored
   // revision, with no purchase or checkout charge triggered automatically.
   useEffect(() => {
-    if (!hydrated || screen !== "card" || !cloudSyncAllowed || project.restoreIncomplete || !project.publicationId || !project.draftOwnerId) return;
+    if (repairInFlight.current || !hydrated || screen !== "card" || !cloudSyncAllowed || project.restoreIncomplete || !project.publicationId || !project.draftOwnerId) return;
     const id = project.publicationId;
     const owner = project.draftOwnerId;
     let cancelled = false;
@@ -2834,19 +2842,120 @@ function KeepApp() {
       }
       // Force a fresh private recovery for the affected source, not a new
       // upload or a substitute. Recovery keeps all original source IDs.
-      const targets = new Set(latest.memories.filter(m => (issue.momentIds ?? [issue.momentId]).includes(m.id)).map(m => m.blobId ?? m.id));
+      const targets = new Set([...latest.memories,...(latest.selfieBaseMedia ?? []),...(latest.selfieVideos ?? [])].filter(m => (issue.momentIds ?? [issue.momentId]).includes(m.id)).map(m => m.blobId ?? m.id));
       const reset = (m: MediaItem) => targets.has(m.blobId ?? m.id) ? { ...m, url: "" } : m;
       const candidate: KeepProject = { ...latest, memories: latest.memories.map(reset), ...(latest.selfieBaseMedia ? { selfieBaseMedia: latest.selfieBaseMedia.map(reset) } : {}), ...(latest.selfieVideos ? { selfieVideos: latest.selfieVideos.map(reset) } : {}),
         finalVoiceRecording: issue.category === "Voice" && latest.finalVoiceRecording ? { ...latest.finalVoiceRecording, audioUrl: undefined } : latest.finalVoiceRecording };
-      const restored = await retryMissingCloudMedia(candidate, session);
-      if (!mediaMounted.current || mediaProject.current.publicationId !== latest.publicationId) return false;
+      if (issue.category === "Voice" && latest.finalVoiceRecording?.audioId) targets.add(latest.finalVoiceRecording.audioId);
+      const restored = await retryMissingCloudMedia(candidate, session, undefined, targets);
+      if (!mediaMounted.current || mediaProject.current !== latest) return false;
       if (restored.restoreIncomplete) throw new Error("Some original files still couldn't be recovered. Your saved Keep is safe; try again or review the affected moment.");
       flushSync(() => setProject(previous => ({ ...previous, memories: restored.memories, selfieBaseMedia: restored.selfieBaseMedia ?? [], selfieVideos: restored.selfieVideos ?? [], finalVoiceRecording: restored.finalVoiceRecording, voiceParts: restored.voiceParts ?? [], interviewAnswers: restored.interviewAnswers, restoreIncomplete: false, restoreMissingCount: 0 })));
       setCloudSyncAllowed(true);
       return true;
     }
-    flushSync(() => setProject(previous => repairEditorQuality(previous, issue.fix!)));
-    return true;
+    const before = mediaProject.current;
+    const next = repairEditorQuality(before, issue.fix!, issue);
+    if (next === before || JSON.stringify(next) === JSON.stringify(before)) return false;
+    flushSync(() => setProject(previous => previous === before ? next : previous));
+    return mediaProject.current === next;
+  };
+  const diagnoseAndRepair = async (category: RepairCategory, onProgress: (message: string) => void): Promise<RepairOutcome> => {
+    const snapshot = mediaProject.current;
+    if (repairInFlight.current || redoInFlight.current || captionRetryInFlight.current || publishingLock.current || mediaImportLock.current || restoreRetrying || (!cloudSyncAllowed && !snapshot.restoreIncomplete))
+      throw new Error("Wait until your Keep has finished its current operation.");
+    if (!snapshot.publicationId || !snapshot.active || snapshot.finalVoiceRecording?.demo)
+      throw new Error("Open a saved Keep from your account.");
+    const keepId = snapshot.publicationId;
+    const source = snapshot.finalVoiceRecording?.audioId;
+    repairInFlight.current = true;
+    setRepairRunning(true);
+    if (snapshot.restoreIncomplete) setRepairingRestore(true);
+    const controller = new AbortController();
+    const assertCurrent = () => {
+      const current = mediaProject.current;
+      if (!mediaMounted.current || current.publicationId !== keepId || current.draftOwnerId !== snapshot.draftOwnerId || current.finalVoiceRecording?.audioId !== source || publishingLock.current)
+        throw new Error("This Keep changed during repair.");
+      return current;
+    };
+    try {
+      setEditorPlaying(false);
+      cancelEditorIntro();
+      clearEditorOutro();
+      editorAudioRef.current?.pause();
+      stopMusicSample();
+      stopVoiceSample();
+      setMusicSampling("");
+      await editorMixRef.current?.pause().catch(() => undefined);
+      const session = await activeKeepSession();
+      if (!session || snapshot.draftOwnerId !== session.user.id) throw new Error("Sign in to the owner account.");
+      assertCurrent();
+      const id = crypto.randomUUID();
+      // The server checks ownership and opens a bounded, private audit session
+      // before we touch any editable settings. The recorded voice is never replaced.
+      const started = await repairRequest(session, {p_action: "start", p_id: id, p_keep_id: keepId, p_category: category, p_stage: snapshot.restoreIncomplete ? "restore" : screen});
+      if (started.status !== "running") throw new Error("This repair is no longer active.");
+      // Hold the audit lease even during a long caption alignment.
+      const heartbeat = window.setInterval(() => {
+        void repairRequest(session, {p_action:"event",p_id:id,p_value:"heartbeat"}).catch(() => undefined);
+      }, 60000);
+      const report = async (code: string) => {
+        await repairRequest(session, {p_action:"event",p_id:id,p_value:code});
+      };
+      let outcome: RepairOutcome;
+      try {
+        try {
+        outcome = await runKeepRepair({
+          category, report, onProgress,
+          canRebuildCaptions: () => {
+            const current = assertCurrent();
+            return current.captionStyle !== "None" && !!(current.finalVoiceRecording?.audioId || current.finalVoiceRecording?.audioUrl);
+          },
+          scan: () => checkEditorQuality(assertCurrent(), {
+            signal: controller.signal, onStep: () => undefined,
+            captionFailed: repairCaptionFailed.current,
+            groupValid: !isTogether || (groupReady && assertCurrent().groupVoiceSignature === groupSignature),
+          }),
+          fix: async issue => {
+            assertCurrent();
+            const ok = await repairEditorIssue(issue);
+            // Wait for the real caption state to commit before verifying it.
+            await new Promise(resolve => setTimeout(resolve, 0));
+            assertCurrent();
+            return ok;
+          },
+          save: async () => {
+            const current = assertCurrent();
+            saveDraft(current);
+            await saveCloudDraft(current, session);
+            assertCurrent();
+          },
+        });
+      } catch (error) {
+        if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
+        // A failed probe, network fault, or draft conflict never becomes a
+        // claimed successful repair. If reachable, hand the existing audit to support.
+        try { await report("error"); } catch { /* Finish still gets its own retry. */ }
+        outcome = {status:"escalated",applied:[],remaining:[]};
+      }
+      const record = await repairRequest(session, {p_action:"finish",p_id:id,p_value:outcome.status});
+      if (record.status !== outcome.status || (outcome.status === "escalated" && !record.ticket_id))
+        throw new Error("The repair record could not be completed.");
+      if (outcome.applied.length && mediaMounted.current && mediaProject.current.publicationId === keepId) seekEditor(0, true);
+      if (snapshot.restoreIncomplete && !mediaProject.current.restoreIncomplete) {
+        if (outcome.status === "escalated") toast.info("Your files are restored. Keep support has a case for the remaining checks.");
+        else toast.success("Your original files are restored and your draft was backed up.");
+      }
+      return {...outcome, ...(record.ticket_id ? {ticketId: record.ticket_id} : {})};
+      } finally {
+        window.clearInterval(heartbeat);
+      }
+    } finally {
+      controller.abort();
+      repairInFlight.current = false;
+      setRepairRunning(false);
+      setRepairingRestore(false);
+    }
   };
   const reviewEditorIssue = (issue: QualityIssue) => {
     setEditorQualityOpen(false);
@@ -2899,9 +3008,20 @@ function KeepApp() {
     patch(change);
     toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
   };
+  const repairStage = screen === "editor" || screen === "card";
+  const repairUnavailableReason = !repairStage ? undefined : rec?.demo
+    ? "Open your own Keep rather than a sample to run a private repair."
+    : !cloudSyncAllowed
+      ? "Review the latest saved version of your Keep before running a repair. Your local edits are protected."
+      : !project.active || !project.publicationId || !project.draftOwnerId
+        ? "Save your Keep to your account first. Then reopen Help so Keep AI can safely check, repair, and back up your changes."
+        : undefined;
   const creativeHelp = () => <KeepCreativeHelp
     key={screen} stage={creativeHelpStage(screen)} trigger={screen === "editor" ? "button" : "menu"} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
     disabled={helpLocked || viewingDemo}
+    keepId={project.active && autosave.status === "saved" ? project.publicationId : undefined}
+    onRepair={repairStage && !repairUnavailableReason ? diagnoseAndRepair : undefined}
+    repairUnavailableReason={repairUnavailableReason}
     stepKey={screen === "interview" ? q : screen}
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
     question={project.interviewQuestion} occasion={project.occasion}
@@ -2923,12 +3043,12 @@ function KeepApp() {
   if (!hydrated) return restoringPersonalKeep
     ? <KeepOpeningScreen phase={openingPhase} progress={openingProgress} onBack={() => window.location.assign("/app")} />
     : <KeepLoadingScreen />;
-  if (project.restoreIncomplete) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10">
-    <header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" disabled={restoreRetrying} onRetry={()=>void retryMissingRestore()}/></header>
+  if (project.restoreIncomplete || repairingRestore) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10">
+    <header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" disabled={restoreRetrying} keepId={project.publicationId} onRepair={project.publicationId && project.draftOwnerId ? diagnoseAndRepair : undefined} onRetry={()=>void retryMissingRestore()}/></header>
     <div className="my-auto max-w-sm">
       <h1 className="font-display text-[38px] leading-tight">Let's restore your Keep.</h1>
       <p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{project.restoreMissingCount ?? "Some"} saved files could not be opened yet. Your existing draft has not been overwritten. Editing and saving are paused until these files are restored.</p>
-      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
+      <div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" disabled={restoreRetrying || repairRunning} onClick={() => void retryMissingRestore()}>{restoreRetrying ? <><Loader2 className="size-4 animate-spin" /> Restoring…</> : "Retry restoring files"}</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div>
     </div>
   </main>;
   const onCaptionRecovery = (troubleshoot = false) => {
@@ -3573,7 +3693,7 @@ function KeepApp() {
     {screen === "editor" && selected && <div className={`keep-studio ${editorExpanded ? "keep-studio--expanded" : "keep-studio--immersive"}`} style={{ "--keep-studio-stage-size": `${studioPreviewSize}%` } as CSSProperties}>
       {project.restoreIncomplete && <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[#AD8F66] bg-[#30281F] px-3 py-3 text-white">
         <p className="text-xs leading-5">Your Keep is open. {project.restoreMissingCount ?? "Some"} files still need restoring. Your saved cloud copy is safe. Cloud saving is paused; tap Retry before making edits.</p>
-        <Button type="button" variant="quiet" size="sm" disabled={restoreRetrying} onClick={() => void retryMissingRestore()}>
+        <Button type="button" variant="quiet" size="sm" disabled={restoreRetrying || repairRunning} onClick={() => void retryMissingRestore()}>
           <RotateCcw className={`size-3.5 ${restoreRetrying ? "animate-spin" : ""}`} /> {restoreRetrying ? "Restoring" : "Retry"}
         </Button>
       </div>}
