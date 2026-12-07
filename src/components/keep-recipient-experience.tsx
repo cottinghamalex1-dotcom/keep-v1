@@ -657,6 +657,15 @@ export function KeepRecipientExperience({
     cancelPendingListen();
     void listenMix.current?.pause();
     setListening(false);
+    // Editor-only previews return to the same workspace after the film's
+    // closing sequence. Real recipients and recipient-style previews still
+    // get their normal completion experience.
+    const returnToEditor = onCreatorExit ?? onCreatorContinue;
+    if (creatorPreview && filmOnlyPreview && returnToEditor) {
+      if (!renderedFilm.current) leaveKeepFullscreen();
+      returnToEditor();
+      return;
+    }
     setStage("ending");
   };
 

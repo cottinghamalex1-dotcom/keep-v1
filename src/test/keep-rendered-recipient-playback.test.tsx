@@ -66,6 +66,16 @@ describe("single-tap rendered Keep playback", () => {
     expect(screen.getByText(/Some things are/)).toBeInTheDocument();
   });
 
+  it("returns an editor-only rendered film preview directly to its editor", () => {
+    const onCreatorExit = vi.fn();
+    const { container } = render(<KeepRecipientExperience {...props} creatorPreview filmOnlyPreview
+      initialExperience="watch" onCreatorExit={onCreatorExit} />);
+    fireEvent.ended(container.querySelector("video")!);
+    expect(onCreatorExit).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/Some things are/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Experience it again" })).not.toBeInTheDocument();
+  });
+
   it("keeps a full-viewport player with normal seeking controls if the browser blocks playback", async () => {
     vi.spyOn(HTMLMediaElement.prototype, "play").mockRejectedValue(new Error("NotAllowedError"));
     const { container } = render(<KeepRecipientExperience {...props} />);
