@@ -1135,7 +1135,9 @@ function KeepApp() {
       const message = error instanceof Error ? error.message : "Caption alignment failed. Please try again.";
       setCaptionSyncError(true);
       setCaptionSyncErrorMessage(message);
-      if (!quiet) toast.error("Caption sync couldn't complete", { description: message, duration: 9000 });
+      // The recovery panel contains the specific section and next action.
+      // Keep the mobile toast brief so it doesn't obscure those controls.
+      if (!quiet) toast.error("Caption sync couldn't complete", { description: isCaptionRecoveryScreen(screen) ? "Your voice is safe. Open caption recovery to retry." : message, duration: 3500 });
       return false;
     } finally {
       if (request === captionSyncToken.current) {
