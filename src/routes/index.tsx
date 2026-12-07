@@ -48,7 +48,8 @@ import { KeepVoiceTransition } from "@/components/keep-voice-transition";
 import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepEditorQualityDialog } from "@/components/keep-editor-quality-dialog";
-import { repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
+import { checkEditorQuality, repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
+import { repairRequest, runKeepRepair, type RepairCategory, type RepairOutcome } from "@/lib/keep-ai-repair";
 import { KeepFinishingDialog } from "@/components/keep-finishing-dialog";
 import { KeepStyleEditor } from "@/components/keep-style-editor";
 import { KeepSelfieBackup } from "@/components/keep-selfie-backup";
@@ -408,9 +409,13 @@ function KeepApp() {
   const [orphanVoices, setOrphanVoices] = useState<{id:string;size:number;mimeType:string;recordedAt:number}[]>([]);
   const [recoveryPreview, setRecoveryPreview] = useState<{id:string;url:string;blob:Blob;durationSec:number}|null>(null);
   const [captionSyncing, setCaptionSyncing] = useState(false);
+  const [repairRunning, setRepairRunning] = useState(false);
+  const repairInFlight = useRef(false);
   const [editorQualityOpen, setEditorQualityOpen] = useState(false);
   const editorQualityContinuing = useRef(false);
   const [captionSyncError, setCaptionSyncError] = useState(false);
+  const repairCaptionFailed = useRef(false);
+  repairCaptionFailed.current = captionSyncError;
   const [captionSyncErrorMessage, setCaptionSyncErrorMessage] = useState("");
   const [captionSyncProgress, setCaptionSyncProgress] = useState<{completed: number; total: number} | null>(null);
   const captionRetryInFlight = useRef(false);
@@ -1434,7 +1439,7 @@ function KeepApp() {
   // when the exact saved draft is idle, and only once per request.
   const redoReady = hydrated && !viewingDemo && screen==="editor" && isTogether && project.voiceRecordingLocation==="remote" &&
     !!project.publicationId && !!rec?.audioId && groupReady && project.groupVoiceSignature===groupSignature &&
-    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy && !editorQualityOpen;
+    !project.restoreIncomplete && cloudSyncAllowed && !editorPlaying && !captionSyncing && !publishing && !busy && !editorQualityOpen && !repairRunning;
   const redoReadyRef=useRef(false);
   redoReadyRef.current=redoReady;
   const requestRedo=async(contributorId:string)=>{
@@ -1447,7 +1452,7 @@ function KeepApp() {
     return createRedo(latest.publicationId,contributorId);
   };
   const checkVoiceRedos=async(manual=false)=>{
-    if(!redoReadyRef.current||redoInFlight.current||publishingLock.current)return;
+    if(!redoReadyRef.current||redoInFlight.current||publishingLock.current||repairInFlight.current)return;
     const snapshot=mediaProject.current;
     if(!snapshot.publicationId||!snapshot.finalVoiceRecording?.audioId)return;
     redoInFlight.current=true;
@@ -2684,6 +2689,85 @@ function KeepApp() {
     flushSync(() => setProject(previous => repairEditorQuality(previous, issue.fix!)));
     return true;
   };
+  const diagnoseAndRepair = async (category: RepairCategory, onProgress: (message: string) => void): Promise<RepairOutcome> => {
+    if (repairInFlight.current || redoInFlight.current || captionRetryInFlight.current || publishingLock.current || mediaImportLock.current || !cloudSyncAllowed)
+      throw new Error("Wait until your Keep has finished its current operation.");
+    const snapshot = mediaProject.current;
+    if (!snapshot.publicationId || !snapshot.active || snapshot.restoreIncomplete || !snapshot.finalVoiceRecording?.audioId || snapshot.finalVoiceRecording.demo)
+      throw new Error("Open a saved Keep containing your recorded voice.");
+    const keepId = snapshot.publicationId;
+    const source = snapshot.finalVoiceRecording.audioId;
+    repairInFlight.current = true;
+    setRepairRunning(true);
+    const controller = new AbortController();
+    const assertCurrent = () => {
+      const current = mediaProject.current;
+      if (!mediaMounted.current || current.publicationId !== keepId || current.finalVoiceRecording?.audioId !== source || publishingLock.current)
+        throw new Error("This Keep changed during repair.");
+      return current;
+    };
+    try {
+      setEditorPlaying(false);
+      cancelEditorIntro();
+      clearEditorOutro();
+      editorAudioRef.current?.pause();
+      stopMusicSample();
+      stopVoiceSample();
+      setMusicSampling("");
+      await editorMixRef.current?.pause().catch(() => undefined);
+      const session = await activeKeepSession();
+      if (!session || snapshot.draftOwnerId !== session.user.id) throw new Error("Sign in to the owner account.");
+      assertCurrent();
+      const id = crypto.randomUUID();
+      // The server checks ownership and opens a bounded, private audit session
+      // before we touch any editable settings. The recorded voice is never replaced.
+      await repairRequest(session, {p_action: "start", p_id: id, p_keep_id: keepId, p_category: category, p_stage: screen});
+      const report = async (code: string) => {
+        await repairRequest(session, {p_action:"event",p_id:id,p_value:code});
+      };
+      let outcome: RepairOutcome;
+      try {
+        outcome = await runKeepRepair({
+          category, report, onProgress,
+          canRebuildCaptions: () => assertCurrent().captionStyle !== "None",
+          scan: () => checkEditorQuality(assertCurrent(), {
+            signal: controller.signal, onStep: () => undefined,
+            captionFailed: repairCaptionFailed.current,
+            groupValid: !isTogether || (groupReady && assertCurrent().groupVoiceSignature === groupSignature),
+          }),
+          fix: async issue => {
+            assertCurrent();
+            const ok = await repairEditorIssue(issue);
+            // Wait for the real caption state to commit before verifying it.
+            await new Promise(resolve => setTimeout(resolve, 0));
+            assertCurrent();
+            return ok;
+          },
+          save: async () => {
+            const current = assertCurrent();
+            saveDraft(current);
+            await saveCloudDraft(current, session);
+            assertCurrent();
+          },
+        });
+      } catch (error) {
+        if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
+        // A failed probe, network fault, or draft conflict never becomes a
+        // claimed successful repair. If reachable, hand the existing audit to support.
+        await report("error");
+        outcome = {status:"escalated",applied:[],remaining:[]};
+      }
+      const record = await repairRequest(session, {p_action:"finish",p_id:id,p_value:outcome.status});
+      if (record.status !== outcome.status || (outcome.status === "escalated" && !record.ticket_id))
+        throw new Error("The repair record could not be completed.");
+      if (outcome.applied.length) seekEditor(0, true);
+      return outcome;
+    } finally {
+      controller.abort();
+      repairInFlight.current = false;
+      setRepairRunning(false);
+    }
+  };
   const reviewEditorIssue = (issue: QualityIssue) => {
     setEditorQualityOpen(false);
     if (issue.id === "trim-required" || issue.id === "video-trim") { beginFramingReview("editor"); return; }
@@ -2738,6 +2822,8 @@ function KeepApp() {
   const creativeHelp = () => <KeepCreativeHelp
     key={screen} stage={creativeHelpStage(screen)} trigger={screen === "editor" ? "button" : "menu"} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
     disabled={helpLocked || viewingDemo}
+    keepId={project.active && autosave.status === "saved" ? project.publicationId : undefined}
+    onRepair={project.active && !!project.publicationId && !!rec?.audioId && !rec.demo && cloudSyncAllowed && ["editor","card"].includes(screen) ? diagnoseAndRepair : undefined}
     stepKey={screen === "interview" ? q : screen}
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
     question={project.interviewQuestion} occasion={project.occasion}

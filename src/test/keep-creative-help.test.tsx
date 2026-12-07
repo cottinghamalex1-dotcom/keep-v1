@@ -186,3 +186,32 @@ describe("contextual creative concierge", () => {
     expect(alternateHelpQuestion(first, "Birthday")).not.toEqual(first);
   });
 });
+
+describe("Keep AI repair in creative help", () => {
+  it("promotes diagnosis above FAQs and only starts work on explicit confirmation", async () => {
+    const repair = vi.fn().mockResolvedValue({status:"repaired",applied:["Captions need another sync"],remaining:[]});
+    render(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Help"}));
+    const primary=screen.getByRole("button",{name:/Let Keep AI fix my Keep/});
+    expect(primary.nextElementSibling).toHaveTextContent("How do I make it look right?");
+    fireEvent.click(primary);
+    expect(repair).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole("combobox"),{target:{value:"captions"}});
+    fireEvent.click(screen.getByRole("button",{name:/Diagnose & fix my Keep/}));
+    await waitFor(()=>expect(screen.getByText("Your repairs are saved.")).toBeInTheDocument());
+    expect(repair).toHaveBeenCalledWith("captions",expect.any(Function));
+  });
+  it("keeps the diagnosis dialog open during a caption repair even when help becomes locked", async () => {
+    let done: (result: {status:"escalated"; applied:string[]; remaining:[]}) => void = () => {};
+    const repair=vi.fn(()=>new Promise<{status:"escalated";applied:string[];remaining:[]}>(resolve=>{done=resolve;}));
+    const {rerender}=render(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair}/>);
+    fireEvent.click(screen.getByRole("button",{name:"Help"}));
+    fireEvent.click(screen.getByRole("button",{name:/Let Keep AI fix my Keep/}));
+    fireEvent.click(screen.getByRole("button",{name:/Diagnose & fix my Keep/}));
+    rerender(<KeepCreativeHelp stage="editing" trigger="button" onRepair={repair} disabled/>);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(screen.getByRole("button",{name:"Close help"})).toBeDisabled();
+    await act(async()=>{done({status:"escalated",applied:[],remaining:[]});});
+    expect(screen.getByText("We've sent this to Keep support.")).toBeInTheDocument();
+  });
+});
