@@ -527,8 +527,10 @@ export function KeepCreativeHelp({
                 <strong className="block text-lg font-display">{repairResult.status === "escalated" ? "We've sent this to Keep support." : repairResult.status === "repaired" ? "Your repairs are saved." : "Your Keep has been checked."}</strong>
                 <p className="mt-2 text-xs leading-5">{repairResult.status === "escalated" ? "We couldn't verify a complete fix. The team has a private case with our diagnostic history, so you won't need to explain it again." : repairResult.status === "repaired" ? "The repaired draft passed the relevant checks. Preview your Keep before saving or publishing." : "No automatic repair was applied. Preview your Keep and tell us if something still seems wrong."}</p>
                 {repairResult.applied.length > 0 && <ul className="mt-3 space-y-1 text-xs">{repairResult.applied.map(title => <li key={title} className="flex gap-2"><Check size={14} className="shrink-0"/>{title}</li>)}</ul>}
-                {repairResult.remaining.length > 0 && <div className="mt-3 border-t border-[#ded3c8] pt-3 text-xs"><strong>Still worth reviewing</strong><ul className="mt-1 space-y-1">{repairResult.remaining.map(i => <li key={i.id}>{i.title}</li>)}</ul></div>}
+                {repairResult.remaining.length > 0 && <div className="mt-3 border-t border-[#ded3c8] pt-3 text-xs"><strong>Still worth reviewing</strong><ul className="mt-1 space-y-1">{repairResult.remaining.map(i => <li key={i.id} className="mt-2"><strong>{i.title}</strong><p className="mt-0.5 text-[#73675c]">{i.detail}</p></li>)}</ul></div>}
                 {repairResult.status === "escalated" && <a className="mt-3 block text-xs underline" href="/support" target="_blank" rel="noopener noreferrer">View your support case</a>}
+                {repairResult.ticketId && <p className="mt-1 break-all text-[10px] text-[#73675c]">Case reference: {repairResult.ticketId}</p>}
+                {repairResult.status !== "escalated" && <button type="button" className="mt-3 text-xs underline" onClick={() => {setRepair(false); setSupport(true);}}>Still having trouble? Contact Keep support</button>}
                 <button type="button" className="keep-creative-help-primary mt-4" onClick={close}>Back to my Keep<ArrowRight size={16}/></button>
               </div> : <>
                 <label className="block text-sm font-medium">What needs attention?
@@ -536,6 +538,7 @@ export function KeepCreativeHelp({
                     {REPAIR_CATEGORIES.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
                 </label>
+                <p className="text-xs leading-5 text-[#73675c]">Checks include missing or unreadable files, video clip bounds, actual recording length, caption alignment and layout, voice clarity, music balance, and film framing.</p>
                 <p className="text-xs leading-5 text-[#73675c]">Your original voice, photos, videos and message stay intact. If captions need rebuilding, custom caption edits may be replaced. We save a private repair history and send a case to support only if we cannot resolve the issue.</p>
                 <button type="button" className="keep-creative-help-primary" onClick={() => void startRepair()}><Sparkles size={17}/> Diagnose &amp; fix my Keep<ArrowRight size={16}/></button>
                 {repairError && <p role="alert" className="text-xs leading-5 text-red-800">{repairError}</p>}

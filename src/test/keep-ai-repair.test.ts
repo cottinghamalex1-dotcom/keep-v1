@@ -45,27 +45,22 @@ function harness(initial: QualityIssue[], remaining: QualityIssue[] = []) {
 describe("automatic repair orchestrator", () => {
   it("diagnoses, repairs, verifies the changed project, then saves", async () => {
     const o = harness([captions, voice]);
+    o.scan.mockReset().mockResolvedValueOnce([captions, voice]).mockResolvedValueOnce([captions]).mockResolvedValue([]);
     expect(await runKeepRepair(o)).toEqual({
       status: "repaired",
-      applied: [captions.title, voice.title],
+      applied: ["Adjusted measured voice level", "Re-aligned captions to the recording"],
       remaining: [],
     });
-    expect(o.scan).toHaveBeenCalledTimes(2);
-    expect(o.fix.mock.calls).toEqual([[captions], [voice]]);
+    expect(o.scan).toHaveBeenCalledTimes(3);
+    expect(o.fix.mock.calls).toEqual([[voice], [captions]]);
     expect(o.report.mock.calls.flat()).toEqual([
-      "scan",
-      "detected:caption-sync",
-      "detected:voice-quiet",
-      "repairing:caption-sync",
-      "applied:caption-sync",
-      "repairing:voice-quiet",
-      "applied:voice-quiet",
-      "recheck",
-      "saving",
-      "saved",
+      "scan", "detected:caption-sync", "detected:voice-quiet",
+      "repairing:voice-quiet", "applied:voice-quiet", "recheck",
+      "repairing:caption-sync", "applied:caption-sync",
+      "verified:voice-quiet", "verified:caption-sync", "saving", "saved",
     ]);
-    expect(o.fix.mock.invocationCallOrder[1]).toBeLessThan(o.scan.mock.invocationCallOrder[1]!);
-    expect(o.scan.mock.invocationCallOrder[1]).toBeLessThan(o.save.mock.invocationCallOrder[0]!);
+    expect(o.fix.mock.invocationCallOrder[1]).toBeLessThan(o.scan.mock.invocationCallOrder[2]!);
+    expect(o.scan.mock.invocationCallOrder[2]).toBeLessThan(o.save.mock.invocationCallOrder[0]!);
   });
   it("does not change a clean Keep or create a support case for a general check", async () => {
     const o = harness([]);
@@ -74,7 +69,8 @@ describe("automatic repair orchestrator", () => {
     expect(o.save).not.toHaveBeenCalled();
   });
   it("restores originals before attempting caption alignment and deduplicates alignment", async () => {
-    const o = harness([captions, restore, { ...captions, id: "voice-clock" }]);
+    const o = harness([restore]);
+    o.scan.mockReset().mockResolvedValueOnce([restore]).mockResolvedValueOnce([captions, { ...captions, id: "voice-clock" }]).mockResolvedValue([]);
     await runKeepRepair(o);
     expect(o.fix.mock.calls).toEqual([[restore], [captions]]);
   });
@@ -118,6 +114,43 @@ describe("automatic repair orchestrator", () => {
     o.report.mockRejectedValue(new Error("offline"));
     await expect(runKeepRepair(o)).rejects.toThrow("offline");
     expect(o.fix).not.toHaveBeenCalled();
+  });
+  it("does not use an unrelated correction as proof that device playback was fixed", async () => {
+    const o = { ...harness([voice]), category: "playback" as const };
+    const result = await runKeepRepair(o);
+    expect(result.status).toBe("escalated");
+    expect(result.applied).toEqual(["Adjusted measured voice level"]);
+  });
+  it("does not loop on successful-looking fixes that leave the same fault", async () => {
+    const o = harness([voice], [voice]);
+    const result = await runKeepRepair(o);
+    expect(result).toMatchObject({status:"escalated",applied:[]});
+    expect(o.fix).toHaveBeenCalledTimes(1);
+    expect(o.report).not.toHaveBeenCalledWith("verified:voice-quiet");
+  });
+  it("restores a missing source for a targeted caption complaint before aligning", async () => {
+    const o = { ...harness([restore]), category: "captions" as const };
+    o.scan.mockReset().mockResolvedValueOnce([restore]).mockResolvedValueOnce([captions]).mockResolvedValue([]);
+    expect((await runKeepRepair(o)).status).toBe("repaired");
+    expect(o.fix.mock.calls).toEqual([[restore], [captions]]);
+  });
+  it("does not unnecessarily re-transcribe locally recovered captions", async () => {
+    const cached = {...captions, fix:"captionRestore" as const};
+    const o = {...harness([cached]), category:"captions" as const};
+    expect((await runKeepRepair(o)).status).toBe("repaired");
+    expect(o.fix.mock.calls).toEqual([[cached]]);
+  });
+  it("can repair account backup without editing media or captions", async () => {
+    const o = {...harness([]), category:"backup" as const};
+    expect(await runKeepRepair(o)).toMatchObject({status:"repaired",applied:["Confirmed your draft is saved to your account"]});
+    expect(o.fix).not.toHaveBeenCalled();
+    expect(o.save).toHaveBeenCalledTimes(1);
+    expect(o.report).toHaveBeenCalledWith("verified:backup");
+  });
+  it("will not save an incomplete draft even on an explicit backup request", async () => {
+    const o = {...harness([restore]), category:"backup" as const};
+    expect((await runKeepRepair(o)).status).toBe("escalated");
+    expect(o.save).not.toHaveBeenCalled();
   });
   it("does not report a verified repair when cloud backup fails", async () => {
     const o = harness([captions]);

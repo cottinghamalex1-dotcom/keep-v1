@@ -125,11 +125,11 @@ async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: num
     if (timer) clearTimeout(timer);
   }
 }
-async function downloadBlob(session:KeepSession,id:string,budgetMs = 10000) {
+async function downloadBlob(session:KeepSession,id:string,budgetMs = 10000,forceCloud = false) {
   // Previously restored files should reopen instantly, even on slow cellular.
   let cached: Blob | null = null;
   try { cached = await withTimeout(() => getBlob(id), Math.min(2000, budgetMs)); } catch { /* IndexedDB unavailable */ }
-  if (cached?.size) return URL.createObjectURL(cached);
+  if (!forceCloud && cached?.size) return URL.createObjectURL(cached);
 
   const path=encodeURIComponent(session.user.id)+"/"+encodeURIComponent(id);
   const blob = await withTimeout(async (signal) => {
@@ -226,7 +226,7 @@ export async function loadCloudDraft(session:KeepSession,onProgress?: (progress:
   return hydrateCloudProject(!rows[0]!.project.draftSavedAt && Number.isFinite(updatedAt) ? {...rows[0]!.project,draftSavedAt:updatedAt} : rows[0]!.project, session, onProgress);
 }
 export type KeepRestoreProgress = { completed: number; total: number; kind: "media" };
-async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
+async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void, forceIds?: ReadonlySet<string>): Promise<KeepProject> {
   const p:KeepProject={...newProject(),...project,captionWordsPerCue:project.captionWordsPerCue??5,captionLines:project.captionLines??2,creativeLevel:project.creativeLevel,creativePrepared:project.creativePrepared,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
   type Need = { id: string; url: string | undefined };
   const needs: Need[] = [
@@ -244,7 +244,7 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
   let completed = 0;
   const progress = () => onProgress?.({completed,total,kind:"media"});
   for (const need of needs) {
-    if (need.url?.startsWith("blob:") && !urls.has(need.id)) {
+    if (!forceIds?.has(need.id) && need.url?.startsWith("blob:") && !urls.has(need.id)) {
       urls.set(need.id,need.url);
       completed++;
     }
@@ -261,7 +261,7 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
       const left = deadline - Date.now();
       if (left < 1500) { missing.add(id); continue; }
       try {
-        const url = await downloadBlob(session,id,Math.min(9500,left));
+        const url = await downloadBlob(session,id,Math.min(9500,left),!!forceIds?.has(id));
         urls.set(id,url);
         completed += 1;
         progress();
@@ -270,7 +270,7 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
         const retryBudget = Math.min(5500,deadline-Date.now());
         if (retryBudget >= 1800) {
           try {
-            const url = await downloadBlob(session,id,retryBudget);
+            const url = await downloadBlob(session,id,retryBudget,!!forceIds?.has(id));
             urls.set(id,url);
             completed += 1;
             progress();
@@ -313,9 +313,9 @@ async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepS
 }
 
 /** Retry just the unfinished media without ever replacing text or recorded audio. */
-export async function retryMissingCloudMedia(project: KeepProject, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
+export async function retryMissingCloudMedia(project: KeepProject, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void, forceIds?: ReadonlySet<string>): Promise<KeepProject> {
   if (project.draftOwnerId && project.draftOwnerId !== session.user.id) throw new Error("This draft belongs to another account.");
-  return hydrateCloudProject(project,session,onProgress);
+  return hydrateCloudProject(project,session,onProgress,forceIds);
 }
 export async function removeCloudDraft(session:KeepSession):Promise<void> {
   return enqueueCloudMutation(session, async () => {
