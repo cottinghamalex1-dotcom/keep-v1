@@ -204,7 +204,7 @@ describe("recipient thank you", () => {
       fireEvent.change(screen.getByRole("textbox"), {target: {value: "Thank you for this."}});
       fireEvent.click(screen.getByRole("button", {name: "Copy message"}));
       await waitFor(() => expect(writeText).toHaveBeenCalledWith("Thank you for this."));
-      expect(screen.getByRole("status")).toHaveTextContent("Copied.");
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Copied."));
       expect(screen.queryByText("Message sent")).not.toBeInTheDocument();
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");

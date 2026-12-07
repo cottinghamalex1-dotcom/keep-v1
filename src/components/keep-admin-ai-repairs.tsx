@@ -31,7 +31,7 @@ export function KeepAdminAiRepairs({ verifiedSession, keepId, ticketId, onOpenTi
   }, [keepId, ticketId, filter, search]);
   useEffect(() => {
     let active = true;
-    const key = keepId || (search.match(/^[0-9a-f-]{36}$/i) ? search : "");
+    const key = keepId || (search.match(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i) ? search : "");
     const path =
       "/rest/v1/keep_ai_repairs?select=*&order=created_at.desc,id&limit=51&offset=" +
       page * 50 +
