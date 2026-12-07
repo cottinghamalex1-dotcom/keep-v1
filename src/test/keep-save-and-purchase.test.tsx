@@ -95,3 +95,44 @@ describe("online-first saving and purchase handoff",()=>{
     expect(keepCheckoutPath(keepId)).toBe("/checkout?keep="+keepId);
   });
 });
+
+describe("post-save recovery", () => {
+  afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+  const published={...keep,published_at:"2026-12-07T23:48:58Z"};
+  it("returns the verified saved film without depending on production review",async()=>{
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([published]))
+      .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",memories:[{kind:"image",url:"/moment.jpg"}]}}));
+    vi.stubGlobal("fetch",fetchMock);
+    expect((await loadCheckoutKeep(keepId)).id).toBe(keepId);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+  it("keeps the completed film visible when card review fails and retries only review",async()=>{
+    const fetchMock=vi.fn().mockRejectedValueOnce(new TypeError("Load failed"))
+      .mockResolvedValueOnce(response({classification:"simulated_order",approved:false}));
+    vi.stubGlobal("fetch",fetchMock);
+    render(<KeepSaveAndPurchase keep={published}/>);
+    expect(screen.getByRole("heading",{name:"Your Keep is ready."})).toBeInTheDocument();
+    expect(await screen.findByRole("button",{name:"Retry card review"})).toBeInTheDocument();
+    expect(screen.queryByText("Load failed")).not.toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Experience your Keep"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Approve & send/})).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Retry card review"}));
+    expect(await screen.findByText("Your test Keep is complete.")).toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Back to editor"})).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:/Approve & send/})).toBeNull();
+    expect(fetchMock.mock.calls.every(([url,init])=>String(url).includes("/keep-production")&&JSON.parse(init.body).action==="preview")).toBe(true);
+  });
+  it("preserves genuine production approval for a verified customer",async()=>{
+    const fetchMock=vi.fn().mockResolvedValueOnce(response({classification:"published_customer",revision:"revision",digest:"digest",approved:false,artworks:[]}))
+      .mockResolvedValueOnce(response({classification:"production_approved",approved:true}));
+    vi.stubGlobal("fetch",fetchMock);
+    render(<KeepSaveAndPurchase keep={published}/>);
+    const approve=await screen.findByRole("button",{name:"Approve & send to production"});
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(approve);
+    expect(await screen.findByText("Sent to production")).toBeInTheDocument();
+    expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"approve",keepId,revision:"revision",digest:"digest"});
+    expect(screen.queryByRole("link",{name:"Back to editor"})).toBeNull();
+  });
+});

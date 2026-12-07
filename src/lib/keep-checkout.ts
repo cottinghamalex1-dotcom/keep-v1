@@ -11,15 +11,15 @@ const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 export const keepCheckoutPath = (keepId: string) => "/checkout?keep=" + encodeURIComponent(keepId);
 
 export type ProductionPreview = {
-  classification: "internal_test" | "published_customer" | "production_approved";
+  classification: "internal_test" | "simulated_order" | "published_customer" | "production_approved";
   revision?: string; digest?: string; approved?: boolean;
   shipping?: {name:string;address1:string;address2?:string;city:string;region:string;postalCode:string;country:string};
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
 };
-export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview) {
+export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal) {
   const session=await activeKeepSession();
   if(!session)throw new Error("Sign in to review your Keep.");
-  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
+  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",signal,cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
 }
 export type CheckoutKeep = {
   id: string;
@@ -41,13 +41,20 @@ export type CheckoutKeep = {
   };
 };
 
+export class CheckoutLoadError extends Error {
+  constructor(public readonly kind: "sign-in" | "not-saved" | "media" | "connection", message: string) {
+    super(message);
+    this.name = "CheckoutLoadError";
+  }
+}
+
 /** Load the saved snapshot, not an editable local draft. Never start a render
  * from an arbitrary link or using somebody else's Keep ID. */
 export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Promise<CheckoutKeep> {
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(keepId))
-    throw new Error("Choose a saved Keep in your account.");
+    throw new CheckoutLoadError("not-saved", "Choose a saved Keep in your account.");
   const session = await activeKeepSession();
-  if (!session) throw new Error("Sign in to finish your Keep.");
+  if (!session) throw new CheckoutLoadError("sign-in", "Sign in to finish your Keep.");
   const params = new URLSearchParams({
     select: "id,recipient_name,recipient_token,published_at,published_project",
     id: "eq." + keepId,
@@ -59,20 +66,26 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   const res = await fetch(endpoint + "/rest/v1/keeps?" + params, {
     signal: signal ?? null, cache: "no-store", headers: { apikey: publicKey, Authorization: "Bearer " + session.access_token },
   });
-  if (!res.ok) throw new Error("Couldn't load your saved Keep. Please try again.");
+  if (!res.ok) throw new CheckoutLoadError(res.status === 401 ? "sign-in" : "connection", "Couldn't load your saved Keep. Please try again.");
   const rows = await res.json();
   const keep = rows[0] as CheckoutKeep | undefined;
   if (!keep?.id || !keep.recipient_token || !keep.published_project?.musicMood)
-    throw new Error("This Keep hasn't been saved yet. Return to the editor and save it first.");
+    throw new CheckoutLoadError("not-saved", "This Keep hasn't been saved yet. Return to the editor and save it first.");
   // Verify source media on resumed checkout as well; never check or start a render.
-  const resolved = await publicationRequest({action:"resolve-owner",keepId:keep.id,includeArchive:false},session);
+  let resolved;
+  try {
+    resolved = await publicationRequest({action:"resolve-owner",keepId:keep.id,includeArchive:false},session);
+  } catch {
+    throw new CheckoutLoadError("media", "Your saved Keep could not be verified. Return to your editor or try again.");
+  }
   if(!resolved?.project?.voiceUrl || !resolved.project.memories?.length ||
     resolved.project.memories.some((moment:{url?:string})=>!moment.url))
-    throw new Error("Your saved Keep could not be verified. Return to your editor or try again.");
+    throw new CheckoutLoadError("media", "Your saved Keep could not be verified. Return to your editor or try again.");
   const photos = resolved.project.memories.filter((moment: {kind?: string; url?: string}) => moment.kind === "image" && !!moment.url);
   const cover = photos.find((moment: {id?: string}) => moment.id === resolved.project.coverPhotoId) ?? photos[0];
-  const production = keep.published_at ? await productionRequest(keep.id,"preview") : undefined;
-  return { ...keep, completionCoverUrl: cover?.url, production };
+  // Production review is a separate step: a temporary review outage cannot
+  // turn a verified film into a failed save. The confirmation route loads it independently.
+  return { ...keep, completionCoverUrl: cover?.url, production: undefined };
 }
 
 export function checkoutVoiceCount(keep: CheckoutKeep): number {
