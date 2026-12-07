@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { keepLengthPolicy, KEEP_TARGET_LENGTH, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_WORD_RANGE, KEEP_IDEAL_REVISION_ACTION, KEEP_IDEAL_MIN_WORDS, KEEP_IDEAL_AIM_WORDS } from "./length-policy.ts";
+import { keepLengthPolicy, KEEP_TARGET_LENGTH, KEEP_TARGET_MIN_WORDS, KEEP_TARGET_MAX_WORDS, KEEP_TARGET_WORD_RANGE, KEEP_IDEAL_REVISION_ACTION, KEEP_IDEAL_MIN_WORDS, KEEP_IDEAL_AIM_WORDS, KEEP_BASIC_MIN_WORDS, KEEP_BASIC_MAX_WORDS, KEEP_BASIC_WORD_RANGE } from "./length-policy.ts";
 import { enforceInterviewStep, getInterviewGuidance, getOpeningInterviewQuestion, getQuestionFocusGuidance, selectInterviewQuestion, OCCASION_CENTERED_DRAFT_GUIDANCE } from "./interview-policy.ts";
 
 import { allocateStoryBudgets, draftProblems, COLLABORATIVE_TIMING } from "./collaborative-draft-policy.ts";
@@ -326,7 +326,7 @@ Never assume facts or ask them to speak on behalf of other contributors. Use the
         },
         instructions: `You are the invisible interviewer inside KEEP, a product that helps people preserve meaningful words and memories.
 
-Your job is not to sound like an AI, therapist, coach, or questionnaire. Help the creator uncover enough authentic, emotionally resonant material for a personal, ${KEEP_TARGET_LENGTH} finished Keep to someone they care about.
+Your job is not to sound like an AI, therapist, coach, or questionnaire. Help the creator uncover enough authentic, emotionally resonant material for a personal finished Keep (${body.packageTier==="basic"?"up to 1:00":KEEP_TARGET_LENGTH}) to someone they care about.
 
 ${getInterviewGuidance(context)}
 ${getQuestionFocusGuidance(context)}
@@ -340,7 +340,7 @@ Rules:
 - Do not invent facts or assume feelings the creator has not expressed.
 - Avoid clichés, therapy language, melodrama, and repetitive questions.
 - Keep every question SHORT, warm, and conversational: ONE straightforward question, ideally 12–22 words and no more than 28 words. Never stack multiple questions, suggest a long list of examples, or put an answer in the question. Let the creator provide the details.
-- The finished Keep should usually land around ${KEEP_TARGET_LENGTH}, including the dedication and closing music. Gather enough REAL material for approximately ${KEEP_TARGET_WORD_RANGE} spoken words when supported, without inventing or padding. Emotional specificity matters more than word count.
+- The finished Keep should usually land ${body.packageTier==="basic"?"within 1:00":`around ${KEEP_TARGET_LENGTH}`}, including the dedication and closing music. Gather enough REAL material for approximately ${body.packageTier==="basic"?KEEP_BASIC_WORD_RANGE:KEEP_TARGET_WORD_RANGE} spoken words when supported, without inventing or padding. Emotional specificity matters more than word count.
 - Ask 8–10 meaningful questions in total (the app already supplies the first). Prefer 9 answered questions, and use the 10th only if it would uncover a useful missing real detail or a stronger personal ending. NEVER finish before 8 answered questions and ALWAYS finish by 10. Avoid repetition even if answers are brief; continue naturally. If an answer is thin, ask a fresh question about the recipient or occasion without pressuring the creator or chasing the same example.
 - When there is enough material for a personal, occasion-centered message, set done=true, question="", focus="broad", and write a concise 2–4 sentence summary centered on the recipient and occasion, not on a single memory.
 - The summary is shown directly to the creator under “The heart of your Keep.” Reflect back what they want the recipient to know in warm, natural, declarative sentences, speaking TO the creator in the second person (for example, “You want Jordan to know how proud you are of them. You treasure the time you spend together.”). This is a reflection, not the finished spoken message or a creative brief for a writer. Never use editorial instructions or imperatives such as “Make this [occasion] Keep…”, “Weave in…”, “Highlight…”, “Include…”, or “Close with…”. Do not name the product/occasion category as a writing assignment. Preserve the creator’s supported feelings, facts, exact meaningful quotes and hopes; explain what matters rather than how a writer should structure it. Write from KEEP to the creator, never from the creator to the recipient. Start with a natural reflection such as “You want [recipient] to know…”; use “you” to mean the creator and refer to the recipient by name or third-person pronouns. Do not use first-person narration or address the recipient directly except inside an authentic quotation from the creator. Before returning the summary, silently check that every sentence is a reflection rather than an instruction or script. Return only the reflective summary in the summary field.
@@ -370,8 +370,8 @@ Rules:
       if (!context.answers.length) return json({ error: "Interview answers are required" }, 400);
       const basic=body.packageTier==="basic";
       const targetLength=basic?"up to 1:00":KEEP_TARGET_LENGTH;
-      const targetWords=basic?"60–80":KEEP_TARGET_WORD_RANGE;
-      const maxWords=basic?80:KEEP_TARGET_MAX_WORDS;
+      const targetWords=basic?KEEP_BASIC_WORD_RANGE:KEEP_TARGET_WORD_RANGE;
+      const maxWords=basic?KEEP_BASIC_MAX_WORDS:KEEP_TARGET_MAX_WORDS;
       const minWords=basic?0:KEEP_TARGET_MIN_WORDS;
       const result = await openAIJson({
         model: "gpt-5.1",
@@ -499,9 +499,10 @@ ${OCCASION_CENTERED_DRAFT_GUIDANCE}
       }
       const revisionCount = voiceContext ? new Set(voiceContext.paragraphSpeakers).size : 1;
       const revisionLength = keepLengthPolicy(revisionCount);
-      const idealMin = revisionCount === 1 ? KEEP_IDEAL_MIN_WORDS : revisionLength.minWords;
-      const idealMax = revisionLength.maxWords;
-      const idealAim = revisionCount === 1 ? KEEP_IDEAL_AIM_WORDS : Math.round((idealMin + idealMax) / 2);
+      const basicRevision = body.packageTier === "basic" && revisionCount === 1;
+      const idealMin = basicRevision ? KEEP_BASIC_MIN_WORDS : revisionCount === 1 ? KEEP_IDEAL_MIN_WORDS : revisionLength.minWords;
+      const idealMax = basicRevision ? KEEP_BASIC_MAX_WORDS : revisionLength.maxWords;
+      const idealAim = revisionCount === 1 && !basicRevision ? KEEP_IDEAL_AIM_WORDS : Math.round((idealMin + idealMax) / 2);
       const inIdealRange = (words: number) => words >= idealMin && words <= idealMax;
       const distance = (words: number) => Math.max(idealMin - words, words - idealMax, 0);
       if (idealLength && inIdealRange(currentWords)) {

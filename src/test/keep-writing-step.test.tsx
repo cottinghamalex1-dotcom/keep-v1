@@ -65,9 +65,9 @@ describe("Keep's own-words writing step", () => {
     });
     expect(next.disabled).toBe(true);
     fireEvent.change(screen.getByRole("textbox", { name: "Your message" }), {
-      target: { value: Array(225).fill("love").join(" ") },
+      target: { value: Array(335).fill("love").join(" ") },
     });
-    expect(screen.getByText(/225 words.*2:00/)).toBeTruthy();
+    expect(screen.getByText(/335 words.*1:55/)).toBeTruthy();
     expect(screen.getByText(/Right in the sweet spot/)).toBeTruthy();
     expect(next.disabled).toBe(false);
     fireEvent.click(next);

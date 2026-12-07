@@ -54,6 +54,7 @@ export function KeepWordChanges({ before, after }: { before: string; after: stri
 
 type Props = {
   paragraphs: string[];
+  opening?: string | undefined;
   activeParagraph: number;
   speakerNames?: string[] | undefined;
   onParagraph: (index: number) => void;
@@ -68,7 +69,7 @@ type Props = {
   onDismiss: () => void;
 };
 
-export function KeepAskAIModal({ paragraphs, activeParagraph, speakerNames, onParagraph, busy, error, suggestion, instruction, scope, onAction, onApply, onBackToChoices, onDismiss }: Props) {
+export function KeepAskAIModal({ paragraphs, opening, activeParagraph, speakerNames, onParagraph, busy, error, suggestion, instruction, scope, onAction, onApply, onBackToChoices, onDismiss }: Props) {
   const [selectedScope, setSelectedScope] = useState<Scope>("message");
   const [custom, setCustom] = useState("");
   const dialogRef = useRef<HTMLElement>(null);
@@ -76,7 +77,7 @@ export function KeepAskAIModal({ paragraphs, activeParagraph, speakerNames, onPa
   useEffect(() => {
     if (suggestion || error) scrollRef.current?.scrollTo?.({ top: 0, behavior: "instant" });
   }, [suggestion, error]);
-  const estimate = (parts: string[]) => formatKeepTime(estimateKeepFilmSeconds(countKeepWords(parts.join(" "))));
+  const estimate = (parts: string[]) => formatKeepTime(estimateKeepFilmSeconds(countKeepWords(parts.join(" ")), opening));
   useEffect(() => {
     // Keep the modal above the transcript even when a scrolling or transformed
     // ancestor would reposition position:fixed on mobile Safari.
