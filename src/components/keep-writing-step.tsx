@@ -8,13 +8,18 @@ import {
   KEEP_TARGET_MIN_WORDS,
   KEEP_WORDS_PER_MINUTE,
   KEEP_TARGET_LENGTH,
+  KEEP_BASIC_MIN_WORDS,
+  KEEP_BASIC_MAX_WORDS,
 } from "@/lib/keep-length";
+import type { KeepTier } from "@/lib/keep-pricing";
 import "./keep-writing-step.css";
 
 export type KeepWritingMode = "speak" | "type" | "upload";
 
 type Props = {
   text: string;
+  opening?: string | undefined;
+  tier?: KeepTier | null;
   mode: KeepWritingMode;
   dictating: boolean;
   busy: boolean;
@@ -30,6 +35,8 @@ type Props = {
 /** A quiet, letter-like workspace for the creator's own words. */
 export function KeepWritingStep({
   text,
+  opening,
+  tier,
   mode,
   dictating,
   busy,
@@ -42,7 +49,11 @@ export function KeepWritingStep({
   onContinue,
 }: Props) {
   const words = countKeepWords(text);
-  const time = formatKeepTime(estimateKeepFilmSeconds(words));
+  const seconds = estimateKeepFilmSeconds(words, opening);
+  const time = formatKeepTime(seconds);
+  const basic = tier === "basic";
+  const minWords = basic ? KEEP_BASIC_MIN_WORDS : KEEP_TARGET_MIN_WORDS;
+  const maxWords = basic ? KEEP_BASIC_MAX_WORDS : KEEP_TARGET_MAX_WORDS;
   const listening = dictating && mode === "speak";
   const imported = uploadedName && mode === "upload";
 
@@ -143,19 +154,17 @@ export function KeepWritingStep({
       >
         <div className="keep-writer__guide-head">
           <span>Make it yours</span>
-          <span>{KEEP_TARGET_LENGTH} suggested</span>
+          <span>{basic ? "Up to 1:00" : `${KEEP_TARGET_LENGTH} suggested`}</span>
         </div>
         <div className="keep-writer__progress" aria-hidden="true">
-          <div style={{ width: `${Math.min(100, (words / KEEP_TARGET_MAX_WORDS) * 100)}%` }} />
+          <div style={{ width: `${Math.min(100, (words / maxWords) * 100)}%` }} />
         </div>
         <p aria-live="polite">
           {words === 0
-            ? `Aim for ${KEEP_TARGET_MIN_WORDS}–${KEEP_TARGET_MAX_WORDS} words, but there is no required length.`
-            : getKeepLengthFeedback(words)}
+            ? `Aim for ${minWords}–${maxWords} words, but there is no required minimum length.`
+            : basic ? (seconds > 60 ? "Your script may exceed the Basic package. Shorten it or upgrade if needed." : "Your final recording must fit the 1-minute package, including opening and ending.") : getKeepLengthFeedback(words)}
         </p>
-        {words > KEEP_TARGET_MAX_WORDS && (
-          <p>Actual film length may vary with your speaking pace.</p>
-        )}
+        <p>Actual film length may vary with your speaking pace.</p>
       </div>
 
       <button

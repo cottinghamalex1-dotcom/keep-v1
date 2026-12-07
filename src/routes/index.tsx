@@ -3038,6 +3038,8 @@ function KeepApp() {
     {screen === "write" && <>{top("05 / 05")}
       <KeepWritingStep
         text={project.writtenText}
+        tier={tier}
+        opening={project.openingMessage}
         mode={writeInputMode}
         dictating={dictating}
         busy={busy}
@@ -3060,7 +3062,7 @@ function KeepApp() {
         {title("", project.messageSource === "own" ? "Your message." : "Your message is ready.", isTogether ? project.collaborativeCreative ? "Everyone’s stories are woven into one message. Review each person’s words before recording." : "Make these words your own, or let Keep AI help. Choose who reads each paragraph, adding or splitting paragraphs when the speaker changes. Record each part separately." : "These are your words. Make them yours, or let Keep help you shape them.")}
         {isTogether&&!project.collaborativeCreative&&!hasSavedVoice(project)&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Create this Keep together · gather everyone’s memories <ArrowRight size={18}/></button>}
         {project.collaborativeCreative&&<button type="button" className="mb-4 keep-message-actions__secondary w-full" onClick={()=>go("collaboration")}>Regenerate transcript <Sparkles size={18}/></button>}
-        <KeepLengthGuide text={project.messageParagraphs.join(" ")} tier={tier} opening={project.openingMessage} className="mb-6" />
+        <KeepLengthGuide text={project.messageParagraphs.join(" ")} contributorCount={isTogether ? project.contributors?.length ?? 1 : 1} tier={tier} opening={project.openingMessage} className="mb-6" />
         <button type="button" onClick={openAskKeep} className="group mb-6 flex min-h-[82px] w-full items-center gap-4 rounded-2xl border border-[#C5B6A1] bg-[#28231F] px-5 text-left text-[#FAF8F5] shadow-[0_10px_26px_rgba(38,31,25,.13)] transition-transform active:scale-[.99]">
           <span className="flex size-12 shrink-0 items-center justify-center rounded-full border border-[#C9B69C]/40 bg-[#C9B69C]/15"><Sparkles className="size-6 text-[#E7D4B7]" strokeWidth={1.6}/></span>
           <span className="flex min-w-0 flex-1 flex-col gap-1"><strong className="text-[15px] font-medium">Ask Keep AI</strong><small className="text-[11px] leading-4 text-[#C8BCAD]">Find the ideal length and make the words feel more like yours</small></span>
@@ -3130,6 +3132,7 @@ function KeepApp() {
       </div>
       {askOpen && <KeepAskAIModal
         paragraphs={project.messageParagraphs}
+        opening={project.openingMessage}
         activeParagraph={activeParagraph}
         speakerNames={isTogether ? project.messageParagraphs.map((_, i) => project.contributors?.find(person => person.id === speakerFor(i))?.name ?? "") : undefined}
         onParagraph={setActiveParagraph}

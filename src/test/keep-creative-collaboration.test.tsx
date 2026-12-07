@@ -125,10 +125,10 @@ describe("creative collaboration",()=>{
     render(<KeepCreativeInterview name="Alex" context={ctx} story={emptyStory("grandson")} onSave={save} onDone={done}/>);
     fireEvent.click(screen.getByRole("button",{name:"I approve"}));
     await screen.findByRole("button",{name:/I know what I want to say/});
-    expect(screen.queryByText("105–125 words")).not.toBeInTheDocument();
+    expect(screen.queryByText("185–215 words")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button",{name:/I know what I want to say/}));
     const field=screen.getByRole("textbox",{name:"Your own words"});
-    expect(field).toHaveAccessibleDescription(/105–125 words/);
+    expect(field).toHaveAccessibleDescription(/185–215 words/);
     expect(screen.getByText("A little guidance.")).toBeInTheDocument();
     fireEvent.change(field,{target:{value:"Grandma, I love you."}});
     fireEvent.click(screen.getByRole("button",{name:"Submit my words"}));

@@ -10,8 +10,8 @@ describe("remote contributor photo/video targets",()=>{
   });
   it("uses the real message length to match creator photo guidance",()=>{
     const guide=remoteMomentGuide(390,3);
-    expect(guide.totalMin).toBe(Math.ceil(Math.round(390*60/125)/5));
-    expect(guide.totalMax).toBe(Math.ceil(Math.round(390*60/125)/3));
+    expect(guide.totalMin).toBe(Math.ceil(Math.round(390*60/200)/5));
+    expect(guide.totalMax).toBe(Math.ceil(Math.round(390*60/200)/3));
     expect(guide.min).toBe(Math.ceil(guide.totalMin/3));
     expect(guide.max).toBe(Math.ceil(guide.totalMax/3));
   });
