@@ -27,6 +27,15 @@ export function KeepEditorQualityDialog(props: Props) {
   const [fixing, setFixing] = useState("");
   const [message, setMessage] = useState("");
   const [repaired, setRepaired] = useState(false);
+  const [heardVoice, setHeardVoice] = useState("");
+  const [confirmedVoice, setConfirmedVoice] = useState("");
+  const recording = props.getProject().finalVoiceRecording;
+  const voiceKey =
+    recording?.audioId && recording.audioUrl
+      ? JSON.stringify([recording.audioId, recording.audioUrl, recording.durationSec])
+      : "";
+  const isVoicePlaybackIssue = (issue: QualityIssue) =>
+    issue.id === "voice-read" || issue.id === "voice-analysis";
   // A clean initial scan continues automatically. After a repair or retry,
   // let the creator explicitly approve the newly checked edits.
   const run = async (autoContinue: boolean) => {
@@ -52,11 +61,13 @@ export function KeepEditorQualityDialog(props: Props) {
         await new Promise((resolve) => setTimeout(resolve, 450));
         if (!request.signal.aborted) latest.current.onContinue();
       }
+      return result;
     } catch {
       if (!request.signal.aborted) {
         setMessage("We couldn't complete the check. Your edits are safe; please try again.");
         setState("error");
       }
+      return undefined;
     }
   };
   useEffect(() => {
@@ -77,7 +88,13 @@ export function KeepEditorQualityDialog(props: Props) {
       setRepaired(true);
       // Allow the editor's committed recording/caption state to reach the next scan.
       await new Promise((resolve) => setTimeout(resolve, 0));
-      if (!request?.signal.aborted) await run(false);
+      if (!request?.signal.aborted) {
+        const result = await run(false);
+        if (issue.id === "voice-read" && result?.some((item) => item.id === "voice-read"))
+          setMessage(
+            "Automatic verification is still unavailable. Listen to your recording below; if it plays clearly, confirm it and continue. Your recording has not been replaced.",
+          );
+      }
     } catch (error) {
       if (!request?.signal.aborted) {
         setMessage(
@@ -90,7 +107,9 @@ export function KeepEditorQualityDialog(props: Props) {
     }
   };
   const working = state === "checking" || state === "fixing";
-  const blocked = issues.some((issue) => issue.blocking);
+  const isResolved = (issue: QualityIssue) =>
+    issue.id === "voice-read" && !!voiceKey && confirmedVoice === voiceKey;
+  const blocked = issues.some((issue) => issue.blocking && !isResolved(issue));
   const percent = Math.round((step / QUALITY_STEPS.length) * 100);
   return (
     <Dialog.Root open>
@@ -192,12 +211,73 @@ export function KeepEditorQualityDialog(props: Props) {
                     <div className="min-w-0">
                       <p className="text-[10px] uppercase tracking-wider text-[#8B725A]">
                         {issue.category === "Memories" ? "Photos" : issue.category} ·{" "}
-                        {issue.blocking ? "Needs attention" : "Suggestion"}
+                        {isResolved(issue)
+                          ? "Reviewed"
+                          : issue.blocking
+                            ? "Needs attention"
+                            : "Suggestion"}
                       </p>
                       <h3 className="mt-1 text-sm font-semibold">{issue.title}</h3>
                       <p className="mt-1 text-xs leading-5 text-[#6C5B4B]">{issue.detail}</p>
                     </div>
                   </div>
+                  {isVoicePlaybackIssue(issue) && voiceKey && (
+                    <div className="mt-3 space-y-2">
+                      <audio
+                        key={voiceKey}
+                        aria-label="Listen to your saved voice"
+                        className="w-full"
+                        src={recording?.audioUrl}
+                        controls
+                        preload="metadata"
+                        onTimeUpdate={(event) => {
+                          const audio = event.currentTarget;
+                          if (
+                            audio.paused ||
+                            audio.seeking ||
+                            audio.currentTime <= 0 ||
+                            audio.error
+                          )
+                            return;
+                          const duration = recording?.durationSec ?? 0;
+                          if (Number.isFinite(audio.duration) && audio.duration <= 0) return;
+                          if (
+                            Number.isFinite(audio.duration) &&
+                            latest.current.getProject().captionStyle !== "None" &&
+                            Math.abs(audio.duration - duration) > Math.max(0.75, duration * 0.02)
+                          ) {
+                            setMessage(
+                              "The recording length differs from the caption timeline. Return to the editor and re-sync captions before continuing.",
+                            );
+                            setHeardVoice("");
+                            setConfirmedVoice("");
+                            return;
+                          }
+                          setHeardVoice(voiceKey);
+                        }}
+                        onError={() => {
+                          setHeardVoice("");
+                          setConfirmedVoice("");
+                          setMessage(
+                            "Your voice could not play here. Try recovering your saved recording or return to recording. Your original is safe.",
+                          );
+                        }}
+                      />
+                      {issue.id === "voice-read" && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="keep"
+                          disabled={heardVoice !== voiceKey || isResolved(issue)}
+                          onClick={() => setConfirmedVoice(voiceKey)}
+                        >
+                          {isResolved(issue)
+                            ? "Voice reviewed"
+                            : "I listened — my voice sounds good"}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-2 pl-6">
                     {issue.fix && (
                       <Button
@@ -206,17 +286,29 @@ export function KeepEditorQualityDialog(props: Props) {
                         variant="keep"
                         onClick={() => void fix(issue)}
                       >
-                        Fix this for me
+                        {issue.id === "voice-read" || issue.id === "voice-missing"
+                          ? "Recover my recording"
+                          : "Fix this for me"}
                       </Button>
                     )}
-                    <button
-                      type="button"
-                      className="rounded-md px-2 py-2 text-xs font-medium text-[#6C5B4B] underline underline-offset-4"
-                      onClick={() => props.onReview(issue)}
-                    >
-                      Review{" "}
-                      {issue.category === "Memories" ? "photos" : issue.category.toLowerCase()}
-                    </button>
+                    {issue.id !== "voice-analysis" && (
+                      <button
+                        type="button"
+                        className="rounded-md px-2 py-2 text-xs font-medium text-[#6C5B4B] underline underline-offset-4"
+                        onClick={() => props.onReview(issue)}
+                      >
+                        {issue.id === "voice-missing" || issue.id === "voice-read" ? (
+                          "Return to recording"
+                        ) : (
+                          <>
+                            Review{" "}
+                            {issue.category === "Memories"
+                              ? "photos"
+                              : issue.category.toLowerCase()}
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </section>
               ))}

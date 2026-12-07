@@ -47,7 +47,13 @@ export type QualityIssue = {
   momentIds?: string[];
 };
 type MediaInfo = { width: number; height: number; duration?: number };
-export type AudioInfo = { duration: number; rms: number; quietRms: number; clipped: boolean };
+export type AudioInfo = {
+  duration: number;
+  rms: number;
+  quietRms: number;
+  clipped: boolean;
+  levelsUnverified?: boolean;
+};
 export type QualityProbes = {
   media: (m: MediaItem, signal: AbortSignal) => Promise<MediaInfo>;
   audio: (url: string, signal: AbortSignal, mood?: string, audioId?: string) => Promise<AudioInfo>;
@@ -149,11 +155,10 @@ export function measureQualityAudio(
   };
 }
 
-async function probeAudio(
+async function decodeQualityAudio(
   url: string,
   signal: AbortSignal,
   mood?: string,
-  audioId?: string,
 ): Promise<AudioInfo> {
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -170,9 +175,8 @@ async function probeAudio(
           ...(integrity ? { integrity, cache: "force-cache" as const } : {}),
         });
         if (!response.ok) throw new Error("Audio could not load.");
-        const blob = audioId ? await savedBlob(audioId) : await response.blob();
+        const blob = await response.blob();
         const bytes = await blob.arrayBuffer();
-        if (audioId) void response.body?.cancel().catch(() => undefined);
         if (!bytes.byteLength) throw new Error("Audio is empty.");
         if (mood && globalThis.crypto?.subtle) {
           const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -210,6 +214,60 @@ async function probeAudio(
     abort();
   }
 }
+/** Native media playback supports recordings some mobile Web Audio decoders
+ * cannot analyze. Verify the very same URL that Preview uses, without playing
+ * sound or creating a second persistent copy. Metadata alone is not enough. */
+function probeVoicePlayback(url: string, signal: AbortSignal): Promise<AudioInfo> {
+  return new Promise((resolve, reject) => {
+    const audio = document.createElement("audio");
+    let finished = false;
+    const finish = (playable: boolean) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      signal.removeEventListener("abort", fail);
+      audio.onloadeddata = audio.oncanplay = audio.onerror = null;
+      const duration = audio.duration;
+      audio.removeAttribute("src");
+      audio.load();
+      if (playable && (!Number.isFinite(duration) || duration > 0))
+        resolve({
+          duration: Number.isFinite(duration) ? duration : NaN,
+          rms: 0,
+          quietRms: 0,
+          clipped: false,
+          levelsUnverified: true,
+        });
+      else reject(new Error("Voice playback could not be verified."));
+    };
+    const fail = () => finish(false);
+    const timer = setTimeout(fail, 4500);
+    signal.addEventListener("abort", fail, { once: true });
+    if (signal.aborted) return fail();
+    audio.preload = "auto";
+    audio.onloadeddata = audio.oncanplay = () => finish(true);
+    audio.onerror = fail;
+    audio.src = url;
+    audio.load();
+  });
+}
+
+async function probeAudio(
+  url: string,
+  signal: AbortSignal,
+  mood?: string,
+  audioId?: string,
+): Promise<AudioInfo> {
+  try {
+    // Preview plays this URL. Requiring an additional IndexedDB lookup here
+    // falsely rejected otherwise valid iPhone recordings.
+    return await decodeQualityAudio(url, signal, mood);
+  } catch (error) {
+    if (signal.aborted || mood || !audioId) throw error;
+    return probeVoicePlayback(url, signal);
+  }
+}
+
 export const browserQualityProbes: QualityProbes = { media: probeMedia, audio: probeAudio };
 
 /** Detect a missing displayed caption across measured words without treating a
@@ -488,7 +546,10 @@ export async function checkEditorQuality(
   else if (rec.audioUrl) {
     try {
       voice = await probes.audio(rec.audioUrl, signal, undefined, rec.audioId);
-      if (Math.abs(voice.duration - rec.durationSec) > Math.max(0.75, rec.durationSec * 0.02))
+      if (
+        Number.isFinite(voice.duration) &&
+        Math.abs(voice.duration - rec.durationSec) > Math.max(0.75, rec.durationSec * 0.02)
+      )
         add({
           id: "voice-clock",
           category: "Captions",
@@ -497,7 +558,15 @@ export async function checkEditorQuality(
           blocking: p.captionStyle !== "None",
           ...(p.captionStyle !== "None" ? { fix: "captions" as const } : {}),
         });
-      if (!mix.voiceMuted && voiceVolume > 0) {
+      if (voice.levelsUnverified)
+        add({
+          id: "voice-analysis",
+          category: "Voice",
+          title: "Your voice is available",
+          detail:
+            "Your browser could open the recording, but couldn't measure its sound levels. Listen below if you'd like; you can continue if it sounds good.",
+        });
+      if (!voice.levelsUnverified && !mix.voiceMuted && voiceVolume > 0) {
         if (voice.rms < 0.003)
           add({
             id: "silent-voice",
@@ -538,9 +607,9 @@ export async function checkEditorQuality(
       add({
         id: "voice-read",
         category: "Voice",
-        title: "Voice audio couldn't be checked",
+        title: "We couldn't automatically verify your voice",
         detail:
-          "Restore or retry opening your saved voice. If it plays in the editor, listen before continuing.",
+          "This doesn't mean your recording is damaged. Play your saved voice below and confirm it sounds good, or try recovering it if it won't play.",
         blocking: true,
         ...(rec.audioId ? { fix: "restore" as const } : {}),
       });
@@ -572,6 +641,7 @@ export async function checkEditorQuality(
         musicUnderLevel(musicBalanceLevel(p.voiceMusicBalance), mix.ducking);
       if (
         voice &&
+        !voice.levelsUnverified &&
         !mix.voiceMuted &&
         voiceVolume > 0 &&
         voice.rms > 0.003 &&

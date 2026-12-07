@@ -269,3 +269,131 @@ describe("editor final quality scan", () => {
     expect(onContinue).not.toHaveBeenCalled();
   });
 });
+
+describe("mobile voice quality recovery", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("uses the playable voice URL without requiring a separate IndexedDB copy", async () => {
+    const buffer = {
+      duration: 12,
+      sampleRate: 8000,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(8000).fill(0.2),
+    };
+    const decodeAudioData = vi.fn().mockResolvedValue(buffer);
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        decodeAudioData = decodeAudioData;
+      },
+    );
+    const bytes = new ArrayBuffer(16);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        blob: async () => ({ arrayBuffer: async () => bytes }),
+      }),
+    );
+    const result = await browserQualityProbes.audio(
+      "blob:voice",
+      new AbortController().signal,
+      undefined,
+      "voice",
+    );
+    expect(decodeAudioData).toHaveBeenCalledWith(bytes);
+    expect(result).toMatchObject({ duration: 12, clipped: false });
+    expect(result.levelsUnverified).toBeUndefined();
+  });
+
+  it("keeps native playback available when the Web Audio decoder rejects a valid recording", async () => {
+    vi.stubGlobal(
+      "OfflineAudioContext",
+      class {
+        decodeAudioData = vi.fn().mockRejectedValue(new Error("Unsupported decode"));
+      },
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({
+          ok: true,
+          blob: async () => ({ arrayBuffer: async () => new ArrayBuffer(16) }),
+        }),
+    );
+    vi.spyOn(HTMLMediaElement.prototype, "duration", "get").mockReturnValue(12);
+    vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      if (this.getAttribute("src")) queueMicrotask(() => this.dispatchEvent(new Event("canplay")));
+    });
+    const result = await browserQualityProbes.audio(
+      "blob:voice",
+      new AbortController().signal,
+      undefined,
+      "voice",
+    );
+    expect(result).toMatchObject({ duration: 12, levelsUnverified: true });
+    const { issues } = await scan(fixture(), {
+      audio: async (url, signal, mood) => (mood ? probes.audio(url, signal, mood) : result),
+    });
+    expect(issues).toEqual([expect.objectContaining({ id: "voice-analysis" })]);
+    expect(issues.some((i) => i.blocking)).toBe(false);
+  });
+
+  it("allows confirmation only after real playback when automated checks are inconclusive", async () => {
+    vi.spyOn(browserQualityProbes, "media").mockImplementation(probes.media);
+    vi.spyOn(browserQualityProbes, "audio").mockImplementation(async (url, signal, mood) => {
+      if (mood) return probes.audio(url, signal, mood);
+      throw new Error("Browser cannot inspect audio");
+    });
+    const project = fixture(),
+      onContinue = vi.fn();
+    render(
+      <KeepEditorQualityDialog
+        getProject={() => project}
+        captionFailed={false}
+        groupValid
+        onClose={() => {}}
+        onReview={() => {}}
+        onContinue={onContinue}
+        onFix={async () => false}
+      />,
+    );
+    const acknowledge = await screen.findByRole(
+      "button",
+      { name: "I listened — my voice sounds good" },
+      { timeout: 3000 },
+    );
+    const continueButton = screen.getByRole("button", { name: "Keep my choices & continue" });
+    expect(acknowledge).toBeDisabled();
+    expect(continueButton).toBeDisabled();
+    const audio = screen.getByLabelText("Listen to your saved voice") as HTMLAudioElement;
+    Object.defineProperties(audio, {
+      paused: { value: false },
+      duration: { value: 12 },
+      currentTime: { value: 0.5 },
+    });
+    fireEvent.timeUpdate(audio);
+    expect(acknowledge).toBeEnabled();
+    fireEvent.click(acknowledge);
+    expect(continueButton).toBeEnabled();
+    fireEvent.click(continueButton);
+    expect(onContinue).toHaveBeenCalledOnce();
+    fireEvent.error(audio);
+    expect(continueButton).toBeDisabled();
+  });
+
+  it("does not offer an override when the required original recording is absent", async () => {
+    const project = fixture();
+    project.finalVoiceRecording = null;
+    const { issues } = await scan(project);
+    expect(issues).toContainEqual(expect.objectContaining({ id: "voice-missing", blocking: true }));
+    expect(issues.some((i) => i.id === "voice-analysis" || i.id === "voice-read")).toBe(false);
+  });
+});

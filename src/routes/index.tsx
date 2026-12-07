@@ -1602,7 +1602,7 @@ function KeepApp() {
       // The saved draft may contain the original voice ID but no temporary
       // browser URL after a slow iPhone cloud restore. Use the private backup.
       let blob: Blob | undefined;
-      if (rec.audioId) blob = await loadSavedVoiceForCaptionSync(rec.audioId);
+      if (rec.audioId) blob = await loadSavedVoiceForCaptionSync(rec.audioId, rec.audioUrl);
       else if (rec.audioUrl) {
         const response = await fetch(rec.audioUrl);
         if (!response.ok) throw new Error("Your recorded voice could not be opened.");
@@ -2820,6 +2820,18 @@ function KeepApp() {
       const session = await activeKeepSession();
       if (!session) throw new Error("Sign in again to restore your original files.");
       if (latest.draftOwnerId && latest.draftOwnerId !== session.user.id) throw new Error("Sign in to the account that owns this Keep.");
+      // Recover just the exact final narration. A successful playback URL
+      // must not be thrown away because another audio decoder failed.
+      if (issue.category === "Voice" && latest.finalVoiceRecording?.audioId && !latest.restoreIncomplete) {
+        const voice = latest.finalVoiceRecording;
+        const blob = await loadSavedVoiceForCaptionSync(voice.audioId!, voice.audioUrl);
+        if (!mediaMounted.current || mediaProject.current.publicationId !== latest.publicationId ||
+          mediaProject.current.finalVoiceRecording?.audioId !== voice.audioId ||
+          mediaProject.current.finalVoiceRecording?.audioUrl !== voice.audioUrl) return false;
+        const audioUrl = URL.createObjectURL(blob);
+        flushSync(() => setProject(previous => ({ ...previous, finalVoiceRecording: { ...voice, audioUrl } })));
+        return true;
+      }
       // Force a fresh private recovery for the affected source, not a new
       // upload or a substitute. Recovery keeps all original source IDs.
       const targets = new Set(latest.memories.filter(m => (issue.momentIds ?? [issue.momentId]).includes(m.id)).map(m => m.blobId ?? m.id));
@@ -2839,9 +2851,9 @@ function KeepApp() {
   const reviewEditorIssue = (issue: QualityIssue) => {
     setEditorQualityOpen(false);
     if (issue.id === "trim-required" || issue.id === "video-trim") { beginFramingReview("editor"); return; }
-    if (issue.id === "group-voice" || (issue.category === "Voice" && issue.id === "voice-missing")) {
+    if (issue.id === "group-voice" || (issue.category === "Voice" && (issue.id === "voice-missing" || issue.id === "voice-read"))) {
       if (isTogether && project.voiceRecordingLocation === "remote") { setReturnToEditorAfterRecording(true); go("remoteInvite"); return; }
-      if (issue.id === "group-voice") { rerecordFromEditor(); return; }
+      if (issue.id === "group-voice" || issue.id === "voice-missing" || issue.id === "voice-read") { rerecordFromEditor(); return; }
     }
     const panel = issue.momentId ? "Memories" : issue.category;
     setEditorPanel(panel); setEditorExpanded(true);
