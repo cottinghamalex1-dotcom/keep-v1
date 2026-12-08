@@ -3,13 +3,13 @@ const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 type ViewingGrant = {token:string;expiresAt:number};
 export function validViewingGrant(data: unknown): data is ViewingGrant {
   const grant=data as ViewingGrant | null;
-  return !!grant && typeof grant.token==="string" && /^v[12]\./.test(grant.token) &&
+  return !!grant && typeof grant.token==="string" && /^v[123]\./.test(grant.token) &&
     Number.isFinite(grant.expiresAt);
 }
 export async function exchangeCardForViewingLink(cardToken:string,signal:AbortSignal) {
   const response=await fetch(endpoint+"/functions/v1/keep-publish",{
     method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},
-    body:JSON.stringify({action:"exchange-card",token:cardToken}),signal,cache:"no-store",referrerPolicy:"no-referrer",
+    body:JSON.stringify({action:"exchange-card",token:cardToken,supportsRecipientProtection:true}),signal,cache:"no-store",referrerPolicy:"no-referrer",
   });
   const data=await response.json();
   if(!response.ok||!validViewingGrant(data))throw new Error(data?.error||"Your Keep could not open. Try tapping your card again.");

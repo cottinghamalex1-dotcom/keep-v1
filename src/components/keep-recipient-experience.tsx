@@ -77,6 +77,7 @@ type Props = {
   onRefreshMedia?: (() => void) | undefined;
   contributorName?: string;
   contributorDetails?: ReactNode;
+  recipientProtection?: ReactNode;
 };
 
 const emptyCues: CaptionCue[] = [];
@@ -130,6 +131,7 @@ export function KeepRecipientExperience({
   onRefreshMedia,
   contributorName,
   contributorDetails,
+  recipientProtection,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
   const identity: KeepCoverDetails = coverDetails ?? { from, date: year, occasion: subtitle };
@@ -934,6 +936,7 @@ export function KeepRecipientExperience({
             <ArrowRight className="keep-completion-replay__arrow" size={18} strokeWidth={1.5} aria-hidden="true" />
           </button>}
           {creatorPreview && <Button variant="quiet" size="touch" className="w-full justify-between border border-[#DED4CA]" onClick={onCreatorExit ?? onCreatorContinue}>Back to editor <ArrowRight className="size-4" /></Button>}
+          {!creatorPreview&&!contributorDetails&&recipientProtection}
         </footer>
       </section>
     </main>;
@@ -977,6 +980,7 @@ export function KeepRecipientExperience({
         </div>
         {preferOnline && onlineAvailable && savedFilmUrl && <button type="button" className="mt-3 min-h-11 text-center text-xs text-muted-foreground underline" onClick={watchSavedFilm}>Watch previously saved film</button>}
         {!!media?.length && <button type="button" className="mx-auto mt-6 block text-center text-[13px] text-[#7B6754] underline decoration-[#A58F78] underline-offset-4 hover:text-[#33291F]" onClick={openGallery}>Want to see the photos &amp; videos?</button>}
+        {!creatorPreview&&recipientProtection}
       </div>
     </div></main>{galleryOpen && !!media?.length && <KeepMemoryGallery media={media} musicMood={musicMood} onClose={() => setGalleryOpen(false)} />}</>;
   }

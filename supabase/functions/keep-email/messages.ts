@@ -1,4 +1,4 @@
-export type Kind = 'support_received' | 'support_alert' | 'support_customer_reply' | 'support_staff_reply' | 'purchase' | 'creation_started' | 'words_ready' | 'voice_saved' | 'film_ready' | 'shipped' | 'order_paid' | 'order_ready' | 'order_attention' | 'resume_24' | 'resume_48' | 'resume_72' | 'production_started';
+export type Kind = 'support_received' | 'support_alert' | 'support_customer_reply' | 'support_staff_reply' | 'purchase' | 'creation_started' | 'words_ready' | 'voice_saved' | 'film_ready' | 'shipped' | 'order_paid' | 'order_ready' | 'order_attention' | 'resume_24' | 'resume_48' | 'resume_72' | 'production_started' | 'recipient_edit_verify' | 'recipient_edit_request' | 'recipient_edit_approved' | 'recipient_edit_declined' | 'recipient_edit_updated';
 export type Event = { id: string; kind: Kind; recipient: string | null; customer_email: string | null; reference: string; detail: string | null; subject: string | null };
 const APP = 'https://app.mykeepcard.com/app';
 const ADMIN = 'https://admin.mykeepcard.com/';
@@ -26,6 +26,22 @@ export function compose(event: Event, from: string, support: string, staffFrom =
       cta=['Open order', 'https://admin.mykeepcard.com/admin?order='+encodeURIComponent(event.reference)]; break;
     case 'film_ready': subject = 'Your Keep is ready'; text = 'Your finished Keep is ready in your account. You can sign in to revisit your creation.'; cta=['Open My Keeps',APP]; break;
     case 'production_started': subject = 'Your Keep is officially in production'; text = 'Your final approval has been received. Your finished film and exact card artwork are locked, and our team will now prepare your physical Keep.\n\n'+(event.detail||('Order reference: '+reference))+'\n\nWe’ll email you with tracking as soon as your Keep ships. You can revisit your finished film in My Keeps. If you need help, reply to this email.'; cta=['Open My Keeps',APP]; break;
+    case 'recipient_edit_verify':
+      if(!/^[a-f0-9]{64}$/.test(event.detail||''))return null;
+      subject='Protect your Keep'; text='You can decide whether the creator may make future changes to your Keep. Confirm your email to receive private edit requests. This confirmation does not grant permission to edit.';
+      cta=['Confirm my email','https://open.mykeepcard.com/recipient?editConsent=verify#'+event.detail]; break;
+    case 'recipient_edit_request':
+      if(!/^[a-f0-9]{64}$/.test(event.detail||''))return null;
+      subject='A request to update your Keep'; text='The creator would like to make a change to your Keep. Your current gift will stay exactly as it is unless you approve.\n\nRequested change: '+(event.subject||'A digital update')+'\n\nYou may approve or decline. Approval allows the creator to save digital edits for the next 24 hours. Your physical card and its link remain the same.';
+      cta=['Review edit request','https://open.mykeepcard.com/recipient?editConsent=request#'+event.detail]; break;
+    case 'recipient_edit_approved':
+      subject='Keep editing approved'; text=event.subject==='recipient'?'You approved a 24-hour editing window for the creator. We’ll notify you whenever a new version is saved. Your physical card still opens your Keep.':'The recipient approved your request. Open My Keeps to make and save changes within 24 hours. After that, the Keep automatically locks again.';
+      text+='\n\nThe window ends: '+(event.detail?new Date(event.detail).toUTCString():'24 hours after approval');
+      if(event.subject!=='recipient')cta=['Open My Keeps',APP];break;
+    case 'recipient_edit_declined':
+      subject='Keep edit request declined';text='The recipient declined your request. Their Keep is unchanged.';cta=['Open My Keeps',APP];break;
+    case 'recipient_edit_updated':
+      subject='Your Keep has been updated';text='The creator saved a new digital version of your Keep during the editing window you approved. Tap your existing card to experience the updated Keep. Your physical card is unchanged.';break;
     case 'shipped': subject = 'Your Keep has shipped'; text = 'Your physical Keep is on its way.'+(event.detail?'\n\n'+event.detail:''); cta=['Open My Keeps',APP]; break;
   }
   const paragraphs = text.split('\n\n').map(p=>`<p style="margin:0 0 18px;line-height:1.65;white-space:pre-wrap">${escape(p)}</p>`).join('');

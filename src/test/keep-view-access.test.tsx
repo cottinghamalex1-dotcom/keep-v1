@@ -63,7 +63,7 @@ describe("signed ten-minute access",()=>{
     expect(redirect?.headers.get("location")).toBe("/recipient?view="+grantToken);
     expect(redirect?.headers.get("cache-control")).toContain("no-store");
     expect(redirect?.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({action:"exchange-card",token:card});
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({action:"exchange-card",token:card,supportsRecipientProtection:true});
     expect(await recipientCardRedirect(new Request("https://open.mykeepcard.com/recipient?view="+grantToken))).toBeNull();
     expect(await recipientCardRedirect(new Request("https://app.mykeepcard.com/recipient?owner="+keepId))).toBeNull();
     expect(await recipientCardRedirect(new Request("https://app.mykeepcard.com/recipient?keep="+card+"&preview=true"))).toBeNull();

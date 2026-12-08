@@ -47,6 +47,7 @@ import { KeepStudioResize, DEFAULT_PREVIEW_SIZE, constrainPreviewSize } from "@/
 import { KeepTeleprompter } from "@/components/keep-teleprompter";
 import { KeepVoiceTransition } from "@/components/keep-voice-transition";
 import type { VoiceSaveProgress } from "@/lib/keep-voice-progress";
+import { editWindowActive, editWindowTime, ownerEditStatus } from "@/lib/keep-recipient-edit";
 import { keepCheckoutPath } from "@/lib/keep-checkout";
 import { KeepEditorQualityDialog } from "@/components/keep-editor-quality-dialog";
 import { checkEditorQuality, repairEditorQuality, type QualityIssue } from "@/lib/keep-editor-quality";
@@ -194,6 +195,8 @@ function KeepApp() {
   const [openingProgress, setOpeningProgress] = useState<KeepRestoreProgress | null>(null);
   const [cloudSyncAllowed, setCloudSyncAllowed] = useState(true);
   const [paidTier,setPaidTier]=useState(false);
+  const [recipientEditUntil,setRecipientEditUntil]=useState<string>();
+  const [editExpired,setEditExpired]=useState(false);
   const [upgrade,setUpgrade]=useState<{target:KeepTier;reason:string;after?:"together"|"add"}|null>(null);
   const [upgradeBusy,setUpgradeBusy]=useState(false);
   const [upgradeError,setUpgradeError]=useState("");
@@ -204,13 +207,20 @@ function KeepApp() {
     if(!p.publicationId)return p;
     const result=await tierCommerce<{purchase:TierPurchase|null}>(session,{action:"entitlement",keepId:p.publicationId,cancelUpgrade:new URLSearchParams(location.search).get("tier_upgrade")==="cancelled"});
     const order=result.purchase;
-    if(!order||order.pricing_version!==KEEP_CATALOG_VERSION)return p;
+    if(!order)return p;
     if(!["reserved","approved","in_production","shipped"].includes(order.status))throw new Error("Your Keep purchase needs attention. Contact Keep support.");
-    if(["approved","in_production","shipped"].includes(order.status)){window.location.replace(keepCheckoutPath(p.publicationId));throw new Error("This Keep is approved for production.");}
+    if(["approved","in_production","shipped"].includes(order.status)){
+      if(order.status!=="shipped"){window.location.replace(keepCheckoutPath(p.publicationId));throw new Error("This Keep is approved for production.");}
+      const approval=await ownerEditStatus(p.publicationId);
+      if(!editWindowActive(approval)){window.location.replace("/app");throw new Error("Request recipient approval before editing this shipped Keep.");}
+      setRecipientEditUntil(approval.expiresAt);
+    }
+    if(order.pricing_version!==KEEP_CATALOG_VERSION)return p;
     setPaidTier(true);
     return {...applyTier(order.package_tier,p),keepOrder:{...selectedKeepOrder(order.package_tier),extraCards:order.extra_logo_cards+order.extra_engraved_cards}};
   };
   const offerUpgrade=(target:KeepTier,reason:string,after?:"together"|"add")=>{
+    if(recipientEditUntil){toast.info("Post-delivery edits are digital only and must fit your existing package.");return;}
     setUpgradeError("");setUpgrade({target,reason,...(after?{after}:{})});
   };
   const withContributor=(p:KeepProject,action:"together"|"add"):KeepProject=>({...p,voiceMode:"together",contributors:action==="together"?(p.contributors?.length??0)>=2?p.contributors!:[{id:newId("speaker"),name:""},{id:newId("speaker"),name:""}]:[...(p.contributors??[]),{id:newId("speaker"),name:""}]});
@@ -633,7 +643,11 @@ function KeepApp() {
       }
       if (next) {
         next = { ...next, draftOwnerId: owner, publicationId: next.publicationId || crypto.randomUUID() };
-        if(activeTier(next.keepOrder)&&owner){const session=await activeKeepSession();if(session){try{next=await syncPaidTier(next,session);}catch(e){setResumeError(e instanceof Error?e.message:"Could not verify your package.");return;}}}
+        if(new URLSearchParams(window.location.search).get("recipientEdit")==="1"&&owner){
+          try{const approval=await ownerEditStatus(next.publicationId!);if(!editWindowActive(approval)){window.location.replace("/app");return;}setRecipientEditUntil(approval.expiresAt);}
+          catch(e){setResumeError(e instanceof Error?e.message:"Unable to verify recipient approval.");return;}
+        }
+        if((activeTier(next.keepOrder)||new URLSearchParams(window.location.search).get("recipientEdit")==="1")&&owner){const session=await activeKeepSession();if(session){try{next=await syncPaidTier(next,session);}catch(e){setResumeError(e instanceof Error?e.message:"Could not verify your package.");return;}}}
         if (cancelled) return;
         if (!next.restoreIncomplete) next = normalizeSavedCaptionLength(next);
         setProject(next);
@@ -645,7 +659,7 @@ function KeepApp() {
         // Open the editor on an explicit Edit click, then let refreshes resume
         // the current checkpoint (including an interrupted final save).
         if (editorRequested && stage === "editor" && next.publicationToken && next.publicationId) {
-          window.history.replaceState(null, "", keepResumePath(next.publicationId));
+          window.history.replaceState(null, "", keepResumePath(next.publicationId)+(new URLSearchParams(window.location.search).get("recipientEdit")==="1"?"&recipientEdit=1":""));
         }
         setHistory(stage === "card" && finalTouchesRequested ? ["editor"] : []);
         setScreen(creationScreens.includes(stage) ? stage : "recipient");
@@ -657,6 +671,13 @@ function KeepApp() {
     void initialize();
     return () => { cancelled = true; };
   }, []);
+  useEffect(()=>{
+    if(!recipientEditUntil)return;
+    const tick=()=>{if(Date.parse(recipientEditUntil)<=Date.now()){setEditExpired(true);setCloudSyncAllowed(false);}};
+    tick();const timer=window.setInterval(tick,1000);
+    window.addEventListener("focus",tick);
+    return()=>{clearInterval(timer);window.removeEventListener("focus",tick);};
+  },[recipientEditUntil]);
   const checkpointStage=!viewingDemo&&creationScreens.includes(screen)&&!publishing?resumeScreen(screen):project.stage;
   const autosave=useKeepAutosave(project,checkpointStage,hydrated&&!viewingDemo&&!repairRunning,cloudSyncAllowed,()=>{
     setCloudSyncAllowed(false);
@@ -2681,7 +2702,7 @@ function KeepApp() {
   // Publishing happens as part of finishing, not through a separate "Update" action.
   // A published Keep is always republished under its original ID/token.
   const finishAndShare = async (updated?: KeepProject) => {
-    if (redoInFlight.current || publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError) return;
+    if (redoInFlight.current || publishingLock.current || !cloudSyncAllowed || mediaImportLock.current || mediaPendingError || editExpired) return;
     const original = updated ?? project;
     if(blockTierViolation(original)){setPublishError("Your Keep exceeds the selected package. Shorten it or upgrade before saving.");return;}
     if (captionSyncing) { setPublishError("Keep is still syncing your captions. Finish that step before sharing."); return; }
@@ -2744,6 +2765,7 @@ function KeepApp() {
       }
       // Publishing already verified the saved media and preserved the viewing token.
       // The saved confirmation never waits for a separate MP4.
+      if(recipientEditUntil){toast.success("Your updated Keep is saved. The recipient will be notified.");window.location.assign("/app");return;}
       window.location.assign(keepCheckoutPath(result.keepId)+(complete.voiceMode==="together" && (complete.contributors?.length??0)>1?"&contributors=1":""));
     } catch (error) {
       if (error instanceof KeepDraftConflictError) setCloudSyncAllowed(false);
@@ -3055,6 +3077,7 @@ function KeepApp() {
   const accountLink = publishing ? <span className="w-10" /> : <div className="flex items-center gap-1">{showCollaborationSpace&&<KeepOwnerCollaboration keepId={project.publicationId!} recipientName={project.recipientName} compact/>}{creationScreens.includes(screen) ? creativeHelp() : <KeepAppMenu />}</div>;
   const fileInputs = <><input ref={draftInput} type="file" accept=".docx,.pdf,.txt,.md,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf,text/plain,text/markdown,application/rtf" className="sr-only" aria-label="Upload something you have already written" tabIndex={-1} onChange={(e) => void importDraft(e)} /><input ref={addInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" multiple className="sr-only" aria-label="Choose photos and videos" tabIndex={-1} onChange={(e) => void addFiles(e)} /><input ref={replaceInput} type="file" accept="image/*,video/mp4,video/quicktime,video/*" className="sr-only" aria-label="Choose a replacement photo or short video" tabIndex={-1} onChange={(e) => { const id = replaceTargetId.current; replaceTargetId.current = null; void addFiles(e, id ?? undefined); }} /></>;
 
+  if (editExpired) return <main className="app-shell flex min-h-dvh flex-col justify-center gap-5 px-8 py-10"><span className="keep-wordmark">Keep</span><h1 className="font-display text-4xl">Your editing window has ended.</h1><p className="text-sm leading-6 text-muted-foreground">Your last published Keep is safe. Unsaved edits will not change what the card opens. Request another approval to continue editing.</p><a href="/app" className="keep-premium-action flex min-h-12 items-center justify-center px-5">Back to My Keeps</a></main>;
   if (resumeError) return <main className="app-shell flex min-h-dvh flex-col px-8 py-10"><header className="flex items-center justify-between"><a href="/app" className="keep-wordmark" aria-label="Keep home">Keep</a><KeepCreativeHelp stage="saving" issue="Saving" onRetry={()=>window.location.reload()}/></header><div className="my-auto max-w-sm"><h1 className="font-display text-[38px] leading-tight">We couldn't open your Keep.</h1><p role="alert" className="mt-5 text-sm leading-7 text-muted-foreground">{resumeError}</p><div className="mt-9 flex flex-col gap-3"><Button variant="keep" size="touch" onClick={() => window.location.reload()}>Try again</Button><a href="/app" className="rounded-xl border border-border px-5 py-3 text-center text-sm">Back to your creations</a></div></div></main>;
   if (!hydrated) return restoringPersonalKeep
     ? <KeepOpeningScreen phase={openingPhase} progress={openingProgress} onBack={() => window.location.assign("/app")} />
@@ -3082,6 +3105,7 @@ function KeepApp() {
     {screen==="tier"&&<div className="mx-auto max-w-xl px-6 py-9"><a href="/app" className="keep-wordmark">Keep</a><h1 className="mt-8 font-display text-4xl">Choose your Keep.</h1><p className="mt-3 text-sm text-muted-foreground">Choose the time and voices that feel right for your gift.</p><div className="mt-6 grid gap-3">{(["basic","signature","deluxe"] as const).map(key=>{const p=KEEP_TIERS[key];return <button key={key} className="rounded-xl border border-[#d8cec1] bg-[#fffdf9] p-5 text-left" onClick={()=>{setProject(previous=>applyTier(key,previous));go("recipient");}}><span className="flex items-center justify-between"><strong className="font-display text-2xl">{p.name}</strong><span className="text-lg">{keepMoney(p.price)}</span></span><span className="mt-2 block text-sm text-muted-foreground">{key==="deluxe"?"Unlimited film time · Unlimited contributors":`Up to ${formatKeepTime(p.seconds)} · ${p.contributors} contributor${p.contributors===1?"":"s"}`}</span><span className="mt-1 block text-xs">{p.engraving?"Engraving included":"Classic Keep Card"} · Standard U.S. shipping</span></button>;})}</div><p className="mt-4 text-xs text-muted-foreground">Choose a package to create your Keep. Payment is collected only through secure checkout when orders are open.</p></div>}
     {upgrade&&tier&&<Dialog open onOpenChange={open=>{if(!open&&!upgradeBusy)setUpgrade(null);}}><DialogContent className="max-w-[min(440px,calc(100vw-32px))] bg-[#FFFCF8]"><DialogTitle className="font-display text-3xl">Make room for more.</DialogTitle><DialogDescription>{upgrade.reason} Upgrade to {KEEP_TIERS[upgrade.target].name} for {keepMoney(KEEP_TIERS[upgrade.target].price-KEEP_TIERS[tier].price)} more.</DialogDescription><div className="rounded-xl border border-border p-4 text-sm"><strong>{KEEP_TIERS[upgrade.target].name}</strong><p className="mt-2">{upgrade.target==="deluxe"?"Unlimited film time and contributors.":"Up to 3:00 and two contributors."} Personalized engraving included.</p><p className="mt-2 text-xs text-muted-foreground">{paidTier?"Secure Stripe checkout. Your package changes only after verified payment.":"Your selected package total changes; no payment is collected in this preview."}</p></div><button type="button" disabled={upgradeBusy} className="keep-premium-action min-h-12 w-full" onClick={()=>void confirmTierUpgrade()}>{upgradeBusy?"Opening secure checkout…":`Upgrade · ${keepMoney(KEEP_TIERS[upgrade.target].price-KEEP_TIERS[tier].price)} more`}</button>{upgradeError&&<p role="alert" className="text-xs text-destructive">{upgradeError}</p>}<button type="button" disabled={upgradeBusy} className="min-h-11 text-sm text-muted-foreground" onClick={()=>setUpgrade(null)}>Keep my {KEEP_TIERS[tier].name}</button></DialogContent></Dialog>}
 
+    {recipientEditUntil&&!publishing&&<div className="border-b border-border px-3 py-2 text-center text-xs text-muted-foreground">Recipient-approved edit window · ends {editWindowTime(recipientEditUntil)}</div>}
     {project.active && cloudSyncAllowed && !publishing && !viewingDemo && <div className="flex min-h-8 items-center justify-center gap-1.5 border-b border-border/40 bg-background px-4 py-1.5 text-center text-[10px] leading-4 text-muted-foreground" role="status" aria-live="polite">
       {autosave.status === "saved" ? <><Check className="size-3 text-[#827450]" aria-hidden="true"/> Saved to your account · Continue on any device</> : autosave.status === "saving" ? <><Loader2 className="size-3 animate-spin" aria-hidden="true"/> Saving to your account…</> : <><span>{autosave.status==="device"?"Saved on this device · Account backup pending":autosave.status==="failed"?"Save failed · Keep this page open":"Saving paused"}</span><button type="button" className="font-semibold underline" onClick={autosave.retry}>Retry</button></>}
     </div>}
@@ -4032,14 +4056,15 @@ function KeepApp() {
       onCreatorContinue={() => { setScreen("card"); resetPageScroll(); }}
     />}
     {screen === "card" && <>{top()}<div className="keep-final-page mx-auto w-full max-w-xl px-5 pb-[max(32px,env(safe-area-inset-bottom))] pt-6 sm:px-8">
+      {recipientEditUntil&&<p className="mb-4 rounded-xl border border-border p-3 text-xs leading-5">Recipient-approved editing until {editWindowTime(recipientEditUntil)}. Your physical card is unchanged. Save before the window closes.</p>}
       <header className="mb-3">
         <h1 className="font-display text-[clamp(34px,9vw,43px)] leading-[1.1] tracking-[-.035em] [text-wrap:balance]">Let’s add the final touches.</h1>
         <p className="mt-2 text-[13px] leading-5 text-muted-foreground">The details that matter.</p>
       </header>
       <Button variant="quiet" size="touch" className="mb-4 w-full" disabled={publishing} onClick={back}><ArrowLeft className="size-4" /> Back to film editor</Button>
-      <KeepFinalTouchNavigation />
+      {!recipientEditUntil&&<KeepFinalTouchNavigation />}
       {tier !== "basic" && !project.publicationToken && <KeepFinalTouchGuide recipientName={project.recipientName} />}
-      <KeepOpeningPersonalization project={project} onUpdate={patch} disabled={publishing} onUpgradeToSignature={() => offerUpgrade("signature", "Personalize your opening line, closing line, and Keep card.")} beforeUpgrade={async () => {
+      <KeepOpeningPersonalization project={project} onUpdate={patch} digitalOnly={!!recipientEditUntil} disabled={publishing} onUpgradeToSignature={() => offerUpgrade("signature", "Personalize your opening line, closing line, and Keep card.")} beforeUpgrade={async () => {
         const session = await activeKeepSession();
         if (!session || project.draftOwnerId !== session.user.id || !cloudSyncAllowed || project.restoreIncomplete) throw new Error("Restore and save your Keep before upgrading.");
         saveDraft(project);
@@ -4048,7 +4073,7 @@ function KeepApp() {
       {project.publicationId&&!publishing&&<div className="mt-5"><KeepNotificationSettingsPanel key={project.publicationId} keepId={project.publicationId} allowReadyNotifications={project.voiceMode==="together"}/></div>}
       <div className="keep-final-footer">
         <button type="button" className="keep-message-actions__primary w-full" disabled={publishing} aria-busy={publishing} onClick={() => void finishAndShare()}>
-          <span>{publishing ? "Saving your Keep…" : tier === "basic" ? "Save & continue with Basic" : project.publicationToken ? "Save changes & continue" : "Save my Keep"}</span>
+          <span>{publishing ? "Saving your Keep…" : recipientEditUntil ? "Save changes to Keep" : tier === "basic" ? "Save & continue with Basic" : project.publicationToken ? "Save changes & continue" : "Save my Keep"}</span>
           <span aria-hidden="true" className="keep-message-actions__arrow">{publishing ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}</span>
         </button>
         {publishError && <p role="alert" className="mt-3 text-sm leading-6 text-[#9B3529]">{publishError}</p>}
