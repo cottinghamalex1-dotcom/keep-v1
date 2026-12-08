@@ -5,7 +5,12 @@ import { buildEngravingSvg, savedEngravingDesign, extractWordmarkPath, TEST_CARD
 
 const endpoint=Deno.env.get("SUPABASE_URL")!;
 const admin=createClient(endpoint,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
+// The isolated QA database accepts only the Keep preview host, never a live purchase.
+const launchQA = new URL(endpoint).hostname === "vhpnckeagwgbyvvzyjla.supabase.co";
+const qaOrigin = (origin:string) => origin === "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app" ||
+ /^https:\/\/keep-v1-[a-z0-9]+-keep23\.vercel\.app$/.test(origin);
 const origins=new Set(["https://app.mykeepcard.com","https://admin.mykeepcard.com","https://keep-v1.vercel.app","http://localhost:3000","http://localhost:5173"]);
+const allowedOrigin=(origin:string)=>launchQA?qaOrigin(origin):origins.has(origin);
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const sha=async (data:BufferSource)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),n=>n.toString(16).padStart(2,"0")).join("");
 let cached:Promise<EngravingAssets>|undefined;
@@ -28,10 +33,10 @@ async function assets(){
 }
 Deno.serve(async(req)=>{
  const origin=req.headers.get("origin")??"";
- const headers={"Access-Control-Allow-Origin":origins.has(origin)?origin:"https://app.mykeepcard.com","Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
+ const headers={"Access-Control-Allow-Origin":allowedOrigin(origin)?origin:(launchQA?"https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app":"https://app.mykeepcard.com"),"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
  const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
  if(req.method==="OPTIONS")return new Response(null,{headers});
- if(req.method!=="POST"||(origin&&!origins.has(origin)))return reply({error:"Unsupported request."},403);
+ if(req.method!=="POST"||(origin&&!allowedOrigin(origin)))return reply({error:"Unsupported request."},403);
  try{
   const worker=req.headers.get("x-keep-email-worker");
   if(worker){
@@ -50,6 +55,7 @@ Deno.serve(async(req)=>{
   if(error||!user?.email_confirmed_at)return reply({error:"Sign in with a verified email."},401);
   const body=await req.json();
   if(body.action==="return"){
+   if(launchQA)return reply({error:"Simulated orders cannot enter real production."},403);
    const actor=createClient(endpoint,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:"Bearer "+token}},auth:{persistSession:false}});
    const {data:permitted}=await actor.rpc("keep_is_admin");
    if(!permitted||!uuid(body.purchaseId))return reply({error:"Operator access required."},403);
@@ -62,12 +68,13 @@ Deno.serve(async(req)=>{
   const {data:p,error:pe}=await admin.from("keep_purchases").select("*").eq("keep_id",k.id).eq("owner_id",user.id).maybeSingle();
   if(pe)throw pe;
   if(!p)return body.action==="preview"?reply({classification:"internal_test"}):reply({error:"A verified purchase is required."},402);
-  if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith("cs_live_"))return reply({error:"Verified live purchase required."},402);
+  // The two isolated databases use distinct receipt prefixes and approval RPCs.
+  if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith(launchQA?"cs_test_":"cs_live_"))return reply({error:"Verified purchase required."},402);
   const {data:f,error:fe}=await admin.from("keep_fulfillment").select("*").eq("purchase_id",p.id).single();
   if(fe||!f)throw new Error("Fulfillment record missing.");
   const shipping={name:f.shipping_name,address1:f.shipping_address1,address2:f.shipping_address2,city:f.shipping_city,region:f.shipping_region,postalCode:f.shipping_postal_code,country:f.shipping_country};
   if(["approved","in_production","shipped"].includes(p.status)&&f.approved_revision)
-   return reply({classification:"production_approved",revision:f.approved_revision,shipping,approved:true});
+   return reply({classification:launchQA?"simulated_approved":"production_approved",revision:f.approved_revision,shipping,approved:true});
   if(p.status!=="reserved"||f.issue_flag||k.status!=="ready"||!k.published_at||!k.published_project)return reply({error:"Finish your Keep or contact support before production."},409);
   const parsed=manifestSchema.safeParse(k.published_project);
   if(!parsed.success)return reply({error:"The saved film needs review. Save it again from the editor."},409);
@@ -83,10 +90,10 @@ Deno.serve(async(req)=>{
   const variants=[{variant:"basic" as const,quantity:(main?0:1)+extraLogo},{variant:"signature" as const,quantity:(main?1:0)+extraEngraved}];
   const artworks=variants.filter(v=>v.quantity>0).map(v=>{const design=savedEngravingDesign(project,v.variant);return {design,quantity:v.quantity,artwork:buildEngravingSvg(design,a)};});
   const digest=await sha(new TextEncoder().encode(JSON.stringify({revision:k.published_at,artworks,shipping})));
-  if(body.action==="preview")return reply({classification:"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
+  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
   if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
   const {error:approval}=await admin.rpc("keep_approve_production",{p_purchase:p.id,p_owner:user.id,p_revision:k.published_at,p_artworks:artworks,p_shipping:shipping});
   if(approval)return reply({error:"Approval could not be saved. Check your package, shipping and pending upgrades, then retry."},409);
-  return reply({classification:"production_approved",revision:k.published_at,shipping,approved:true});
+  return reply({classification:launchQA?"simulated_approved":"production_approved",revision:k.published_at,shipping,approved:true});
  }catch(e){console.error("Keep production:",e instanceof Error?e.message:"request failed");return reply({error:"Production artwork could not be verified. Please try again or contact Keep support."},503);}
 });

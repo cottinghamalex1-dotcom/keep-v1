@@ -1,3 +1,5 @@
+import { KeepProductionLibraryActions } from "@/components/keep-production-library-actions";
+import { productionStatusLabel } from "@/lib/keep-production-orders";
 import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { ArrowRight, BookOpen, CalendarDays, ChevronDown, Heart, Plus, Sparkles } from "lucide-react";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
@@ -85,7 +87,7 @@ function CreationCard({
     <div className="flex items-center justify-between gap-2 border-t border-[#EAE0D5] px-4 py-2.5 sm:px-5">
       <span className="inline-flex items-center gap-2 text-[10px] font-medium tracking-[.025em] text-[#76624E]">
         <span className={`size-[6px] rounded-full ${published ? "bg-[#7F8263]" : "bg-[#B9A088]"}`} aria-hidden="true" />
-        {published ? "Ready to share" : "In progress"}
+        {published ? productionStatusLabel(keep.productionStatus)??"Ready to share" : "In progress"}
       </span>
       <button type="button" onClick={onToggle} aria-expanded={expanded}
         aria-label={`${expanded ? "Hide" : "View"} details for ${recipient}`}
@@ -95,6 +97,7 @@ function CreationCard({
       </button>
     </div>
 
+    {published&&keep.productionStatus==="awaiting"&&<KeepProductionLibraryActions keepId={keep.id}/>}
     {expanded && <div className="border-t border-[#E4D8CA] bg-[#F9F5EF] px-4 pb-5 pt-4 sm:px-5">
       {excerpt && <div className="mb-4 border-l-2 border-[#CBB295] pl-3.5">
         <p className="line-clamp-4 font-display text-[19px] leading-7 text-[#65503F]">{excerpt}</p>

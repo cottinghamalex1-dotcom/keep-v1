@@ -1,3 +1,4 @@
+import { useKeepProductionOrders } from "@/lib/keep-production-orders";
 import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
@@ -26,6 +27,7 @@ function MyKeeps() {
   const desktop = useKeepDesktopWorkspace();
   const [session,setSession] = useState<Session|null>(null);
   const [keeps,setKeeps] = useState<KeepRecord[]>([]);
+  const productionOrders=useKeepProductionOrders(session?.user.id);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
   const [linkedIds,setLinkedIds] = useState<string[]>([]);
   const [thumbs,setThumbs] = useState<Record<string,string>>({});
@@ -99,7 +101,7 @@ function MyKeeps() {
 
       {error ? <div role="alert" className="mt-6 rounded-[20px] border border-[#DECABB] bg-[#FFF9F3] px-6 py-8 text-[13px] leading-6 text-[#805442]">{error}</div> : session ?
       <KeepMyKeepsCollection
-        keeps={keeps} thumbnails={thumbs} giftActivities={gift.activities} giftActivityFailed={gift.failed}
+        keeps={keeps.map(k=>({...k,productionStatus:productionOrders[k.id]}))} thumbnails={thumbs} giftActivities={gift.activities} giftActivityFailed={gift.failed}
         expandedId={expanded} copiedId={copied} deletingId={deleting}
         onToggle={id=>setExpanded(expanded===id?null:id)}
         onCopy={keep=>void (async()=>{

@@ -12,6 +12,8 @@ Deno.serve(async req => {
   const db=createClient(env('SUPABASE_URL'),env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}});
   const {data:authorized,error:authError}=await db.rpc('keep_email_verify_worker',{p_token:token});
   if(authError || authorized!==true) return reply({error:'Unauthorized'},401);
+  // QA is entirely simulated, regardless of its email configuration.
+  if(new URL(env('SUPABASE_URL')).hostname==='vhpnckeagwgbyvvzyjla.supabase.co')return reply({configured:false,simulated:true,processed:0});
   if(!configured()) return reply({configured:false,processed:0});
   if(env('KEEP_EMAIL_ENABLED')!=='true') return reply({configured:true,enabled:false,processed:0});
   const {data,error}=await db.rpc('keep_email_claim',{p_limit:10});

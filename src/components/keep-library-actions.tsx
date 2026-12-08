@@ -128,6 +128,7 @@ export function KeepLibraryActions({
   const moreId = useId();
   const editHref = `/?edit=${encodeURIComponent(keep.id)}`;
 
+  const locked=keep.productionStatus==="approved"||keep.productionStatus==="shipped";
   const allowReadyNotifications=(keep.voice_mode ?? keep.published_project?.voiceMode)==="together";
   const collaboration=keep.collaborative&&keep.recording_location==="remote" ? <KeepOwnerCollaboration variant="library" keepId={keep.id} recipientName={keep.recipient_name||"someone special"}/> : null;
   const helpLink = <a href={"/support?keep="+encodeURIComponent(keep.id)} className="keep-library-more-option"><span className="keep-library-more-icon"><MessageCircle size={16}/></span><span className="keep-library-more-label">Get help with this Keep</span></a>;
@@ -139,7 +140,7 @@ export function KeepLibraryActions({
   return (
     <div className="space-y-2.5">
       <KeepGiftSummary activity={activity} failed={activityFailed} />
-      <a
+      {keep.productionStatus!=="awaiting"&&<a
         href={`/recipient?owner=${encodeURIComponent(keep.id)}`}
         target="_blank"
         rel="noopener noreferrer"
@@ -151,11 +152,11 @@ export function KeepLibraryActions({
           </span>
           <span>View Keep</span>
         </span>
-      </a>
-      <div className="grid grid-cols-3 gap-1">
-        <a href={editHref} className={actionClass}>
+      </a>}
+      <div className={`grid ${locked?"grid-cols-2":"grid-cols-3"} gap-1`}>
+        {!locked&&<a href={editHref} className={actionClass}>
           <PenLine className="size-[17px]" strokeWidth={1.7} aria-hidden="true" /> <span>Edit</span>
-        </a>
+        </a>}
         <button type="button" onClick={onCopy} className={actionClass}>
           {copied ? (
             <Check className="size-[17px] text-[#526F54]" aria-hidden="true" />
@@ -181,7 +182,7 @@ export function KeepLibraryActions({
           {helpLink}
           <KeepShareWithContributors keepId={keep.id} recipient={keep.recipient_name??""} project={keep.published_project} variant="library" />
           <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
-          {onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
+          {!locked && onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
           <KeepNotificationSettingsPanel
             key={keep.id}
@@ -191,7 +192,7 @@ export function KeepLibraryActions({
             activity={activity}
             activityFailed={activityFailed}
           />
-          <button
+          {!locked&&<button
             type="button"
             disabled={deleting}
             onClick={onDelete}
@@ -203,7 +204,7 @@ export function KeepLibraryActions({
             <span className="keep-library-more-label">
               {deleting ? "Deleting…" : "Delete this Keep"}
             </span>
-          </button>
+          </button>}
         </div>
       )}
     </div>

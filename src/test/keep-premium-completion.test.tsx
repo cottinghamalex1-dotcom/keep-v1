@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
-import { KeepSaveAndPurchase } from "@/routes/checkout";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { KeepCompletionRecovery, KeepSaveAndPurchase } from "@/routes/checkout";
 import type { CheckoutKeep } from "@/lib/keep-checkout";
 
 afterEach(cleanup);
@@ -34,5 +34,20 @@ describe("premium Keep completion", () => {
     expect(screen.getByRole("link", { name: "Back to editor" })).toHaveAttribute("href", "/?edit=keep-1");
     expect(screen.getByRole("link", { name: "My Keeps" })).toHaveAttribute("href", "/app");
     expect(screen.getByText("Previously saved film").closest("details")).not.toHaveAttribute("open");
+  });
+});
+
+describe("premium completion recovery",()=>{
+  it("distinguishes a saved film with unavailable media from an unverified save",()=>{
+    const id="00000000-1111-2222-3333-444444444444";
+    const retry=vi.fn();
+    const {rerender}=render(<KeepCompletionRecovery kind="media" keepId={id} retry={retry}/>);
+    expect(screen.getByRole("heading",{name:"Your Keep is saved."})).toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Return to final touches"})).toHaveAttribute("href","/?edit="+id+"&final=1");
+    fireEvent.click(screen.getByRole("button",{name:"Try again"}));
+    expect(retry).toHaveBeenCalledTimes(1);
+    rerender(<KeepCompletionRecovery kind="connection" keepId={id} retry={retry}/>);
+    expect(screen.queryByRole("heading",{name:"Your Keep is saved."})).toBeNull();
+    expect(screen.queryByRole("link",{name:"Return to final touches"})).toBeNull();
   });
 });

@@ -1,4 +1,4 @@
-export type Kind = 'support_received' | 'support_alert' | 'support_customer_reply' | 'support_staff_reply' | 'purchase' | 'creation_started' | 'words_ready' | 'voice_saved' | 'film_ready' | 'shipped' | 'order_paid' | 'order_ready' | 'order_attention' | 'resume_24' | 'resume_48' | 'resume_72';
+export type Kind = 'support_received' | 'support_alert' | 'support_customer_reply' | 'support_staff_reply' | 'purchase' | 'creation_started' | 'words_ready' | 'voice_saved' | 'film_ready' | 'shipped' | 'order_paid' | 'order_ready' | 'order_attention' | 'resume_24' | 'resume_48' | 'resume_72' | 'production_started';
 export type Event = { id: string; kind: Kind; recipient: string | null; customer_email: string | null; reference: string; detail: string | null; subject: string | null };
 const APP = 'https://app.mykeepcard.com/app';
 const ADMIN = 'https://admin.mykeepcard.com/';
@@ -25,6 +25,7 @@ export function compose(event: Event, from: string, support: string, staffFrom =
       text = event.kind==='order_paid'?'A verified payment has been recorded. Wait until the creator approves production.':event.kind==='order_ready'?'The customer approved the published Keep and its exact SVG is saved. Open the order to download the artwork and complete fulfillment.':'Review this order before proceeding with production.';
       cta=['Open order', 'https://admin.mykeepcard.com/admin?order='+encodeURIComponent(event.reference)]; break;
     case 'film_ready': subject = 'Your Keep is ready'; text = 'Your finished Keep is ready in your account. You can sign in to revisit your creation.'; cta=['Open My Keeps',APP]; break;
+    case 'production_started': subject = 'Your Keep is officially in production'; text = 'Your final approval has been received. Your finished film and exact card artwork are locked, and our team will now prepare your physical Keep.\n\n'+(event.detail||('Order reference: '+reference))+'\n\nWe’ll email you with tracking as soon as your Keep ships. You can revisit your finished film in My Keeps. If you need help, reply to this email.'; cta=['Open My Keeps',APP]; break;
     case 'shipped': subject = 'Your Keep has shipped'; text = 'Your physical Keep is on its way.'+(event.detail?'\n\n'+event.detail:''); cta=['Open My Keeps',APP]; break;
   }
   const paragraphs = text.split('\n\n').map(p=>`<p style="margin:0 0 18px;line-height:1.65;white-space:pre-wrap">${escape(p)}</p>`).join('');
