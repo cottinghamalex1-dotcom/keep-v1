@@ -13,7 +13,7 @@ function viewingToken(request: Request): string | null {
   if (url.pathname !== "/recipient" || url.searchParams.has("owner") ||
       url.searchParams.has("keep") || url.searchParams.has("preview")) return null;
   const token = url.searchParams.get("view");
-  return token && token.length <= 1100 && /^v[12]\./.test(token) ? token : null;
+  return token && token.length <= 1100 && /^v[123]\./.test(token) ? token : null;
 }
 
 function signedPhotoUrl(value: unknown): string | null {

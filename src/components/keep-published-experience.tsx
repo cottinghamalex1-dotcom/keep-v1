@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { KeepContributorFinishedDetails } from "./keep-contributor-finished-details";
 import { KeepRecipientExperience } from "@/components/keep-recipient-experience";
 import { coverPhotos, selectedKeepCover } from "@/lib/keep-cover-photo";
@@ -8,7 +9,7 @@ import type { PublishedProject } from "@/lib/keep-publish";
 
 /** Recipients and contributors see the same authored Keep. Only the recipient
  * route supplies a first-experience callback. */
-export function KeepPublishedExperience({project,experienceKey,onFirstExperience,recipientPreview=false,onRefreshMedia,contributor}:{project:PublishedProject;experienceKey:string;onFirstExperience?:()=>void;recipientPreview?:boolean;onRefreshMedia?:()=>void;contributor?:{name:string;cardVariant?:"basic"|"signature"|undefined}}) {
+export function KeepPublishedExperience({project,experienceKey,onFirstExperience,recipientPreview=false,onRefreshMedia,contributor,recipientProtection}:{project:PublishedProject;recipientProtection?:ReactNode;experienceKey:string;onFirstExperience?:()=>void;recipientPreview?:boolean;onRefreshMedia?:()=>void;contributor?:{name:string;cardVariant?:"basic"|"signature"|undefined}}) {
   const cover = selectedKeepCover(coverPhotos(project.memories), project.coverPhotoId);
   const readMedia=project.readMemoryOrder.map(id=>project.memories.find(m=>m.id===id)).filter((m):m is PublishedProject['memories'][number]=>!!m);
   for(const m of project.memories) if(!readMedia.some(x=>x.id===m.id))readMedia.push(m);
@@ -23,7 +24,7 @@ export function KeepPublishedExperience({project,experienceKey,onFirstExperience
     from: card.from.trim().replace(/^FROM(?:\s+|$)/i, "").trim() || sender,
     date: card.date,
   };
-  return <KeepRecipientExperience {...(contributor?{contributorName:contributor.name,contributorDetails:<KeepContributorFinishedDetails project={project} cardVariant={contributor.cardVariant}/>}:{})} coverDetails={coverDetails} key={experienceKey} name={project.recipientName} from={sender} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
+  return <KeepRecipientExperience {...(contributor?{contributorName:contributor.name,contributorDetails:<KeepContributorFinishedDetails project={project} cardVariant={contributor.cardVariant}/>}:{})} coverDetails={coverDetails} recipientProtection={recipientProtection} key={experienceKey} name={project.recipientName} from={sender} year={project.cardEngraving[2]||''} speakerNames={project.voiceMode === 'together' ? (project.paragraphSpeakers ?? []).map(id => (project.contributors ?? []).find(c => c.id === id)?.name || '') : undefined}
     paragraphSpeakers={project.voiceMode === 'together' ? project.paragraphSpeakers : undefined}
     speakerHandoffs={project.voiceMode === 'together' ? project.speakerHandoffs : undefined}
     coverPhotoUrl={cover?.url} coverPhotoIndex={cover ? project.memories.findIndex(moment => moment.id === cover.id) : undefined} subtitle={project.occasion} openingMessage={project.openingMessage} closingLine={project.closingLine} media={project.memories} readMedia={readMedia} audioUrl={project.voiceUrl} renderedVideoUrl={project.renderedVideoUrl} preferOnline onRefreshMedia={onRefreshMedia} audioDuration={project.voiceDuration}

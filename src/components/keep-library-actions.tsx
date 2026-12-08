@@ -1,3 +1,4 @@
+import { KeepRecipientEditControl } from "@/components/keep-recipient-edit";
 import { KeepNotificationSettingsPanel } from "@/components/keep-notification-settings";
 import { KeepCoverPhotoDialog } from "./keep-cover-photo-dialog";
 import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
@@ -153,6 +154,7 @@ export function KeepLibraryActions({
           <span>View Keep</span>
         </span>
       </a>}
+      {keep.productionStatus==="shipped"&&<KeepRecipientEditControl keepId={keep.id}/>}
       <div className={`grid ${locked?"grid-cols-2":"grid-cols-3"} gap-1`}>
         {!locked&&<a href={editHref} className={actionClass}>
           <PenLine className="size-[17px]" strokeWidth={1.7} aria-hidden="true" /> <span>Edit</span>

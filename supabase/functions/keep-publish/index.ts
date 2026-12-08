@@ -33,6 +33,21 @@ Deno.serve(async(req:Request)=>{
     if(raw.length>2_000_000) return fail('This Keep is too large to publish.',413);
     let body;try {body=JSON.parse(raw);} catch{return fail('Invalid request');}
     const serviceRequest=req.headers.get('Authorization')==='Bearer '+serviceSecret;
+    // Approval links are separate from viewing credentials. Previewing an email
+    // or loading a URL never mutates the recipient's decision.
+    if(body.action==='recipient-edit-contact') {
+      const grant=await verifyViewingGrant(viewingSecret,body.token);
+      if(!grant?.cardOrigin||grant.contributorId)return fail('Tap the physical Keep card to set up edit approvals.',403);
+      const {data,error}=await admin.rpc('keep_recipient_edit_enroll',{p_keep:grant.keepId,p_email:typeof body.email==='string'?body.email:null});
+      if(error)return fail('Unable to set up edit approvals. Check the email and try again.',400);
+      return reply(data);
+    }
+    if(body.action==='recipient-edit-decision'){
+      if(!['verify','review','approve','decline'].includes(body.decision))return fail('Invalid decision',400);
+      const {data,error}=await admin.rpc('keep_recipient_edit_decide',{p_token:body.token,p_action:body.decision});
+      if(error)return fail('Unable to process your approval. Please try again.',503);
+      return reply(data);
+    }
     if(['exchange-card','share','resolve','resolve-owner','validate-view'].includes(body.action)) {
       let grant:VerifiedViewingGrant|null=null;
       let ownerId:string|undefined;
@@ -67,7 +82,7 @@ Deno.serve(async(req:Request)=>{
         ?project.contributors?.slice(1).find(person=>person.id===requestedContributor):undefined;
       if(requestedContributor&&!contributor)return fail('This contributor is not part of this finished Keep.',404);
       if(body.action==='share'||body.action==='exchange-card')
-        return reply(await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id));
+        return reply(await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id,body.action==='exchange-card'&&body.supportsRecipientProtection===true));
       const contributorView=contributor?{name:contributor.name,cardVariant:project.keepOrder?.tier==='basic'?'basic':'signature'}:undefined;
       const mediaSeconds=()=>grant?viewingMediaSeconds(grant.expiresAt):86400;
       if(!mediaSeconds())return fail(expiredMessage,410);
@@ -137,6 +152,15 @@ Deno.serve(async(req:Request)=>{
         extraCardStyle:purchase!.extra_engraved_cards>0?'engraved':'classic',engravingUpgrade:purchase!.package_tier==='basic'&&purchase!.basic_engraving_upgrade,
         ...(purchase!.pricing_version?{pricingVersion:purchase!.pricing_version}:{})};
     }
+    if(purchase?.status==='shipped'){
+      const {data:existing,error:lookupError}=await admin.from('keeps').select('published_project').eq('id',body.keepId).eq('owner_id',user.id).maybeSingle();
+      if(lookupError||!existing)return fail('Your existing Keep could not be found.',404);
+      const previous=manifestSchema.safeParse(existing.published_project);
+      if(!previous.success)return fail('Your current Keep needs assistance before editing.',409);
+      project.cardEngraving=previous.data.cardEngraving;
+      project.cardEngravingLayout=previous.data.cardEngravingLayout;
+      project.engraveOpeningMessage=previous.data.engraveOpeningMessage;
+    }
     const voices=project.voiceMode==='together'?Math.max(2,project.contributors?.length??2):1;
     const order=project.keepOrder;
     if(order?.pricingVersion==='2026-12-02'){
@@ -153,8 +177,8 @@ Deno.serve(async(req:Request)=>{
     const {data:signed,error:signError}=await client.storage.from('keep-media').createSignedUrls(paths,60);
     if(signError||!signed||signed.some(s=>s.error||!s.signedUrl)) return fail('A memory has not finished uploading. Please try publishing again.',409);
     // RLS checks ownership for both insert and update. Never replace recipient_token.
-    const {data,error}=await client.from('keeps').upsert({id:body.keepId,owner_id:user.id,recipient_name:project.recipientName,occasion:project.occasion,status:'ready',published_project:project,message_paragraphs:project.messageParagraphs,music_mood:project.musicMood,caption_style:project.captionStyle,visual_style:project.visualStyle,published_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'id'}).select('id,recipient_token').single();
-    if(error) return fail('This Keep could not be published to your account. Please try again.',403);
+    const {data,error}=purchase?.status==='shipped' ? await admin.rpc('keep_publish_recipient_edit',{p_keep:body.keepId,p_owner:user.id,p_project:project}) : await client.from('keeps').upsert({id:body.keepId,owner_id:user.id,recipient_name:project.recipientName,occasion:project.occasion,status:'ready',published_project:project,message_paragraphs:project.messageParagraphs,music_mood:project.musicMood,caption_style:project.captionStyle,visual_style:project.visualStyle,published_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'id'}).select('id,recipient_token').single();
+    if(error) return fail(purchase?.status==='shipped'?'Your recipient’s approval is required and must still be within the 24-hour edit window. Your existing Keep is safe.':'This Keep could not be published to your account. Please try again.',403);
     // The fully verified online Keep is ready. An existing opt-in notification
     // should not depend on an MP4 or block publishing if email is unavailable.
     if(project.voiceMode==='together'){

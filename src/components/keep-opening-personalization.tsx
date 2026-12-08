@@ -15,6 +15,7 @@ type Props = {
   project: KeepProject;
   onUpdate: (updates: Partial<OpeningFields>) => void;
   disabled?: boolean;
+  digitalOnly?: boolean;
   onUpgradeToSignature?: () => void;
   beforeUpgrade?: () => Promise<void>;
 };
@@ -27,7 +28,7 @@ function fingerprint(project: KeepProject): string {
 }
 
 /** The chosen message is identical in the first-play reveal and the card preview. */
-export function KeepOpeningPersonalization({ project, onUpdate, disabled, beforeUpgrade, onUpgradeToSignature }: Props) {
+export function KeepOpeningPersonalization({ project, onUpdate, disabled, beforeUpgrade, onUpgradeToSignature, digitalOnly=false }: Props) {
   const tier=activeTier(project.keepOrder);
   const basic=tier==="basic";
   const locked = basic || !!disabled;
@@ -37,7 +38,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
   const engraved = !basic && selected && !!project.engraveOpeningMessage;
   const choose = (message: string) => !locked && onUpdate({
     openingMessage: message,
-    engraveOpeningMessage: !basic && !!message.trim() && (!selected || engraved),
+    engraveOpeningMessage: digitalOnly ? !!project.engraveOpeningMessage : !basic && !!message.trim() && (!selected || engraved),
   });
   const layout = engravingLayout(basic ? undefined : project.cardEngravingLayout);
   const values = engravingValues(basic ? [] : project.cardEngraving, layout);
@@ -61,7 +62,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
   const hasTranscript = project.messageParagraphs.map(p => p.trim()).filter(Boolean).join("\n\n").length >= 40;
 
   return <>
-    {basic && <aside aria-label="Signature upgrade" className="mb-5 rounded-[14px] border border-[#D9D2C9] bg-[#FFFDFC] p-4">
+    {basic && !digitalOnly && <aside aria-label="Signature upgrade" className="mb-5 rounded-[14px] border border-[#D9D2C9] bg-[#FFFDFC] p-4">
       <p className="text-sm font-semibold text-[#494038]">This step is not included in Basic.</p>
       <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Upgrade to Signature to personalize your opening line, closing line, and Keep card.</p>
       <button type="button" disabled={!!disabled || !onUpgradeToSignature} onClick={onUpgradeToSignature} className="keep-premium-action mt-3 min-h-12 w-full text-sm">Upgrade to Signature · {keepMoney(KEEP_TIERS.signature.price - KEEP_TIERS.basic.price)} more</button>
@@ -74,7 +75,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
       recipient={recipient} sender={sender} onChange={closingLine => { if (!locked) onUpdate({ closingLine }); }} disabled={locked} hasTranscript={hasTranscript}
       onGenerate={() => fetchClosingSuggestions(project.recipientName, project.occasion, project.messageParagraphs)} />
     </div>
-    <section id="keep-final-card" className="keep-final-section scroll-mt-[calc(5.25rem+env(safe-area-inset-top))]" aria-labelledby="keep-engraving-preview">
+    {digitalOnly ? <p className="mt-6 rounded-xl border border-border p-4 text-sm leading-6 text-muted-foreground">These edits update the digital Keep only. Your recipient’s physical card and engraving will not change.</p> : <section id="keep-final-card" className="keep-final-section scroll-mt-[calc(5.25rem+env(safe-area-inset-top))]" aria-labelledby="keep-engraving-preview">
       <div className="flex items-center gap-3">
         <span className="keep-final-number" aria-hidden="true">03</span>
         <h2 id="keep-engraving-preview" className="keep-final-heading">Your Keep card</h2>
@@ -129,6 +130,6 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
         <p><strong>Basic cards</strong> feature the Keep logo, tap icon and “Some things are worth keeping.” No personalized engraving.</p>
         {!basic && <p>Your closing line stays in the film.</p>}
       </aside>
-    </section>
+    </section>}
   </>;
 }
