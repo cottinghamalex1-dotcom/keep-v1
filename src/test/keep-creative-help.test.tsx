@@ -85,6 +85,17 @@ describe("contextual creative concierge", () => {
     await waitFor(() => expect(help).toHaveFocus());
     expect(help).toHaveAttribute("aria-expanded", "false");
   });
+  it("puts Keep AI first even when the editor draft is not yet eligible for repair", () => {
+    render(<KeepCreativeHelp stage="editing" trigger="button" repairUnavailableReason="Save this draft before repair." />);
+    fireEvent.click(screen.getByRole("button", {name:"Help"}));
+    const primary = screen.getByRole("button", {name:/Let Keep AI fix my Keep/});
+    expect(primary.nextElementSibling).toHaveTextContent(/How do I|Make it beautiful|Something sounds/);
+    fireEvent.click(primary);
+    expect(screen.getByText("Save this draft before repair.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", {name:/Diagnose & fix my Keep/})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {name:"Contact Keep support"}));
+    expect(screen.getByRole("dialog", {name:"Talk to Keep."})).toBeInTheDocument();
+  });
   it("keeps direct help visible but disabled when help is locked", () => {
     render(<KeepCreativeHelp stage="editing" trigger="button" disabled />);
     const help = screen.getByRole("button", { name: "Help" });

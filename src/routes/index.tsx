@@ -2978,11 +2978,20 @@ function KeepApp() {
     patch(change);
     toast.success("Your recommended finishing touches are ready. Your words and recordings are unchanged.");
   };
+  const repairStage = screen === "editor" || screen === "card";
+  const repairUnavailableReason = !repairStage ? undefined : rec?.demo
+    ? "Open your own Keep rather than a sample to run a private repair."
+    : !cloudSyncAllowed
+      ? "Review the latest saved version of your Keep before running a repair. Your local edits are protected."
+      : !project.active || !project.publicationId || !project.draftOwnerId
+        ? "Save your Keep to your account first. Then reopen Help so Keep AI can safely check, repair, and back up your changes."
+        : undefined;
   const creativeHelp = () => <KeepCreativeHelp
     key={screen} stage={creativeHelpStage(screen)} trigger={screen === "editor" ? "button" : "menu"} mode={project.voiceMode === "together" ? usesRemoteRecording(project) ? "Remote creator" : "Together" : "Solo"}
     disabled={helpLocked || viewingDemo}
     keepId={project.active && autosave.status === "saved" ? project.publicationId : undefined}
-    onRepair={project.active && !!project.publicationId && !rec?.demo && cloudSyncAllowed && ["editor","card"].includes(screen) ? diagnoseAndRepair : undefined}
+    onRepair={repairStage && !repairUnavailableReason ? diagnoseAndRepair : undefined}
+    repairUnavailableReason={repairUnavailableReason}
     stepKey={screen === "interview" ? q : screen}
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
     question={project.interviewQuestion} occasion={project.occasion}
