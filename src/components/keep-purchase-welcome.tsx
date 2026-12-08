@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Mail, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { qaAccountUrl } from "@/lib/keep-qa-origin";
 import { readPurchaseStart } from "@/lib/keep-purchase-start";
 import type { KeepSession } from "@/lib/keep-cloud";
 
@@ -31,7 +32,7 @@ export function KeepPurchaseWelcome({receipt,api,onAuthenticated,initialEmail=""
  const [now,setNow]=useState(()=>Date.now());
  useEffect(()=>{if(resendAt<=Date.now())return;const timer=window.setInterval(()=>{const t=Date.now();setNow(t);if(t>=resendAt)window.clearInterval(timer);},1000);return()=>window.clearInterval(timer);},[resendAt]);
  const seconds=Math.max(0,Math.ceil((resendAt-now)/1000));
- const redirect=()=>window.location.origin+(receipt?"/app?payment=success&session_id="+encodeURIComponent(receipt):"/app");
+ const redirect=()=>qaAccountUrl(receipt);
  const cleanEmail=()=>email.trim().toLowerCase();
  const coolDown=()=>{setNow(Date.now());setResendAt(Date.now()+60000);};
  const finish=(result:any)=>{

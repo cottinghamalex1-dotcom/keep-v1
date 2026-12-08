@@ -1,3 +1,4 @@
+import { qaAccountUrl } from "@/lib/keep-qa-origin";
 import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
@@ -210,7 +211,7 @@ function KeepDashboard() {
     e.preventDefault(); setBusy(true);
     try {
       if (register) {
-        const redirect=purchaseHandoffId?window.location.origin+"/app?payment=success&session_id="+encodeURIComponent(purchaseHandoffId):window.location.origin+"/app";
+        const redirect=qaAccountUrl(purchaseHandoffId);
         const result = await api("/auth/v1/signup?redirect_to="+encodeURIComponent(redirect), { method: "POST", body: JSON.stringify({ email, password, data: { display_name: name } }) });
         if (result.access_token) {
           const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };

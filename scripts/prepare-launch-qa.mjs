@@ -5,7 +5,9 @@ const qaBranch="keep-launch-qa-app";
 if(process.env.VERCEL_ENV!=="preview" || process.env.VERCEL_GIT_COMMIT_REF!==qaBranch) throw new Error("Launch QA must build only on its assigned preview branch.");
 const host=process.env.VERCEL_URL;
 if(!host || !/^keep-v1-[a-z0-9-]+-keep23\.vercel\.app$/.test(host) || ["keep-v1-keep23.vercel.app","keep-v1-git-main-keep23.vercel.app"].includes(host)) throw new Error("Missing isolated preview URL.");
-const origin="https://"+host;
+// Vercel deployment URLs are immutable snapshots. Generated customer-facing
+// links must use the branch alias so they resolve to the newest QA build.
+const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
 const prodRef="lwkzhpwugtosbidxvdcr";
 const qaRef="vhpnckeagwgbyvvzyjla";
 const prodKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";

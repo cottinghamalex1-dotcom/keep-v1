@@ -8,10 +8,11 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { KEEP_QA_ORIGIN, qaAccountUrl } from "@/lib/keep-qa-origin";
 import { Toaster } from "@/components/ui/sonner";
 
 function NotFoundComponent() {
@@ -106,6 +107,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 });
 
 function RootShell({ children }: { children: ReactNode }) {
+  // Do not force a navigation: unsaved edits and sessions are origin-bound.
+  // Give testers an explicit way to open the current sandbox in a new tab.
+  const [snapshot, setSnapshot] = useState(false);
+  useEffect(() => { setSnapshot(window.location.origin !== KEEP_QA_ORIGIN); }, []);
   return (
     <html lang="en">
       <head>
@@ -113,7 +118,7 @@ function RootShell({ children }: { children: ReactNode }) {
         <meta httpEquiv="Content-Security-Policy" content="connect-src 'self' https://vhpnckeagwgbyvvzyjla.supabase.co wss://vhpnckeagwgbyvvzyjla.supabase.co; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'" />
       </head>
       <body>
-        <div role="status" style={{position:"fixed",top:0,left:0,right:0,zIndex:2147483647,pointerEvents:"none",background:"#1d4971",color:"white",textAlign:"center",fontSize:10,fontWeight:700,padding:"2px 6px"}}>KEEP — LAUNCH TESTING · SIMULATED ORDERS ONLY</div>
+        <div role="status" style={{position:"fixed",top:0,left:0,right:0,zIndex:2147483647,pointerEvents:"none",background:"#1d4971",color:"white",textAlign:"center",fontSize:10,fontWeight:700,padding:"2px 6px"}}>KEEP — LAUNCH TESTING · SIMULATED ORDERS ONLY{snapshot && <a href={qaAccountUrl()} target="_blank" rel="noopener noreferrer" style={{pointerEvents:"auto", textDecoration:"underline", marginLeft:6}}>Open latest sandbox</a>}</div>
         {children}
         <Scripts />
       </body>
