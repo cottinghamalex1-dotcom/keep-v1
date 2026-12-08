@@ -288,7 +288,7 @@ describe("editor final quality scan", () => {
     );
     const approve = await screen.findByRole(
       "button",
-      { name: "Save & approve" },
+      { name: "Save changes & continue" },
       { timeout: 3000 },
     );
     expect(onContinue).not.toHaveBeenCalled();
@@ -313,7 +313,7 @@ describe("editor final quality scan", () => {
       />,
     );
     const review = await screen.findByRole("button", { name: "Review photos" }, { timeout: 3000 });
-    expect(screen.getByRole("button", { name: "Keep my choices & continue" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Continue to final touches" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Check again" })).toBeEnabled();
     fireEvent.click(review);
     expect(onReview).toHaveBeenCalledWith(
@@ -395,8 +395,68 @@ describe("mobile voice quality recovery", () => {
     const { issues } = await scan(fixture(), {
       audio: async (url, signal, mood) => (mood ? probes.audio(url, signal, mood) : result),
     });
-    expect(issues).toEqual([expect.objectContaining({ id: "voice-analysis" })]);
-    expect(issues.some((i) => i.blocking)).toBe(false);
+    expect(issues).toEqual([]);
+    const { issues: diagnosticIssues } = await scan(fixture(), {
+      audio: async (url, signal, mood) => (mood ? probes.audio(url, signal, mood) : result),
+    }, { reportUnverifiedVoiceLevels: true });
+    expect(diagnosticIssues).toEqual([expect.objectContaining({ id: "voice-analysis" })]);
+    const wrongClock = fixture();
+    wrongClock.finalVoiceRecording!.durationSec = 8;
+    expect((await scan(wrongClock, {
+      audio: async (url, signal, mood) => (mood ? probes.audio(url, signal, mood) : result),
+    })).issues).toContainEqual(expect.objectContaining({ id: "voice-clock", blocking: true }));
+  });
+
+  it("opens final touches automatically for Crew's playable voice without a level analysis warning", async () => {
+    vi.spyOn(browserQualityProbes, "media").mockImplementation(probes.media);
+    vi.spyOn(browserQualityProbes, "audio").mockImplementation(async (url, signal, mood) =>
+      mood ? probes.audio(url, signal, mood) : { duration: 90, rms: 0, quietRms: 0, clipped: false, levelsUnverified: true });
+    const project = fixture();
+    project.finalVoiceRecording!.durationSec = 90;
+    project.captionStyle = "None";
+    const onContinue = vi.fn();
+    function Flow() {
+      const [ready, setReady] = useState(false);
+      return ready ? <h1>Final touches</h1> : <KeepEditorQualityDialog
+        getProject={() => project} captionFailed={false} groupValid onClose={() => {}}
+        onReview={() => {}} onContinue={() => { onContinue(); setReady(true); }} onFix={async () => false} />;
+    }
+    render(<Flow />);
+    expect(await screen.findByRole("heading", { name: "Final touches" }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByText("Your voice is available")).not.toBeInTheDocument();
+    expect(onContinue).toHaveBeenCalledOnce();
+  });
+
+  it("explains a temporarily blocked continuation and retries without changing the recording", async () => {
+    vi.spyOn(browserQualityProbes, "media").mockImplementation(probes.media);
+    vi.spyOn(browserQualityProbes, "audio").mockImplementation(probes.audio);
+    const project = fixture();
+    const onContinue = vi.fn().mockReturnValueOnce("Captions are still syncing. Wait for them to finish, then continue.").mockReturnValue(undefined);
+    render(<KeepEditorQualityDialog getProject={() => project} captionFailed={false} groupValid
+      onClose={() => {}} onReview={() => {}} onContinue={onContinue} onFix={async () => false} />);
+    expect(await screen.findByRole("alert", {}, { timeout: 3000 })).toHaveTextContent("Captions are still syncing");
+    expect(onContinue).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Continue to final touches" }));
+    expect(onContinue).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(project.finalVoiceRecording?.audioId).toBe("voice");
+  });
+
+  it("allows an optional measured voice suggestion to be skipped and uses a premium accessible player", async () => {
+    vi.spyOn(browserQualityProbes, "media").mockImplementation(probes.media);
+    vi.spyOn(browserQualityProbes, "audio").mockImplementation(async (url, signal, mood) =>
+      mood ? probes.audio(url, signal, mood) : { duration: 12, rms: 0.2, quietRms: 0.1, clipped: true });
+    const project = fixture();
+    const onContinue = vi.fn();
+    render(<KeepEditorQualityDialog getProject={() => project} captionFailed={false} groupValid
+      onClose={() => {}} onReview={() => {}} onContinue={onContinue} onFix={async () => false} />);
+    const player = await screen.findByRole("region", { name: "Your saved voice" }, { timeout: 3000 });
+    expect(player).toHaveClass("keep-answer-player--quality");
+    expect(within(player).getByRole("button", { name: "Play saved voice" })).toBeEnabled();
+    expect(within(player).getByRole("slider", { name: "Saved voice playback position" })).toHaveAttribute("max", "12");
+    expect(player.querySelector("audio")).not.toHaveAttribute("controls");
+    fireEvent.click(screen.getByRole("button", { name: "Continue to final touches" }));
+    expect(onContinue).toHaveBeenCalledOnce();
   });
 
   it("allows confirmation only after real playback when automated checks are inconclusive", async () => {
@@ -423,7 +483,7 @@ describe("mobile voice quality recovery", () => {
       { name: "I listened — my voice sounds good" },
       { timeout: 3000 },
     );
-    const continueButton = screen.getByRole("button", { name: "Keep my choices & continue" });
+    const continueButton = screen.getByRole("button", { name: "Continue to final touches" });
     expect(acknowledge).toBeDisabled();
     expect(continueButton).toBeDisabled();
     const audio = screen.getByLabelText("Listen to your saved voice") as HTMLAudioElement;

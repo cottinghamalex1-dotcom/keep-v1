@@ -309,6 +309,9 @@ export async function checkEditorQuality(
     onStep: (step: number) => void;
     captionFailed?: boolean;
     groupValid?: boolean;
+    /** An explicit audio diagnosis can report unavailable analysis; the final
+     * touches gate must not present it as a quality defect. */
+    reportUnverifiedVoiceLevels?: boolean;
     probes?: QualityProbes;
   },
 ): Promise<QualityIssue[]> {
@@ -641,13 +644,16 @@ export async function checkEditorQuality(
           blocking: true,
           fix: "restore",
         });
-      if (voice.levelsUnverified)
+      // Native playback verified the actual recording used by Preview.
+      // Unsupported waveform analysis is not a defect in the customer's film.
+      // Keep checking its clock, captions, and other settings, but don't ask
+      // the creator to repair or acknowledge unavailable level measurements.
+      if (voice.levelsUnverified && options.reportUnverifiedVoiceLevels)
         add({
           id: "voice-analysis",
           category: "Voice",
-          title: "Your voice is available",
-          detail:
-            "Your browser could open the recording, but couldn't measure its sound levels. Listen below if you'd like; you can continue if it sounds good.",
+          title: "Your voice can play; sound levels couldn't be measured",
+          detail: "The browser could open the saved recording but could not measure its levels.",
         });
       if (!voice.levelsUnverified && !mix.voiceMuted && voiceVolume > 0) {
         if (voice.rms < 0.003)
