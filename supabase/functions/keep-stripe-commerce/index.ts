@@ -1,3 +1,4 @@
+import { createCardAdditionHandlers } from "./card-additions.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 
 /**
@@ -12,20 +13,20 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const LEGACY_STRIPE_WEBHOOK_SECRET = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
+const SANDBOX_PROJECT = SUPABASE_URL.replace(/\/$/,"") === "https://vhpnckeagwgbyvvzyjla.supabase.co";
+const SANDBOX_KEY = /^rk_test_/.test(STRIPE_SECRET_KEY);
+const LEGACY_STRIPE_WEBHOOK_SECRET = SANDBOX_PROJECT && SANDBOX_KEY ? Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "" : "";
 // Fail closed. Test purchases require an explicit opt-in and a Stripe test-mode key.
 // Live customer collection additionally requires a separate production enable flag.
 const CATALOG_VERSION = "2026-12-02";
-const CHECKOUT_ENABLED = Deno.env.get("KEEP_STRIPE_CHECKOUT_ENABLED") === "true";
-const ALLOW_LIVE_CHARGES = Deno.env.get("KEEP_ALLOW_LIVE_STRIPE_CHARGES") === "true";
-const SITE_URL = "https://app.mykeepcard.com";
+const qaOrigin=(()=>{try {const u=new URL("https://keep-v1-3s1lopd1u-keep23.vercel.app");return u.protocol==="https:" && u.hostname.endsWith(".vercel.app") && u.hostname !== "keep-v1.vercel.app" && u.hostname !== "keep-v1-keep23.vercel.app" && u.pathname==="/" && !u.search && !u.hash && !u.username && !u.password ? u.origin : "";} catch{return "";}})();
+const SITE_URL = qaOrigin || "https://keep-launch-testing.invalid";
+const CHECKOUT_ENABLED = SANDBOX_PROJECT && SANDBOX_KEY && !!qaOrigin;
 // Canonical storefront URL; keep legacy origins permitted during migration.
-const MARKETING_URL = "https://mykeepcard.com/shop";
-const marketingOrigin = (() => {
-  try { const parsed = new URL(MARKETING_URL); return parsed.protocol === "https:" ? parsed.origin : ""; }
-  catch { return ""; }
-})();
-const allow = new Set([SITE_URL, "https://keep-v1.vercel.app", "https://keep-official-review-nov9.candypesto.chatgpt.site", "https://keep-v1-keep23.vercel.app", "http://localhost:3000", "http://localhost:5173", ...(marketingOrigin ? [marketingOrigin] : [])]);
+const MARKETING_URL = SITE_URL + "/shop";
+
+// Exact, verified launch-testing deployment and stable QA branch alias; never allow arbitrary Vercel origins.
+const allow = new Set(qaOrigin ? [qaOrigin,"https://keep-v1-5nxiarcs1-keep23.vercel.app","https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app","https://keep-v1-gwio2nr0u-keep23.vercel.app","https://keep-v1-5jfuyj7z3-keep23.vercel.app","https://keep-v1-p0o3tx770-keep23.vercel.app","https://keep-v1-lydcvlfyi-keep23.vercel.app","https://keep-v1-ljr54i1s0-keep23.vercel.app"] : []);
 const allowedOrigin = (req: Request) => {
   const origin = req.headers.get("origin") ?? "";
   return allow.has(origin) ? origin : SITE_URL;
@@ -38,34 +39,18 @@ const headers = (req: Request) => ({
   "Cache-Control": "no-store",
 });
 const reply = (req: Request, data: unknown, status = 200) => Response.json(data, { status, headers: headers(req) });
-const admin = SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY
+const admin = SANDBOX_PROJECT && SANDBOX_KEY && SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
   : null;
-async function webhookSecret(){
-  if(!admin)return "";
-  const {data,error}=await admin.rpc("keep_stripe_webhook_secret");
-  if(error)throw new Error("Webhook configuration could not be read.");
-  return typeof data==="string"&&data.startsWith("whsec_")?data:LEGACY_STRIPE_WEBHOOK_SECRET;
-}
+async function webhookSecret(){return admin && LEGACY_STRIPE_WEBHOOK_SECRET.startsWith("whsec_") ? LEGACY_STRIPE_WEBHOOK_SECRET : "";}
 const uuid = (v: unknown): v is string => typeof v === "string" &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const nonnegative = (v: unknown) => Number.isSafeInteger(v) && Number(v) >= 0;
-const livePrices = {
-  basic: "price_1Ud7cMB5i8TaAgYDiHS6FTDB",
-  signature: "price_1UbLcIB5i8TaAgYDZIWzpiYJ",
-  voice: "price_1Ud7cOB5i8TaAgYDrZlbxBwO",
-  engraving: "price_1UdXxJB5i8TaAgYD3ZjOqS9Z",
-  logoCard: "price_1Uc7dXB5i8TaAgYDPQCWADAu",
-  engravedCard: "price_1Ud7crB5i8TaAgYDT1qDTuB3",
-  signatureDuo: "price_1UdXxLB5i8TaAgYD4EQywoeq",
-  signatureFamilyThree: "price_1UdXxMB5i8TaAgYDN8UCbGIj",
-  signatureFive: "price_1UdXxOB5i8TaAgYDLQ2zCBAg",
-  signatureBundleExtra: "price_1UdY2eB5i8TaAgYDhz6dcGI5",
-};
+const livePrices = { basic:"", signature:"", voice:"", engraving:"", logoCard:"", engravedCard:"", signatureDuo:"", signatureFamilyThree:"", signatureFive:"", signatureBundleExtra:"" };
 const legacyPriceValues = { basic: 7900, signature: 9900, voice: 1900, engraving: 1900, logoCard: 3900, engravedCard: 4900, signatureDuo: 13900, signatureFamilyThree: 17900, signatureFive: 24900, signatureBundleExtra: 4000 } as const;
 const decemberPrices = {
- basic:"price_1UiGPiB5i8TaAgYDYki3XVJO", signature:"price_1UiGPsB5i8TaAgYDydsMhGrm", deluxe:"price_1UiGPsB5i8TaAgYDswogaQgP",
- logoCard:"price_1Uc7dXB5i8TaAgYDPQCWADAu", engravedCard:"price_1UiGPtB5i8TaAgYD97PGP5rN",
+ basic:"price_1UjVH0PmGrOBZPHwgGzP8hld", signature:"price_1UjVH0PmGrOBZPHwUDVLthKV", deluxe:"price_1UjVH0PmGrOBZPHw72JOPc6e",
+ logoCard:"price_1UjVGzPmGrOBZPHwi8XqcIsA", engravedCard:"price_1UjVGzPmGrOBZPHwOpQVG7LO",
 } as const;
 const decemberValues={basic:4900,signature:7900,deluxe:12900,logoCard:3900,engravedCard:3900} as const;
 type LegacyPriceKey = keyof typeof livePrices;
@@ -79,22 +64,7 @@ type Cart = {
   engravingUpgrade: boolean;
 };
 function prices(version?:string) {
-  if(version===CATALOG_VERSION){
-    const test=/^[sr]k_test_/.test(STRIPE_SECRET_KEY);
-    return Object.fromEntries(Object.entries(decemberPrices).map(([key,id])=>[key,Deno.env.get("STRIPE_PRICE_"+key.toUpperCase()+"_20261202")||(test?"":id)])) as Record<PriceKey,string>;
-  }
-  // A test API key must NEVER reuse live price IDs. Explicit test prices are required.
-  const test = /^[sr]k_test_/.test(STRIPE_SECRET_KEY);
-  const names: Record<LegacyPriceKey, string> = {
-    basic: "STRIPE_PRICE_BASIC", signature: "STRIPE_PRICE_SIGNATURE",
-    voice: "STRIPE_PRICE_EXTRA_VOICE", engraving: "STRIPE_PRICE_BASIC_ENGRAVING",
-    logoCard: "STRIPE_PRICE_EXTRA_CARD", engravedCard: "STRIPE_PRICE_EXTRA_ENGRAVED_CARD",
-    signatureDuo: "STRIPE_PRICE_SIGNATURE_DUO", signatureFamilyThree: "STRIPE_PRICE_SIGNATURE_FAMILY_THREE",
-    signatureFive: "STRIPE_PRICE_SIGNATURE_FIVE", signatureBundleExtra: "STRIPE_PRICE_SIGNATURE_BUNDLE_EXTRA",
-  };
-  return Object.fromEntries((Object.keys(livePrices) as LegacyPriceKey[]).map(k => [
-    k, Deno.env.get(names[k]) || (test ? "" : livePrices[k]),
-  ])) as Record<PriceKey, string>;
+  return (version===CATALOG_VERSION ? {...decemberPrices} : {}) as Record<PriceKey,string>;
 }
 function cartFrom(value: Record<string, unknown>, version=CATALOG_VERSION): Cart | null {
   const tier = value.tier;
@@ -145,7 +115,7 @@ function subtotal(cart: Cart) {
   return cartItems(cart).reduce((total, item) => total + (cart.version===CATALOG_VERSION ? decemberValues[item.key as keyof typeof decemberValues] : legacyPriceValues[item.key as LegacyPriceKey]) * item.quantity, 0);
 }
 async function stripe(path: string, init: RequestInit = {}) {
-  if (!/^[sr]k_(test|live)_/.test(STRIPE_SECRET_KEY)) throw new Error("Stripe checkout is not yet configured.");
+  if (!SANDBOX_PROJECT || !SANDBOX_KEY) throw new Error("QA Stripe only.");
   const res = await fetch("https://api.stripe.com/v1" + path, {
     ...init, headers: { Authorization: "Bearer " + STRIPE_SECRET_KEY, ...(init.headers ?? {}) },
   });
@@ -161,10 +131,9 @@ async function signedInUser(req: Request) {
 }
 async function createCheckout(req: Request, body: Record<string, unknown>) {
   if (!admin) return reply(req, { error: "Checkout service unavailable." }, 503);
-  if (!CHECKOUT_ENABLED || !(await webhookSecret()) || Deno.env.get("KEEP_STRIPE_TAX_VERIFIED") !== "true" || (/^[sr]k_live_/.test(STRIPE_SECRET_KEY) && !ALLOW_LIVE_CHARGES))
+  if (!CHECKOUT_ENABLED || !(await webhookSecret()))
     return reply(req, { error: "Secure checkout is not enabled for this environment." }, 503);
-  if (!/^[sr]k_(test|live)_/.test(STRIPE_SECRET_KEY)) return reply(req, { error: "Secure checkout is being finalized." }, 503);
-  if(!STRIPE_SECRET_KEY.includes("_live_"))return reply(req,{error:"Test payments must use an isolated test database."},503);
+  if(!SANDBOX_PROJECT||!SANDBOX_KEY)return reply(req,{error:"QA Stripe only."},503);
   const cart = cartFrom(body);
   if (!cart) return reply(req, { error: "Please review your package, voices and card quantities." }, 400);
   const configured = prices(cart.version);
@@ -172,21 +141,34 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
   if (items.some(item => !configured[item.key])) return reply(req, { error: "Stripe price configuration is incomplete." }, 503);
   for (const item of items) {
     const price=await stripe("/prices/"+encodeURIComponent(configured[item.key]));
-    if(!price.active||price.unit_amount!==decemberValues[item.key as keyof typeof decemberValues]||price.currency!=="usd"||price.tax_behavior!=="exclusive"||price.livemode!==true)return reply(req,{error:"Current pricing is unavailable."},503);
+    if(!price.active||price.unit_amount!==decemberValues[item.key as keyof typeof decemberValues]||price.currency!=="usd"||price.tax_behavior!=="exclusive"||price.livemode!==false)return reply(req,{error:"Current pricing is unavailable."},503);
   }
   const user = await signedInUser(req);
   const form = new URLSearchParams();
   form.set("mode", "payment");
-  form.set("integration_identifier","keep-checkout-nwacpzvf");
+  // Isolated sandbox checkout; production integration identifier is not reused.
   form.set("customer_creation", "always");
-  form.set("automatic_tax[enabled]", "true");
+  form.set("automatic_tax[enabled]", "false"); // Pre-tax QA only; state registration pending.
   form.set("billing_address_collection", "auto");
   form.set("shipping_address_collection[allowed_countries][0]", "US");
   form.set("shipping_options[0][shipping_rate_data][type]", "fixed_amount");
   form.set("shipping_options[0][shipping_rate_data][fixed_amount][amount]", "0");
   form.set("shipping_options[0][shipping_rate_data][fixed_amount][currency]", "usd");
   form.set("shipping_options[0][shipping_rate_data][display_name]", "Standard U.S. shipping — included");
-  form.set("allow_promotion_codes", "true"); // Stripe validates customer-entered codes against eligible products.
+  const promoInput=typeof body.promoCode==="string"?body.promoCode.trim():"";
+  if(promoInput){
+    if(!/^[a-zA-Z0-9_-]{1,80}$/.test(promoInput))return reply(req,{error:"Enter a valid promotion code."},400);
+    let found:any;
+    try{found=await stripe("/promotion_codes?active=true&limit=100&code="+encodeURIComponent(promoInput));}
+    catch{return reply(req,{error:"We couldn't validate this code here. You can enter it on Stripe checkout instead.",promoUnavailable:true},503);}
+    const matching=(found.data??[]).filter((p:any)=>p.active===true&&String(p.code).toLowerCase()===promoInput.toLowerCase());
+    const eligible=matching.filter((p:any)=>!p.customer&&!p.customer_account);
+    const selected=eligible.length===1?eligible[0]:null;
+    if(!selected)return reply(req,{error:"This code isn't available for this guest checkout. Check the code or enter it on Stripe.",promoUnavailable:true},400);
+    form.set("discounts[0][promotion_code]",selected.id);
+  }else{
+    form.set("allow_promotion_codes","true"); // Stripe allows entry for shoppers who skip the storefront field.
+  }
   form.set("success_url", SITE_URL + (body.source === "editor" ? "/?resume=1&payment=success" : "/app?payment=success") + "&session_id={CHECKOUT_SESSION_ID}");
   form.set("cancel_url", body.source === "editor" ? SITE_URL + "/?resume=1&payment=cancelled" : MARKETING_URL);
   if (user?.email && user.email_confirmed_at) form.set("customer_email", user.email);
@@ -196,7 +178,7 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
     form.set("line_items[" + i + "][quantity]", String(quantity));
   });
   const metadata: Record<string, string> = {
-    keep_source: "keep-v1", pricing_version: CATALOG_VERSION,
+    keep_source: "keep-launch-testing", pricing_version: CATALOG_VERSION,
     tier: cart.tier, voice_count: String(cart.voiceCount),
     extra_cards: String(cart.extraCards), extra_card_style: cart.extraCardStyle,
     engraving_upgrade: String(cart.engravingUpgrade),
@@ -205,21 +187,22 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
   Object.entries(metadata).forEach(([key, value]) => {form.set("metadata[" + key + "]", value);form.set("payment_intent_data[metadata][" + key + "]", value);});
   const checkoutId = uuid(body.checkoutIntentId) ? body.checkoutIntentId : crypto.randomUUID();
   // Retries with the same intent do not create extra checkout sessions.
-  const session = await stripe("/checkout/sessions", {
+  let session:any;
+  try{session = await stripe("/checkout/sessions", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", "Idempotency-Key": "keep-" + checkoutId },
     body: form.toString(),
-  });
-  if (!session.url || !/^https:\/\/checkout\.stripe\.com\//.test(session.url))
+  });}catch(e){if(promoInput)return reply(req,{error:"This promotion cannot be applied to your current package. Check its terms or enter it at payment.",promoUnavailable:true},400);throw e;}
+  if (session.livemode!==false || !session.id?.startsWith("cs_test_") || !session.url || !/^https:\/\/checkout\.stripe\.com\//.test(session.url))
     return reply(req, { error: "Stripe did not return a secure checkout address." }, 502);
-  return reply(req, { url: session.url, sessionId: session.id, estimatedSubtotalCents: subtotal(cart) });
+  return reply(req, { url: session.url, sessionId: session.id, estimatedSubtotalCents: subtotal(cart), discountCents:Number(session.total_details?.amount_discount??0),estimatedTotalCents:Number(session.amount_total),promoCode:promoInput||null });
 }
 async function validatedPaidSession(sessionId: string) {
-  if (!/^cs_(test_|live_)[A-Za-z0-9]+$/.test(sessionId)) throw new Error("Invalid Stripe session.");
+  if (!/^cs_test_[A-Za-z0-9]+$/.test(sessionId)) throw new Error("Invalid Stripe session.");
   const session = await stripe("/checkout/sessions/" + encodeURIComponent(sessionId));
-  if(session.livemode!==STRIPE_SECRET_KEY.includes("_live_") || !session.livemode) return null;
+  if(session.livemode!==false || !session.id?.startsWith("cs_test_")) return null;
   if (session.payment_status !== "paid" || session.mode !== "payment" ||
-      session.metadata?.keep_source !== "keep-v1") return null;
+      session.metadata?.keep_source !== "keep-launch-testing") return null;
   const metadata = session.metadata ?? {};
   if(metadata.pricing_version!==CATALOG_VERSION || session.payment_link || metadata.checkout_kind==="payment_link") return null;
   const version=metadata.pricing_version===CATALOG_VERSION?CATALOG_VERSION:"2026-11-19";
@@ -315,19 +298,21 @@ async function reserveVerifiedKeep(req: Request, body: Record<string, unknown>) 
 // Current-catalog upgrades have their own attempt and payment identity so
 // Basic -> Signature -> Deluxe can settle without creating a second base order.
 const upgradePrices:Record<string,{price:string;amount:number}> = {
- "basic:signature":{price:"price_1UiGPrB5i8TaAgYDVy12kIwp",amount:3000},
- "signature:deluxe":{price:"price_1UiGWoB5i8TaAgYDKfdmClp6",amount:5000},
- "basic:deluxe":{price:"price_1UiGWpB5i8TaAgYDY8ahgH0D",amount:8000},
+ "basic:signature":{price:"price_1UjVGzPmGrOBZPHwLIG3WhhV",amount:3000},
+ "signature:deluxe":{price:"price_1UjVH0PmGrOBZPHwS7GWxRVx",amount:5000},
+ "basic:deluxe":{price:"price_1UjVGzPmGrOBZPHwiWyZzx6q",amount:8000},
 };
 function upgradePrice(from:string,to:string){
  const key=from+":"+to;const config=upgradePrices[key];if(!config)return null;
- return {...config,price:Deno.env.get("STRIPE_PRICE_"+from.toUpperCase()+"_"+to.toUpperCase()+"_20261202")||(/^[sr]k_test_/.test(STRIPE_SECRET_KEY)?"":config.price)};
+ return config;
 }
 async function reconcileTierUpgrade(sessionId:string,failed=false){
  if(!admin)return;
+ if(!/^cs_test_[A-Za-z0-9]+$/.test(sessionId))return;
  const session=await stripe("/checkout/sessions/"+encodeURIComponent(sessionId));
+ if(session.livemode!==false)return;
  const meta=session.metadata??{};
- if(meta.keep_action!=="tier_upgrade"||!uuid(meta.attempt_id))return;
+ if(meta.keep_action!=="qa_tier_upgrade"||!uuid(meta.attempt_id))return;
  const {data:a,error}=await admin.from("keep_tier_upgrades").select("*").eq("id",meta.attempt_id).maybeSingle();
  if(error||!a||a.purchase_id!==meta.purchase_id||(a.stripe_session_id&&a.stripe_session_id!==session.id))throw new Error("Upgrade identity mismatch.");
  if(a.state==="paid")return;
@@ -346,18 +331,18 @@ async function reconcileTierUpgrade(sessionId:string,failed=false){
 async function startTierUpgrade(req:Request,body:Record<string,unknown>){
  const user=await signedInUser(req);
  if(!admin||!user||!uuid(body.keepId)||!isTier(body.target))return reply(req,{error:"Invalid upgrade request."},400);
- if(!STRIPE_SECRET_KEY.includes("_live_")||!CHECKOUT_ENABLED||Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")!=="true"||Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")!=="true"||!(await webhookSecret())||(/^[sr]k_live_/.test(STRIPE_SECRET_KEY)&&!ALLOW_LIVE_CHARGES))
+ if(!SANDBOX_PROJECT||!SANDBOX_KEY||!CHECKOUT_ENABLED||!(await webhookSecret()))
   return reply(req,{error:"Secure upgrades are not yet enabled. Your current package is unchanged."},503);
  const {data:purchase,error}=await admin.from("keep_purchases").select("*").eq("keep_id",body.keepId).eq("owner_id",user.id).maybeSingle();
  if(error||!purchase||purchase.pricing_version!==CATALOG_VERSION||purchase.status!=="reserved")return reply(req,{error:"This purchase is not eligible for an upgrade."},409);
  const expected=upgradePrice(purchase.package_tier,body.target);
  if(!expected?.price)return reply(req,{error:"This upgrade is unavailable."},409);
  const original=await stripe("/checkout/sessions/"+encodeURIComponent(purchase.stripe_checkout_session_id));
- if(original.payment_status!=="paid"||original.payment_intent!==purchase.stripe_payment_intent_id||!original.customer)return reply(req,{error:"The original payment could not be verified."},409);
+ if(original.livemode!==false||!original.id?.startsWith("cs_test_")||original.payment_status!=="paid"||original.payment_intent!==purchase.stripe_payment_intent_id||!original.customer)return reply(req,{error:"The original payment could not be verified."},409);
  const payment=await stripe("/payment_intents/"+encodeURIComponent(purchase.stripe_payment_intent_id)+"?expand[]=latest_charge");
  if(payment.status!=="succeeded"||!payment.latest_charge||payment.latest_charge.amount_refunded>0||payment.latest_charge.disputed)return reply(req,{error:"The original payment is not eligible for an upgrade."},409);
  const price=await stripe("/prices/"+encodeURIComponent(expected.price));
- if(!price.active||price.unit_amount!==expected.amount||price.currency!=="usd"||price.tax_behavior!=="exclusive")return reply(req,{error:"The upgrade price is unavailable."},503);
+ if(!price.active||price.unit_amount!==expected.amount||price.currency!=="usd"||price.tax_behavior!=="exclusive"||price.livemode!==false)return reply(req,{error:"The upgrade price is unavailable."},503);
  const {data:a,error:beginError}=await admin.rpc("keep_tier_upgrade_begin",{p_purchase:purchase.id,p_owner:user.id,p_target:body.target});
  if(beginError||!a)return reply(req,{error:"Another upgrade is awaiting payment or the order is already in fulfillment."},409);
  if(a.stripe_session_id){
@@ -368,12 +353,12 @@ async function startTierUpgrade(req:Request,body:Record<string,unknown>){
  }
  if(Date.now()-Date.parse(a.created_at)>23*3600000)return reply(req,{error:"Your earlier upgrade needs review. Please contact Keep support."},409);
  const back=SITE_URL+"/?resume=1&local="+encodeURIComponent(String(body.keepId));
- const form=new URLSearchParams({mode:"payment",customer:original.customer,success_url:back+"&tier_upgrade=success",cancel_url:back+"&tier_upgrade=cancelled","line_items[0][price]":expected.price,"line_items[0][quantity]":"1","automatic_tax[enabled]":"true","billing_address_collection":"required","customer_update[address]":"auto",integration_identifier:"keep-tier-upgrade-dsjqmgte"});
- const meta={keep_action:"tier_upgrade",purchase_id:purchase.id,attempt_id:a.id};
+ const form=new URLSearchParams({mode:"payment",customer:original.customer,success_url:back+"&tier_upgrade=success",cancel_url:back+"&tier_upgrade=cancelled","line_items[0][price]":expected.price,"line_items[0][quantity]":"1","automatic_tax[enabled]":"false","billing_address_collection":"required","customer_update[address]":"auto"});
+ const meta={keep_action:"qa_tier_upgrade",purchase_id:purchase.id,attempt_id:a.id};
  Object.entries(meta).forEach(([k,v])=>{form.set("metadata["+k+"]",String(v));form.set("payment_intent_data[metadata]["+k+"]",String(v));});
  const checkout=await stripe("/checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"keep-tier-"+a.id},body:form.toString()});
  const {error:attachError}=await admin.from("keep_tier_upgrades").update({stripe_session_id:checkout.id}).eq("id",a.id).eq("state","pending");
- if(attachError||!checkout.url)return reply(req,{error:"Couldn't open checkout. Retry safely."},503);
+ if(attachError||checkout.livemode!==false||!checkout.id?.startsWith("cs_test_")||!checkout.url)return reply(req,{error:"Couldn't open checkout. Retry safely."},503);
  return reply(req,{url:checkout.url});
 }
 async function keepEntitlement(req:Request,body:Record<string,unknown>){
@@ -392,6 +377,7 @@ async function keepEntitlement(req:Request,body:Record<string,unknown>){
  }
  return reply(req,{purchase:data??null});
 }
+const cardAdditions=createCardAdditionHandlers({admin,stripe,signedInUser,reply,webhookSecret,enabled:()=>SANDBOX_PROJECT&&SANDBOX_KEY&&CHECKOUT_ENABLED,live:false,site:"https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app",priceFor:style=>prices(CATALOG_VERSION)[style==="engraved"?"engravedCard":"logoCard"]});
 async function signatureIsValid(raw: string, header: string) {
   const secret=await webhookSecret();
   if (!secret || !header) return false;
@@ -419,22 +405,26 @@ async function receiveWebhook(req: Request) {
   if (!(await signatureIsValid(raw, req.headers.get("stripe-signature") ?? "")))
     return reply(req, { error: "Invalid webhook signature." }, 400);
   const event = JSON.parse(raw);
-  if(event.livemode!==true)return reply(req,{received:true,ignored:true});
-  // Never acknowledge a genuine live payment event that cannot be reconciled.
+  if(event.livemode!==false)return reply(req,{error:"Live events are not accepted in QA."},400);
+  // Never acknowledge a genuine sandbox payment event that cannot be reconciled.
   // Stripe must retry it until the live API credentials are repaired.
-  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created"].includes(event.type)&&!STRIPE_SECRET_KEY.includes("_live_"))
-    return reply(req,{error:"Live Stripe verification is unavailable."},503);
+  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created"].includes(event.type)&&!SANDBOX_KEY)
+    return reply(req,{error:"Sandbox Stripe verification is unavailable."},503);
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const sessionId = event.data?.object?.id;
-    if(event.data?.object?.metadata?.keep_action==="tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
-    if(event.data?.object?.metadata?.keep_source!=="keep-v1")return reply(req,{received:true,ignored:true});
+    if(event.data?.object?.metadata?.keep_action===cardAdditions.action){await cardAdditions.reconcile(sessionId);return reply(req,{received:true});}
+    if(event.data?.object?.metadata?.keep_action==="qa_tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
+    if(event.data?.object?.metadata?.keep_source!=="keep-launch-testing")return reply(req,{received:true,ignored:true});
     const paid = await validatedPaidSession(sessionId);
     if (paid) await recordVerifiedPayment(paid);
-  } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action==="tier_upgrade") {
+  } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action===cardAdditions.action) {
+    await cardAdditions.reconcile(event.data.object.id,event.type==="checkout.session.async_payment_failed");
+  } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action==="qa_tier_upgrade") {
     await reconcileTierUpgrade(event.data.object.id,event.type==="checkout.session.async_payment_failed");
   } else if (["charge.refunded","charge.dispute.created"].includes(event.type)) {
     const paymentIntent = event.data?.object?.payment_intent;
     if (typeof paymentIntent === "string") {
+      await cardAdditions.refund(paymentIntent);
       const {data:base,error:findError}=await admin.from("keep_purchases").select("id").eq("stripe_payment_intent_id",paymentIntent).maybeSingle();
       if(findError)throw findError;
       if(base){const {error:hold}=await admin.from("keep_fulfillment").update({issue_flag:true}).eq("purchase_id",base.id);if(hold)throw hold;}
@@ -449,6 +439,7 @@ async function receiveWebhook(req: Request) {
   return reply(req, { received: true });
 }
 Deno.serve(async req => {
+  if(!SANDBOX_PROJECT || !SANDBOX_KEY)return reply(req,{error:"QA environment not configured."},503);
   if (req.method === "OPTIONS") return new Response(null, { headers: headers(req) });
   if (req.method !== "POST") return reply(req, { error: "Method not allowed." }, 405);
   try {
@@ -457,29 +448,8 @@ Deno.serve(async req => {
     const origin = req.headers.get("origin");
     if (origin && !allow.has(origin)) return reply(req, { error: "Invalid checkout origin." }, 403);
     const body = await req.json();
-    if(body?.action==="launch-probe"){
-      const worker=req.headers.get("x-keep-email-worker")??"";
-      const {data:allowed}=await admin!.rpc("keep_email_verify_worker",{p_token:worker});
-      if(allowed!==true)return reply(req,{error:"Unauthorized."},401);
-      const keyMode=/^[sr]k_live_/.test(STRIPE_SECRET_KEY)?"live":/^[sr]k_test_/.test(STRIPE_SECRET_KEY)?"test":STRIPE_SECRET_KEY?"invalid":"missing";
-      // Independent read-only checks; return only statuses and match booleans to the authenticated worker.
-      async function check(path:string,match:(value:Record<string,unknown>)=>boolean){
-        try{
-          const res=await fetch("https://api.stripe.com/v1"+path,{headers:{Authorization:"Bearer "+STRIPE_SECRET_KEY},signal:AbortSignal.timeout(10000)});
-          if(!res.ok){await res.body?.cancel();return {status:res.status,verified:false};}
-          return {status:res.status,verified:match(await res.json())};
-        }catch{return {status:0,verified:false};}
-      }
-      const checks=keyMode==="live" ? await Promise.all([
-        check("/account",v=>v.id==="acct_1JQdAcB5i8TaAgYD"),
-        check("/prices/"+encodeURIComponent(prices(CATALOG_VERSION).basic),v=>v.active===true&&v.livemode===true&&v.unit_amount===4900&&v.currency==="usd"),
-        check("/checkout/sessions?limit=1",v=>v.object==="list"),
-        check("/payment_intents?limit=1",v=>v.object==="list"),
-        check("/charges?limit=1",v=>v.object==="list"),
-      ]) : null;
-      return reply(req,{keyMode,accountMatches:checks?.[0].verified??false,stripeReadVerified:checks?.[1].verified??false,readChecks:checks?{account:checks[0],price:checks[1],checkout:checks[2],payments:checks[3],charges:checks[4]}:null,webhookConfigured:!!(await webhookSecret()),checkoutEnabled:CHECKOUT_ENABLED,liveChargesEnabled:ALLOW_LIVE_CHARGES,taxVerified:Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",upgradesEnabled:Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")==="true"});
-    }
-    if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&await webhookSecret()&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true"),pricingVersion:CATALOG_VERSION});
+    if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&await webhookSecret()),pricingVersion:CATALOG_VERSION,sandbox:true,taxTestPending:true});
+    if (["card-addition-start","card-addition-status"].includes(body?.action)) return await cardAdditions.handle(req,body);
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
     if (body?.action === "reserve") return await reserveVerifiedKeep(req, body);

@@ -12,16 +12,27 @@ export const keepCheckoutPath = (keepId: string) => "/checkout?keep=" + encodeUR
 
 export const keepProductionPath = (keepId: string) => keepCheckoutPath(keepId) + "&production=1";
 
+export type ProductionShipping = {name:string;address1:string;address2?:string|null;city:string;region:string;postalCode:string;country:string};
 export type ProductionPreview = {
   classification: "internal_test" | "simulated_order" | "published_customer" | "production_approved" | "simulated_approved";
   revision?: string; digest?: string; approved?: boolean;
-  shipping?: {name:string;address1:string;address2?:string;city:string;region:string;postalCode:string;country:string};
+  shipping?: ProductionShipping;
+  pendingAddition?: {quantity:number;state:"pending"|"review";checkoutCreated:boolean}|null;
+  canAddCards?:boolean;cardStyle?:"classic"|"engraved";extraCardUnitCents?:number;maxAdditionalCards?:number;
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
 };
 export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal) {
   const session=await activeKeepSession();
   if(!session)throw new Error("Sign in to review your Keep.");
-  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",signal,cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
+  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",...(signal?{signal}:{}),cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
+}
+export async function updateProductionShipping(keepId:string,shipping:ProductionShipping,expectedShipping:ProductionShipping){
+  const session=await activeKeepSession();if(!session)throw new Error("Sign in to update delivery.");
+  return keepCommerceRequest<{updated:boolean}>("/functions/v1/keep-production",session,{method:"POST",body:JSON.stringify({action:"update-shipping",keepId,shipping,expectedShipping}),cache:"no-store"});
+}
+export async function productionCardCheckout(keepId:string,action:"card-addition-start"|"card-addition-status",options:{quantity?:number;cancel?:boolean}={}){
+  const session=await activeKeepSession();if(!session)throw new Error("Sign in to update your cards.");
+  return keepCommerceRequest<{url?:string;refresh?:boolean;pending?:boolean;state?:string}>("/functions/v1/keep-stripe-commerce",session,{method:"POST",cache:"no-store",body:JSON.stringify({action,keepId,...options})});
 }
 export type CheckoutKeep = {
   id: string;

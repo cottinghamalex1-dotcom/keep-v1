@@ -123,7 +123,7 @@ describe("post-save recovery", () => {
     expect(fetchMock.mock.calls.every(([url,init])=>String(url).includes("/keep-production")&&JSON.parse(init.body).action==="preview")).toBe(true);
   });
   it("opens final review for a deferred sandbox order, then only sends on explicit consent",async()=>{
-    const review={classification:"simulated_order",revision:"revision",digest:"digest",approved:false,artworks:[{design:{variant:"signature"},quantity:3,artwork:{svg:"<svg></svg>",warnings:[]}}],shipping:{name:"Test",address1:"123 Test",city:"Test",postalCode:"12345",country:"US"}};
+    const review={classification:"simulated_order",revision:"revision",digest:"digest",approved:false,artworks:[{design:{variant:"signature"},quantity:3,artwork:{svg:"<svg></svg>",warnings:[]}}],shipping:{name:"Test",address1:"123 Test",city:"Test",region:"MI",postalCode:"12345",country:"US"}};
     const fetchMock=vi.fn().mockResolvedValueOnce(response(review)).mockResolvedValueOnce(response({classification:"simulated_approved",approved:true}));
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={published} promptReview/>);
