@@ -2772,18 +2772,33 @@ function KeepApp() {
     editorQualityContinuing.current = false;
     setEditorQualityOpen(true);
   };
-  const approveEditorQuality = () => {
-    if (editorQualityContinuing.current || redoImporting || mediaImportLock.current || mediaPendingError || captionSyncing || project.restoreIncomplete || (isTogether && (!groupReady || project.groupVoiceSignature !== groupSignature)) || blockTierViolation(project)) return;
+  const approveEditorQuality = (): void | string => {
+    if (editorQualityContinuing.current) return;
+    const current = mediaProject.current;
+    // Never silently swallow Continue. Keep the review open with the reason
+    // when a background operation races the quality scan.
+    if (redoImporting) return "A replacement recording is still being added. Wait a moment, then continue.";
+    if (mediaImportLock.current) return "Your photos and videos are still being saved. Wait a moment, then continue.";
+    if (mediaPendingError) return "A photo or video upload needs attention. Go back to the editor to retry it, then continue.";
+    if (captionSyncing || captionRetryInFlight.current) return "Captions are still syncing. Wait for them to finish, then continue.";
+    if (current.restoreIncomplete) return "Some original files still need restoring. Go back to the editor to recover them before continuing.";
+    if (isTogether && (!groupReady || current.groupVoiceSignature !== groupSignature))
+      return "A contributor's recording needs combining. Go back to shared recordings, combine the latest voices, and continue.";
+    // A timing repair can change package eligibility. Close the higher-z-index
+    // quality dialog so the existing upgrade options are actually actionable.
+    if (blockTierViolation(current)) { setEditorQualityOpen(false); return; }
+    const next: KeepProject = {
+      ...current,
+      stage: resumeScreen("card"),
+      ...(tier!=="basic" && !current.publicationToken && !current.cardEngravingLayout && !engraving[0]?.trim()
+        ? { cardEngraving: [(name || "YOUR KEEP").toUpperCase(), engraving[1] || "", engraving[2] || ""], cardEngravingLayout: engravingLayout() }
+        : {}),
+    };
     editorQualityContinuing.current = true;
-    setEditorQualityOpen(false);
-    const next = tier!=="basic" && !project.publicationToken && !project.cardEngravingLayout && !engraving[0]?.trim()
-      ? { ...project, cardEngraving: [(name || "YOUR KEEP").toUpperCase(), engraving[1] || "", engraving[2] || ""], cardEngravingLayout: engravingLayout() }
-      : project;
-    if (next !== project) setProject(next);
-    saveDraft(next);
-    // Every Keep, including one already published, must revisit the editable
-    // final words and physical card before saving its next revision.
+    setProject(next);
+    if (!saveDraft(next)) toast.info("Your edits are open in this session. Keep the editor open until your draft is backed up.");
     setPublishError("");
+    setEditorQualityOpen(false);
     go("card");
   };
   const repairEditorIssue = async (issue: QualityIssue): Promise<boolean> => {
@@ -2884,6 +2899,7 @@ function KeepApp() {
           scan: () => checkEditorQuality(assertCurrent(), {
             signal: controller.signal, onStep: () => undefined,
             captionFailed: repairCaptionFailed.current,
+            reportUnverifiedVoiceLevels: category === "voice" || category === "playback",
             groupValid: !isTogether || (groupReady && assertCurrent().groupVoiceSignature === groupSignature),
           }),
           fix: async issue => {

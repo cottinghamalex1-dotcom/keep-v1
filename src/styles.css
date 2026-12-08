@@ -2182,6 +2182,56 @@ html.keep-interview-active, html.keep-interview-active body {
   color: #8A4037;
   margin-top: 4px;
 }
+/* Final quality review: match the editor's charcoal / warm ivory palette,
+   with a generous seek target instead of the native Safari toolbar. */
+.keep-answer-player.keep-answer-player--quality {
+  margin-top: 0;
+  padding: 12px;
+  gap: 12px;
+  border-color: #3D342C;
+  background: linear-gradient(145deg, #26221E, #171513);
+  box-shadow: 0 6px 18px rgba(40, 29, 19, .12);
+}
+.keep-answer-player--quality .keep-answer-player__play {
+  width: 48px;
+  height: 48px;
+  background: #F7EFE2;
+  color: #241D17;
+  border-color: #E6D4B9;
+}
+.keep-answer-player--quality .keep-answer-player__play::before { border-color: #BCA68D; }
+.keep-answer-player--quality .keep-answer-player__play:hover { background: #FFF9EF; }
+.keep-answer-player--quality .keep-answer-player__title { color: #FFFAF3; }
+.keep-answer-player--quality .keep-answer-player__time { color: #DDD0BF; }
+.keep-answer-player--quality .keep-answer-player__range {
+  height: 44px;
+  margin: 0 0 -6px;
+  touch-action: pan-y;
+}
+.keep-answer-player--quality .keep-answer-player__range::-webkit-slider-runnable-track {
+  height: 5px;
+  background: linear-gradient(to right, #E5CBA6 0 var(--keep-answer-progress), #514940 var(--keep-answer-progress) 100%);
+}
+.keep-answer-player--quality .keep-answer-player__range::-moz-range-track {
+  height: 5px;
+  background: linear-gradient(to right, #E5CBA6 0 var(--keep-answer-progress), #514940 var(--keep-answer-progress) 100%);
+}
+.keep-answer-player--quality .keep-answer-player__range::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  margin-top: -6.5px;
+  background: #F4E4CC;
+  border-color: #FFF8EB;
+}
+.keep-answer-player--quality .keep-answer-player__range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: #F4E4CC;
+  border-color: #FFF8EB;
+}
+.keep-answer-player--quality .keep-answer-player__error { color: #F4C8BC; }
+.keep-answer-player--quality button:focus-visible,
+.keep-answer-player--quality input:focus-visible { outline: 2px solid #E5CBA6; outline-offset: 3px; }
 @media (max-width: 360px) {
   .keep-answer-player { gap: 10px; padding-inline: 10px; }
   .keep-answer-player__title { font-size: 12px; }

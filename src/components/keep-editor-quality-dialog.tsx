@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { AlertCircle, Check, Loader2, ShieldCheck } from "lucide-react";
 import { Button } from "./ui/button";
+import { KeepRecordedAnswerPlayer } from "./keep-recorded-answer-player";
 import { checkEditorQuality, QUALITY_STEPS, type QualityIssue } from "@/lib/keep-editor-quality";
 import type { KeepProject } from "@/lib/keep-project";
 
@@ -11,7 +12,8 @@ type Props = {
   groupValid: boolean;
   onFix: (issue: QualityIssue) => Promise<boolean>;
   onReview: (issue: QualityIssue) => void;
-  onContinue: () => void;
+  /** Return an actionable explanation when another editor prerequisite prevents navigation. */
+  onContinue: () => void | string;
   onClose: () => void;
 };
 
@@ -19,6 +21,7 @@ export function KeepEditorQualityDialog(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const controller = useRef<AbortController | null>(null);
+  const continuing = useRef(false);
   const [step, setStep] = useState(0);
   const [state, setState] = useState<"checking" | "issues" | "ready" | "fixing" | "error">(
     "checking",
@@ -29,13 +32,30 @@ export function KeepEditorQualityDialog(props: Props) {
   const [repaired, setRepaired] = useState(false);
   const [heardVoice, setHeardVoice] = useState("");
   const [confirmedVoice, setConfirmedVoice] = useState("");
+  const [voiceClockMismatch, setVoiceClockMismatch] = useState(false);
   const recording = props.getProject().finalVoiceRecording;
   const voiceKey =
     recording?.audioId && recording.audioUrl
       ? JSON.stringify([recording.audioId, recording.audioUrl, recording.durationSec])
       : "";
-  const isVoicePlaybackIssue = (issue: QualityIssue) =>
-    issue.id === "voice-read" || issue.id === "voice-analysis";
+  const voicePlaybackIssue =
+    issues.find((issue) => issue.id === "voice-read") ??
+    issues.find((issue) =>
+      ["silent-voice", "voice-clipping", "voice-quiet", "voice-uneven"].includes(issue.id),
+    );
+  const attemptContinue = () => {
+    if (continuing.current) return;
+    continuing.current = true;
+    setMessage("");
+    try {
+      const reason = latest.current.onContinue();
+      if (!reason) return;
+      setMessage(reason);
+    } catch {
+      setMessage("Final touches couldn't open. Your edits are safe. Please try continuing again.");
+    }
+    continuing.current = false;
+  };
   // A clean initial scan continues automatically. After a repair or retry,
   // let the creator explicitly approve the newly checked edits.
   const run = async (autoContinue: boolean) => {
@@ -45,6 +65,9 @@ export function KeepEditorQualityDialog(props: Props) {
     setState("checking");
     setStep(0);
     setMessage("");
+    setHeardVoice("");
+    setConfirmedVoice("");
+    setVoiceClockMismatch(false);
     try {
       const result = await checkEditorQuality(latest.current.getProject(), {
         signal: request.signal,
@@ -57,10 +80,7 @@ export function KeepEditorQualityDialog(props: Props) {
       if (request.signal.aborted) return;
       setIssues(result);
       setState(result.length ? "issues" : "ready");
-      if (!result.length && autoContinue) {
-        await new Promise((resolve) => setTimeout(resolve, 450));
-        if (!request.signal.aborted) latest.current.onContinue();
-      }
+      if (!result.length && autoContinue && !request.signal.aborted) attemptContinue();
       return result;
     } catch {
       if (!request.signal.aborted) {
@@ -90,9 +110,11 @@ export function KeepEditorQualityDialog(props: Props) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       if (!request?.signal.aborted) {
         const result = await run(false);
-        if (issue.id === "voice-read" && result?.some((item) => item.id === "voice-read"))
+        if (result?.some((item) => item.id === issue.id))
           setMessage(
-            "Automatic verification is still unavailable. Listen to your recording below; if it plays clearly, confirm it and continue. Your recording has not been replaced.",
+            issue.id === "voice-read"
+              ? "Automatic verification is still unavailable. Listen to your recording below; if it plays clearly, confirm it and continue. Your recording has not been replaced."
+              : "That check still needs attention. Your original files are safe. Review the item below before continuing.",
           );
       }
     } catch (error) {
@@ -109,7 +131,8 @@ export function KeepEditorQualityDialog(props: Props) {
   const working = state === "checking" || state === "fixing";
   const isResolved = (issue: QualityIssue) =>
     issue.id === "voice-read" && !!voiceKey && confirmedVoice === voiceKey;
-  const blocked = issues.some((issue) => issue.blocking && !isResolved(issue));
+  const blocked =
+    voiceClockMismatch || issues.some((issue) => issue.blocking && !isResolved(issue));
   const percent = Math.round((step / QUALITY_STEPS.length) * 100);
   return (
     <Dialog.Root open>
@@ -145,9 +168,11 @@ export function KeepEditorQualityDialog(props: Props) {
             </Dialog.Title>
             <Dialog.Description className="mt-2 text-sm leading-5 text-[#6C5B4B]">
               {state === "ready"
-                ? "Your photos, captions, voice, music and style passed the checks."
+                ? "There are no issues that need your attention. Your Keep is ready for the next step."
                 : state === "issues"
-                  ? "We found a few things that could affect the viewing experience. You choose what changes."
+                  ? blocked
+                    ? "Resolve the required items below. Suggestions are optional; your original memories are safe."
+                    : "These suggestions are optional. If you're happy with your preview, continue without changing anything."
                   : "Checking your film before the final touches. Your edits and original memories are safe."}
             </Dialog.Description>
           </div>
@@ -191,14 +216,6 @@ export function KeepEditorQualityDialog(props: Props) {
               )}
             </div>
           )}
-          {message && (
-            <p
-              role="alert"
-              className="mt-4 rounded-lg border border-[#C69A6F] bg-white/60 p-3 text-xs leading-5 text-[#6C4930]"
-            >
-              {message}
-            </p>
-          )}
           {state === "issues" && (
             <div className="mt-5 space-y-3">
               {issues.map((issue) => (
@@ -221,17 +238,14 @@ export function KeepEditorQualityDialog(props: Props) {
                       <p className="mt-1 text-xs leading-5 text-[#6C5B4B]">{issue.detail}</p>
                     </div>
                   </div>
-                  {isVoicePlaybackIssue(issue) && voiceKey && (
+                  {issue.id === voicePlaybackIssue?.id && voiceKey && recording?.audioUrl && (
                     <div className="mt-3 space-y-2">
-                      <audio
+                      <KeepRecordedAnswerPlayer
                         key={voiceKey}
-                        aria-label="Listen to your saved voice"
-                        className="w-full"
-                        src={recording?.audioUrl}
-                        controls
-                        preload="metadata"
-                        onTimeUpdate={(event) => {
-                          const audio = event.currentTarget;
+                        qualityReview
+                        src={recording.audioUrl}
+                        durationSec={recording.durationSec}
+                        onPlaybackProgress={(audio) => {
                           if (
                             audio.paused ||
                             audio.seeking ||
@@ -239,7 +253,7 @@ export function KeepEditorQualityDialog(props: Props) {
                             audio.error
                           )
                             return;
-                          const duration = recording?.durationSec ?? 0;
+                          const duration = recording.durationSec;
                           if (
                             !Number.isFinite(duration) ||
                             duration <= 0 ||
@@ -251,19 +265,20 @@ export function KeepEditorQualityDialog(props: Props) {
                             Math.abs(audio.duration - duration) > Math.max(0.35, duration * 0.005)
                           ) {
                             setMessage(
-                              "The recording length differs from the film timeline. Check again to repair the timing before continuing.",
+                              "The recording length differs from the film timeline. Check again to correct the timing before continuing.",
                             );
                             setHeardVoice("");
                             setConfirmedVoice("");
+                            setVoiceClockMismatch(true);
                             return;
                           }
                           setHeardVoice(voiceKey);
                         }}
-                        onError={() => {
+                        onPlaybackError={() => {
                           setHeardVoice("");
                           setConfirmedVoice("");
                           setMessage(
-                            "Your voice could not play here. Try recovering your saved recording or return to recording. Your original is safe.",
+                            "Your voice could not play here. Try playing again or recovering your recording. Your original is safe.",
                           );
                         }}
                       />
@@ -295,13 +310,15 @@ export function KeepEditorQualityDialog(props: Props) {
                           : "Fix this for me"}
                       </Button>
                     )}
-                    {issue.id !== "voice-analysis" && (
+                    {issue.id !== "voice-clock" && issue.id !== "video-metadata" && (
                       <button
                         type="button"
                         className="rounded-md px-2 py-2 text-xs font-medium text-[#6C5B4B] underline underline-offset-4"
                         onClick={() => props.onReview(issue)}
                       >
-                        {issue.id === "voice-missing" || issue.id === "voice-read" ? (
+                        {issue.id === "group-voice" ? (
+                          "Return to shared recordings"
+                        ) : issue.id === "voice-missing" || issue.id === "voice-read" ? (
                           "Return to recording"
                         ) : (
                           <>
@@ -316,23 +333,41 @@ export function KeepEditorQualityDialog(props: Props) {
                   </div>
                 </section>
               ))}
+              {message && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[#C69A6F] bg-white/60 p-3 text-xs leading-5 text-[#6C4930]"
+                >
+                  {message}
+                </p>
+              )}
               <Button
+                type="button"
                 className="w-full"
+                size="touch"
                 variant="keep"
                 disabled={blocked}
-                onClick={props.onContinue}
+                onClick={attemptContinue}
               >
-                {repaired ? "Save & approve" : "Keep my choices & continue"}
+                {repaired ? "Save changes & continue" : "Continue to final touches"}
               </Button>
               {blocked && (
                 <p className="text-center text-xs text-[#6C5B4B]">
-                  Resolve the items marked Needs attention before continuing.
+                  {voiceClockMismatch
+                    ? "Check again to correct the recording timing before continuing."
+                    : "Resolve the items marked Needs attention before continuing."}
                 </p>
               )}
-              <Button variant="quiet" className="w-full" onClick={() => void run(false)}>
+              <Button
+                type="button"
+                variant="quiet"
+                className="w-full"
+                onClick={() => void run(false)}
+              >
                 Check again
               </Button>
               <button
+                type="button"
                 className="w-full py-2 text-center text-xs text-[#6C5B4B] underline underline-offset-4"
                 onClick={props.onClose}
               >
@@ -341,16 +376,52 @@ export function KeepEditorQualityDialog(props: Props) {
             </div>
           )}
           {state === "ready" && (
-            <Button variant="keep" className="mt-6 w-full" onClick={props.onContinue}>
-              {repaired ? "Save & approve" : "Continue to final touches"}
-            </Button>
+            <div className="mt-6 space-y-3">
+              {message && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[#C69A6F] bg-white/60 p-3 text-xs leading-5 text-[#6C4930]"
+                >
+                  {message}
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="keep"
+                size="touch"
+                className="w-full"
+                onClick={attemptContinue}
+              >
+                {repaired ? "Save changes & continue" : "Continue to final touches"}
+              </Button>
+              <button
+                type="button"
+                className="w-full py-2 text-center text-xs text-[#6C5B4B] underline underline-offset-4"
+                onClick={props.onClose}
+              >
+                Back to editor
+              </button>
+            </div>
           )}
           {state === "error" && (
             <div className="mt-5 space-y-2">
-              <Button variant="keep" className="w-full" onClick={() => void run(false)}>
+              {message && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[#C69A6F] bg-white/60 p-3 text-xs leading-5 text-[#6C4930]"
+                >
+                  {message}
+                </p>
+              )}
+              <Button
+                type="button"
+                variant="keep"
+                className="w-full"
+                onClick={() => void run(false)}
+              >
                 Try again
               </Button>
-              <Button variant="quiet" className="w-full" onClick={props.onClose}>
+              <Button type="button" variant="quiet" className="w-full" onClick={props.onClose}>
                 Back to editor
               </Button>
             </div>
