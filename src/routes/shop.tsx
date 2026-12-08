@@ -49,6 +49,5 @@ function LaunchShop(){
   <p className="text-sm text-muted-foreground">Standard U.S. shipping included. Tax not enabled in this test yet.</p>
   {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
   <button type="button" disabled={busy||applying} onClick={checkout} className="w-full rounded-full bg-foreground py-4 text-background">{busy?"Opening test checkout…":"Open sandbox checkout"}</button>
-  <div className="flex gap-5 text-sm underline"><a href="/app">Creative app</a><a href="/admin">Admin dashboard</a></div>
  </div></main>
 }
