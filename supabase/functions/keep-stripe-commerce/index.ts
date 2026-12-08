@@ -1,3 +1,4 @@
+import { createCardAdditionHandlers } from "./card-additions.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 
 /**
@@ -392,6 +393,7 @@ async function keepEntitlement(req:Request,body:Record<string,unknown>){
  }
  return reply(req,{purchase:data??null});
 }
+const cardAdditions=createCardAdditionHandlers({admin,stripe,signedInUser,reply,webhookSecret,enabled:()=>CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",live:true,site:SITE_URL,priceFor:style=>prices(CATALOG_VERSION)[style==="engraved"?"engravedCard":"logoCard"]});
 async function signatureIsValid(raw: string, header: string) {
   const secret=await webhookSecret();
   if (!secret || !header) return false;
@@ -426,15 +428,19 @@ async function receiveWebhook(req: Request) {
     return reply(req,{error:"Live Stripe verification is unavailable."},503);
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const sessionId = event.data?.object?.id;
+    if(event.data?.object?.metadata?.keep_action===cardAdditions.action){await cardAdditions.reconcile(sessionId);return reply(req,{received:true});}
     if(event.data?.object?.metadata?.keep_action==="tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
     if(event.data?.object?.metadata?.keep_source!=="keep-v1")return reply(req,{received:true,ignored:true});
     const paid = await validatedPaidSession(sessionId);
     if (paid) await recordVerifiedPayment(paid);
+  } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action===cardAdditions.action) {
+    await cardAdditions.reconcile(event.data.object.id,event.type==="checkout.session.async_payment_failed");
   } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action==="tier_upgrade") {
     await reconcileTierUpgrade(event.data.object.id,event.type==="checkout.session.async_payment_failed");
   } else if (["charge.refunded","charge.dispute.created"].includes(event.type)) {
     const paymentIntent = event.data?.object?.payment_intent;
     if (typeof paymentIntent === "string") {
+      await cardAdditions.refund(paymentIntent);
       const {data:base,error:findError}=await admin.from("keep_purchases").select("id").eq("stripe_payment_intent_id",paymentIntent).maybeSingle();
       if(findError)throw findError;
       if(base){const {error:hold}=await admin.from("keep_fulfillment").update({issue_flag:true}).eq("purchase_id",base.id);if(hold)throw hold;}
@@ -480,6 +486,7 @@ Deno.serve(async req => {
       return reply(req,{keyMode,accountMatches:checks?.[0].verified??false,stripeReadVerified:checks?.[1].verified??false,readChecks:checks?{account:checks[0],price:checks[1],checkout:checks[2],payments:checks[3],charges:checks[4]}:null,webhookConfigured:!!(await webhookSecret()),checkoutEnabled:CHECKOUT_ENABLED,liveChargesEnabled:ALLOW_LIVE_CHARGES,taxVerified:Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true",upgradesEnabled:Deno.env.get("KEEP_SIGNATURE_UPGRADE_ENABLED")==="true"});
     }
     if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&ALLOW_LIVE_CHARGES&&await webhookSecret()&&STRIPE_SECRET_KEY.includes("_live_")&&Deno.env.get("KEEP_STRIPE_TAX_VERIFIED")==="true"),pricingVersion:CATALOG_VERSION});
+    if (["card-addition-start","card-addition-status"].includes(body?.action)) return await cardAdditions.handle(req,body);
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
     if (body?.action === "reserve") return await reserveVerifiedKeep(req, body);

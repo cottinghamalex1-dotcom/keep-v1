@@ -62,7 +62,7 @@ Deno.serve(async(req)=>{
    const {error:failure}=await admin.rpc("keep_return_production",{p_purchase:body.purchaseId});
    return failure?reply({error:"Production has started or the order is no longer eligible."},409):reply({returned:true});
   }
-  if(!uuid(body.keepId)||!["preview","approve"].includes(body.action))return reply({error:"Invalid production request."},400);
+  if(!uuid(body.keepId)||!["preview","approve","update-shipping"].includes(body.action))return reply({error:"Invalid production request."},400);
   const {data:k,error:ke}=await admin.from("keeps").select("id,status,published_at,published_project").eq("id",body.keepId).eq("owner_id",user.id).maybeSingle();
   if(ke||!k)return reply({error:"Keep not found."},404);
   const {data:p,error:pe}=await admin.from("keep_purchases").select("*").eq("keep_id",k.id).eq("owner_id",user.id).maybeSingle();
@@ -76,6 +76,14 @@ Deno.serve(async(req)=>{
   if(["approved","in_production","shipped"].includes(p.status)&&f.approved_revision)
    return reply({classification:launchQA?"simulated_approved":"production_approved",revision:f.approved_revision,shipping,approved:true});
   if(p.status!=="reserved"||f.issue_flag||k.status!=="ready"||!k.published_at||!k.published_project)return reply({error:"Finish your Keep or contact support before production."},409);
+  if(body.action==="update-shipping"){
+   const {error:addressError}=await admin.rpc("keep_update_delivery_address",{p_purchase:p.id,p_owner:user.id,p_shipping:body.shipping,p_expected:body.expectedShipping});
+   if(addressError)return reply({error:"Could not update delivery. Check your US shipping address, pending checkout and order status, then reload."},409);
+   return reply({updated:true});
+  }
+  const {data:additions,error:additionsError}=await admin.from("keep_card_additions").select("quantity,state,stripe_session_id").eq("purchase_id",p.id).in("state",["pending","review"]).order("created_at",{ascending:false}).limit(1);
+  if(additionsError)throw additionsError;
+  const pendingAddition=additions?.[0]?{quantity:additions[0].quantity,state:additions[0].state,checkoutCreated:!!additions[0].stripe_session_id}:null;
   const parsed=manifestSchema.safeParse(k.published_project);
   if(!parsed.success)return reply({error:"The saved film needs review. Save it again from the editor."},409);
   const project=parsed.data;
@@ -90,7 +98,8 @@ Deno.serve(async(req)=>{
   const variants=[{variant:"basic" as const,quantity:(main?0:1)+extraLogo},{variant:"signature" as const,quantity:(main?1:0)+extraEngraved}];
   const artworks=variants.filter(v=>v.quantity>0).map(v=>{const design=savedEngravingDesign(project,v.variant);return {design,quantity:v.quantity,artwork:buildEngravingSvg(design,a)};});
   const digest=await sha(new TextEncoder().encode(JSON.stringify({revision:k.published_at,artworks,shipping})));
-  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
+  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false,pendingAddition,canAddCards:p.pricing_version==="2026-12-02"&&f.card_count<10001,cardStyle:main?"engraved":"classic",extraCardUnitCents:3900,maxAdditionalCards:Math.min(10,10001-f.card_count)});
+  if(pendingAddition)return reply({error:"Resolve the additional card checkout before approval."},409);
   if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
   const {error:approval}=await admin.rpc("keep_approve_production",{p_purchase:p.id,p_owner:user.id,p_revision:k.published_at,p_artworks:artworks,p_shipping:shipping});
   if(approval)return reply({error:"Approval could not be saved. Check your package, shipping and pending upgrades, then retry."},409);
