@@ -68,20 +68,13 @@ Deno.serve(async(req)=>{
   const {data:p,error:pe}=await admin.from("keep_purchases").select("*").eq("keep_id",k.id).eq("owner_id",user.id).maybeSingle();
   if(pe)throw pe;
   if(!p)return body.action==="preview"?reply({classification:"internal_test"}):reply({error:"A verified purchase is required."},402);
-  // Test orders may complete the digital experience, but must never queue
-  // manufacturing or enter the live approval RPC.
-  if(launchQA){
-   if(body.action!=="preview")return reply({error:"Simulated orders cannot be sent to production."},403);
-   if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith("cs_test_")||p.status!=="reserved"||k.status!=="ready"||!k.published_at)
-    return reply({error:"This simulated order is not ready for review."},409);
-   return reply({classification:"simulated_order",revision:k.published_at,approved:false});
-  }
-  if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith("cs_live_"))return reply({error:"Verified live purchase required."},402);
+  // The two isolated databases use distinct receipt prefixes and approval RPCs.
+  if(!p.paid_at||!p.stripe_checkout_session_id?.startsWith(launchQA?"cs_test_":"cs_live_"))return reply({error:"Verified purchase required."},402);
   const {data:f,error:fe}=await admin.from("keep_fulfillment").select("*").eq("purchase_id",p.id).single();
   if(fe||!f)throw new Error("Fulfillment record missing.");
   const shipping={name:f.shipping_name,address1:f.shipping_address1,address2:f.shipping_address2,city:f.shipping_city,region:f.shipping_region,postalCode:f.shipping_postal_code,country:f.shipping_country};
   if(["approved","in_production","shipped"].includes(p.status)&&f.approved_revision)
-   return reply({classification:"production_approved",revision:f.approved_revision,shipping,approved:true});
+   return reply({classification:launchQA?"simulated_approved":"production_approved",revision:f.approved_revision,shipping,approved:true});
   if(p.status!=="reserved"||f.issue_flag||k.status!=="ready"||!k.published_at||!k.published_project)return reply({error:"Finish your Keep or contact support before production."},409);
   const parsed=manifestSchema.safeParse(k.published_project);
   if(!parsed.success)return reply({error:"The saved film needs review. Save it again from the editor."},409);
@@ -97,10 +90,10 @@ Deno.serve(async(req)=>{
   const variants=[{variant:"basic" as const,quantity:(main?0:1)+extraLogo},{variant:"signature" as const,quantity:(main?1:0)+extraEngraved}];
   const artworks=variants.filter(v=>v.quantity>0).map(v=>{const design=savedEngravingDesign(project,v.variant);return {design,quantity:v.quantity,artwork:buildEngravingSvg(design,a)};});
   const digest=await sha(new TextEncoder().encode(JSON.stringify({revision:k.published_at,artworks,shipping})));
-  if(body.action==="preview")return reply({classification:"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
+  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false});
   if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
   const {error:approval}=await admin.rpc("keep_approve_production",{p_purchase:p.id,p_owner:user.id,p_revision:k.published_at,p_artworks:artworks,p_shipping:shipping});
   if(approval)return reply({error:"Approval could not be saved. Check your package, shipping and pending upgrades, then retry."},409);
-  return reply({classification:"production_approved",revision:k.published_at,shipping,approved:true});
+  return reply({classification:launchQA?"simulated_approved":"production_approved",revision:k.published_at,shipping,approved:true});
  }catch(e){console.error("Keep production:",e instanceof Error?e.message:"request failed");return reply({error:"Production artwork could not be verified. Please try again or contact Keep support."},503);}
 });

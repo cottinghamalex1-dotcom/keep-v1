@@ -2,10 +2,11 @@ import { KeepShareWithContributors } from "@/components/keep-share-with-contribu
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, Loader2, PenLine, Play, RotateCcw, ShieldCheck, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, Loader2, PackageCheck, PenLine, Play, RotateCcw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { ownerPublicationRequest, ownerViewingPath } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { CheckoutLoadError, loadCheckoutKeep, productionRequest, type CheckoutKeep, type ProductionPreview } from "@/lib/keep-checkout";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
 
 export const Route = createFileRoute("/checkout")({
@@ -20,6 +21,7 @@ function CheckoutRoute() {
   const [attempt, setAttempt] = useState(0);
   const [keepId] = useState(()=>typeof window!=="undefined"?new URLSearchParams(window.location.search).get("keep")??"":"");
   const retry = () => setAttempt(a => a + 1);
+  const [promptReview] = useState(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("production")==="1");
   const [promptContributors] = useState(()=>typeof window!=="undefined"&&new URLSearchParams(window.location.search).get("contributors")==="1");
   useEffect(()=>{
     if(!keep||!promptContributors)return;
@@ -37,7 +39,7 @@ function CheckoutRoute() {
   return <main className="min-h-dvh bg-[#f7f4ef] text-[#231f1b]">
     <div className="mx-auto w-full max-w-xl px-5 pb-[max(40px,env(safe-area-inset-bottom))] pt-6 sm:px-8">
       <header className="mb-9 flex items-center justify-between sm:mb-12"><span className="keep-wordmark">Keep</span><KeepCreativeHelp stage="checkout" keepId={keepId || undefined} issue={error?"Saving":undefined} onRetry={error?retry:undefined}/></header>
-      {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} promptContributors={promptContributors} /> : error ? <KeepCompletionRecovery kind={error} keepId={keepId} retry={retry}/> : <div className="flex min-h-[55dvh] flex-col items-center justify-center gap-5 text-center" role="status">
+      {keep ? <KeepSaveAndPurchase key={keep.id} keep={keep} promptContributors={promptContributors} promptReview={promptReview} /> : error ? <KeepCompletionRecovery kind={error} keepId={keepId} retry={retry}/> : <div className="flex min-h-[55dvh] flex-col items-center justify-center gap-5 text-center" role="status">
         <div className="grid size-20 place-items-center rounded-full border border-[#d9cfc1] bg-[#fffdf9]"><Loader2 className="size-7 animate-spin text-[#887360]" aria-hidden="true" /></div>
         <p className="text-[10px] font-medium uppercase tracking-[.27em] text-[#817263]">The final details</p>
         <h1 className="font-display text-4xl tracking-tight">Opening your Keep.</h1>
@@ -75,11 +77,12 @@ export function KeepCompletionRecovery({kind,keepId,retry}:{kind:CheckoutLoadErr
   </section>;
 }
 
-export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: CheckoutKeep; promptContributors?:boolean }) {
+export function KeepSaveAndPurchase({ keep, promptContributors=false, promptReview=false }: { keep: CheckoutKeep; promptContributors?:boolean; promptReview?:boolean }) {
   const name = keep.recipient_name?.trim();
   const [production,setProduction]=useState(keep.production);
   const [productionAttempt,setProductionAttempt]=useState(0);
   const [reviewStatus,setReviewStatus]=useState<"loading"|"ready"|"unavailable">(keep.published_at&&!keep.production?"loading":"ready");
+  const [reviewOpen,setReviewOpen]=useState(promptReview);
   const [consent,setConsent]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -88,18 +91,25 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
     const controller=new AbortController();
     let active=true;
     setReviewStatus("loading");
-    const timeout=setTimeout(()=>{controller.abort();if(active)setReviewStatus("unavailable");},12000);
+    const timeout=setTimeout(()=>{controller.abort();if(active)setReviewStatus("unavailable");},30000);
     void productionRequest(keep.id,"preview",undefined,controller.signal).then(result=>{
       if(!active||controller.signal.aborted)return;
-      if(!result||!["internal_test","simulated_order","published_customer","production_approved"].includes(result.classification))throw new Error("Invalid review");
+      if(!result||!["internal_test","simulated_order","published_customer","production_approved","simulated_approved"].includes(result.classification))throw new Error("Invalid review");
       setProduction(result);setReviewStatus("ready");
     }).catch(()=>{if(active&&!controller.signal.aborted)setReviewStatus("unavailable");}).finally(()=>clearTimeout(timeout));
     return ()=>{active=false;clearTimeout(timeout);controller.abort();};
   },[keep.id,keep.published_at,keep.production,productionAttempt]);
+  const eligible=!!production && ["published_customer","simulated_order"].includes(production.classification) && !production.approved;
+  const simulated=production?.classification==="simulated_order"||production?.classification==="simulated_approved";
+  const canApprove=eligible&&!!production?.digest&&!!production.revision&&!!production.artworks?.length&&!!production.shipping?.name&&!!production.shipping.address1&&!!production.shipping.city&&!!production.shipping.postalCode&&!!production.shipping.country;
   const approve=async()=>{
-    if(!consent||!production||busy)return;
+    if(!consent||!canApprove||!production||busy)return;
     setBusy(true);setError("");
-    try{setProduction(await productionRequest(keep.id,"approve",production));}
+    try{
+      const result=await productionRequest(keep.id,"approve",production,AbortSignal.timeout(45000));
+      if(!result?.approved)throw new Error("Approval could not be confirmed. Recheck your order before trying again.");
+      setProduction(result);setReviewOpen(false);setConsent(false);
+    }
     catch(e){setError(e instanceof Error?e.message:"Could not approve production.");}
     finally{setBusy(false);}
   };
@@ -113,6 +123,14 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
       <p className="mx-auto mt-3 max-w-[31ch] text-sm leading-relaxed text-muted-foreground">You’ve created something only you could give.</p>
     </header>
 
+    {eligible&&<section className="rounded-[22px] border border-[#d8cbb9] bg-[#fffdf9] p-5 shadow-[0_12px_32px_-22px_#725c46] sm:p-6">
+      <div className="mb-3 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[.18em] text-[#80684f]"><PackageCheck className="size-4" aria-hidden="true"/> Next step · your physical Keep</div>
+      <h2 className="font-display text-[29px] leading-tight tracking-tight">Ready to make it real?</h2>
+      <p className="mt-2 text-sm leading-6 text-[#6d6256]">Review your card, film and shipping details, then approve your Keep for production. Not ready today? Your Keep will be waiting in My Keeps.</p>
+      <button type="button" onClick={()=>{setConsent(false);setError("");setReviewOpen(true);}} className="mt-5 flex min-h-[60px] w-full items-center justify-between gap-3 rounded-xl bg-[#211e1b] px-5 text-[15px] font-medium text-[#faf7f1] hover:bg-[#39322b] focus-visible:outline-2 focus-visible:outline-offset-2"><span className="flex items-center gap-3"><PackageCheck className="size-5" aria-hidden="true"/> Send to production</span><ArrowRight className="size-5" aria-hidden="true"/></button>
+      {simulated&&<p className="mt-3 text-xs leading-5 text-[#805f3d]">Launch testing only · no real cards, charges or production emails.</p>}
+    </section>}
+    {production?.approved&&<section className="rounded-[22px] border border-[#d5d9cb] bg-[#f5f7f0] p-6" role="status"><div className="mb-3 flex items-center gap-2 text-xs font-medium uppercase tracking-widest text-[#52634d]"><Check className="size-5" aria-hidden="true"/> Approval received</div><h2 className="font-display text-3xl">{simulated?"Sent to simulated production":"Sent to production"}</h2><p className="mt-2 text-sm leading-6 text-[#52634d]">{simulated?"Your exact artwork is locked in the sandbox. No physical order or real email will be sent.":"Your approved card artwork is locked and your order is in our production queue. We’ll send a confirmation email and let you know when your Keep ships."}</p></section>}
     <div className="relative isolate flex min-h-[340px] flex-col justify-end overflow-hidden rounded-[28px] border border-[#302a24] bg-[#24211e] p-6 text-[#faf7f1] shadow-[0_22px_55px_-24px_rgba(28,23,18,.54)] sm:min-h-[400px] sm:p-8">
       {keep.completionCoverUrl && <img src={keep.completionCoverUrl} alt="" className="absolute inset-0 -z-20 h-full w-full object-cover" onError={event=>{event.currentTarget.style.display="none";}} />}
       <div aria-hidden="true" className="absolute inset-0 -z-10 bg-gradient-to-b from-black/10 via-black/35 to-black/90" />
@@ -122,7 +140,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
       </div>
       <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer"
         className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
-        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> Experience your Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> {eligible||production?.approved?"View Keep":"Experience your Keep"}</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
       </a>
     </div>
 
@@ -133,18 +151,21 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false }: { keep: 
       <p className="mt-2 text-sm leading-6 text-[#6d6256]">We couldn’t load the card and order details just now. You can still watch your film. Retry to review your card before sending it to production.</p>
       <button type="button" onClick={()=>setProductionAttempt(a=>a+1)} className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#d8cfc3] text-sm font-medium"><RotateCcw className="size-4" aria-hidden="true"/> Retry card review</button>
     </section>}
-    {production?.classification==="simulated_order"&&<section className="rounded-2xl border border-[#ded5c9] bg-[#fffdf9] p-5" role="status"><div className="flex items-center gap-2 text-[10px] font-medium uppercase tracking-[.18em] text-[#817263]"><ShieldCheck className="size-4" aria-hidden="true"/> Launch testing</div><h2 className="mt-3 font-display text-2xl">Your test Keep is complete.</h2><p className="mt-2 text-sm leading-6 text-[#6d6256]">Your simulated order and digital film are saved. No payment was collected and no physical card will go into production.</p></section>}
-    {production?.classification==="published_customer" && <div className="space-y-4 rounded-2xl border border-[#ded5c9] bg-[#fffdf9] p-5">
-      <p className="text-xs uppercase tracking-widest text-muted-foreground">Final review</p>
-      <h2 className="font-display text-3xl">Approve your card and film</h2>
-      <p className="text-sm">Watch your film above and check each engraving below. Once approved, your Keep is locked for manufacturing. Contact support if you need a change.</p>
-      {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="text-sm">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"}</p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
-      {production.shipping&&<div className="rounded-xl bg-muted p-4 text-sm"><strong>Shipping to</strong><p>{production.shipping.name}</p><p>{production.shipping.address1} {production.shipping.address2}</p><p>{production.shipping.city}, {production.shipping.region} {production.shipping.postalCode}</p><p>{production.shipping.country}</p><p className="mt-2 text-xs">Contact support if anything needs correcting.</p></div>}
-      <label className="flex items-start gap-3 text-sm"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1"/>I have reviewed the film, exact card text, quantities and shipping address and approve this Keep for production.</label>
-      {error&&<p role="alert" className="text-sm text-[#8c443a]">{error}</p>}
-      <button type="button" className="keep-premium-action w-full min-h-12 text-sm disabled:opacity-50" disabled={!consent||busy} onClick={()=>void approve()}>{busy?"Saving approval…":"Approve & send to production"}</button>
-    </div>}
-    {production?.approved&&<div className="rounded-2xl border border-border p-5" role="status"><h2 className="font-display text-2xl">Sent to production</h2><p className="mt-2 text-sm">Your approved artwork has been saved. We’ll email you when your physical Keep ships.</p></div>}
+    {eligible&&<Dialog open={reviewOpen} onOpenChange={open=>{if(!busy){setReviewOpen(open);if(!open){setConsent(false);setError("");}}}}>
+      <DialogContent className="max-h-[90dvh] max-w-[min(94vw,520px)] overflow-y-auto rounded-[22px] bg-[#fffdf9] p-6 text-[#231f1b]" onEscapeKeyDown={e=>{if(busy)e.preventDefault();}} onPointerDownOutside={e=>{if(busy)e.preventDefault();}}>
+        <DialogTitle className="pr-6 font-display text-3xl font-normal leading-tight">One final look.</DialogTitle>
+        <DialogDescription className="text-sm leading-6 text-[#6d6256]">Confirm your finished film, exact engraving, card quantities and shipping address. Sending your Keep to production locks this version. Contact support if you need a change.</DialogDescription>
+        {simulated&&<p className="rounded-lg border border-[#e0d3c2] bg-[#f7f1e7] p-3 text-xs">Sandbox approval only. No real manufacturing or email delivery.</p>}
+        <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-[#d8cfc3] text-sm font-medium"><Play className="size-4" aria-hidden="true"/> View Keep</a>
+        {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="text-sm">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"}</p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
+        {production.shipping&&<div className="rounded-xl bg-muted p-4 text-sm"><strong>Shipping to</strong><p>{production.shipping.name}</p><p>{production.shipping.address1} {production.shipping.address2}</p><p>{production.shipping.city}, {production.shipping.region} {production.shipping.postalCode}</p><p>{production.shipping.country}</p><p className="mt-2 text-xs">Contact support if anything needs correcting.</p></div>}
+        {!canApprove&&<p role="alert" className="text-sm text-[#8c443a]">Your complete card and shipping details are required before approval. Reopen your Keep to retry, or contact support.</p>}
+        <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" checked={consent} disabled={!canApprove||busy} onChange={e=>setConsent(e.target.checked)} className="mt-1.5"/>I have reviewed the film, exact card text, quantities and shipping address and approve this Keep for production.</label>
+        {error&&<p role="alert" className="text-sm text-[#8c443a]">{error} <button type="button" className="underline" onClick={()=>{setReviewOpen(false);setProduction(undefined);setConsent(false);setProductionAttempt(a=>a+1);}}>Recheck order</button></p>}
+        <button type="button" className="keep-premium-action w-full min-h-14 text-sm disabled:opacity-50" disabled={!canApprove||!consent||busy} onClick={()=>void approve()}>{busy?"Saving approval…":"Confirm & send to production"}</button>
+        <button type="button" disabled={busy} onClick={()=>{setReviewOpen(false);setConsent(false);setError("");}} className="min-h-11 text-sm text-[#6d6256] underline underline-offset-4">Not yet — save for later</button>
+      </DialogContent>
+    </Dialog>}
     {production?.classification==="internal_test"&&<p className="rounded-xl border border-border p-3 text-xs">Internal / preview Keep — not a purchased production order.</p>}
     <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />

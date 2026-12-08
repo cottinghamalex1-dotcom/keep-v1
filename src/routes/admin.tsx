@@ -166,6 +166,7 @@ function KeepAdmin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signingIn, setSigningIn] = useState(false);
+  const [productionAlerts,setProductionAlerts]=useState<number|null>(null);
   const [queue, setQueue] = useState<Fulfillment[]>([]);
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -195,7 +196,7 @@ function KeepAdmin() {
       all<SupportTicket>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id"),
       all<{id:string;recipient_token:string;published_at:string}>("/rest/v1/keeps?select=id,recipient_token,published_at&status=eq.ready&published_at=not.is.null&order=id"),
     ]);
-    setQueue(orders);setPurchases(paid);setTickets(inbox);
+    setQueue(orders);setPurchases(paid);setTickets(inbox);setProductionAlerts(null);
     const published=Object.fromEntries(keeps.map(k=>[k.id,{recipient_token:k.recipient_token,published_at:k.published_at}]));
     setTokens(published);
     return {orders,paid,published};
@@ -232,7 +233,7 @@ function KeepAdmin() {
   };
   const logout = () => {
     // Remove the private dashboard immediately, even if network logout is slow.
-    setGate("login"); setSession(null); setQueue([]); setPurchases([]); setTickets([]); setMailUnread(null); setTokens({}); setError("");
+    setGate("login"); setSession(null); setQueue([]); setPurchases([]); setTickets([]); setMailUnread(null); setProductionAlerts(null); setTokens({}); setError("");
     void signOutKeepAdmin();
   };
   const verifiedSession = async () => {
@@ -257,6 +258,18 @@ function KeepAdmin() {
     return()=>{active=false;window.clearInterval(timer);};
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[gate,session?.user.id,directoryRefresh]);
+  useEffect(()=>{
+    if(gate!=="ready")return;
+    let active=true;
+    const update=async()=>{try{
+      const current=await verifiedSession();
+      const rows=await keepCommerceRequest<{purchase_id:string}[]>("/rest/v1/keep_fulfillment?select=purchase_id&engraving_approved=eq.true&approved_revision=not.is.null&artwork_reviewed_at=is.null&issue_flag=eq.false&shipped=eq.false",current,{cache:"no-store"});
+      if(active)setProductionAlerts(rows.length);
+    }catch{/* The loaded queue remains available for manual refresh. */}};
+    const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void update();},15000);
+    return()=>{active=false;window.clearInterval(timer);};
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[gate,session?.user.id,directoryRefresh]);
   const patchOrder = async(id:string,changes:Partial<Fulfillment>)=>{
     if(!session||working)return;setWorking(id);setError("");
     try{
@@ -267,7 +280,7 @@ function KeepAdmin() {
       if(!purchase || !activeOrderStatuses.has(purchase.status)) throw new Error("This order is no longer active. Refresh your dashboard.");
       const [updated]=await keepCommerceRequest<Fulfillment[]>("/rest/v1/keep_fulfillment?purchase_id=eq."+encodeURIComponent(id)+"&updated_at=eq."+encodeURIComponent(original.updated_at)+"&select=*",current,{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify(changes)});
       if(!updated)throw new Error("This order changed since you opened it. Refresh before retrying.");
-      setQueue(old=>old.map(o=>o.purchase_id===id?updated:o));
+      setQueue(old=>old.map(o=>o.purchase_id===id?updated:o));setProductionAlerts(null);
       const [fresh]=await keepCommerceRequest<Purchase[]>("/rest/v1/keep_purchases?select=id,status&id=eq."+encodeURIComponent(id),current);
       if(fresh)setPurchases(old=>old.map(p=>p.id===id?{...p,status:fresh.status}:p));
     }catch(e){setError(e instanceof Error?e.message:"Could not update order");}
@@ -310,6 +323,7 @@ function KeepAdmin() {
     const blob=new Blob(["\uFEFF",headings.map(encodeCsv).join(","),"\r\n",data.join("\r\n")],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="keep-fulfillment-orders.csv";a.click();URL.revokeObjectURL(url);
   };
+  const newProductionCount=productionAlerts??queue.filter(q=>q.engraving_approved&&q.approved_revision&&!q.artwork_reviewed_at&&!q.issue_flag&&!q.shipped&&purchases.some(p=>p.id===q.purchase_id&&["approved","in_production"].includes(p.status))).length;
   const openTickets=tickets.filter(t=>t.status!=="resolved").length;
   const currentSection = sections.find(item => item.key === section)!;
   const CurrentIcon = currentSection.icon;
@@ -363,6 +377,7 @@ function KeepAdmin() {
             </div>)}
           </dl>
         </section>
+        {newProductionCount>0&&<div className="keep-admin-ship-bar" role="status"><div><strong><PackageCheck size={18} className="mr-2 inline-block" aria-hidden="true"/>{newProductionCount} {newProductionCount===1?"Keep ready for production":"Keeps ready for production"}</strong><p className="text-xs">Customer approval received. Exact SVG artwork is locked and waiting for your review.</p></div><button type="button" className="keep-admin-button keep-admin-button--primary" disabled={!!working} onClick={()=>{setSection("orders");setOrderFilter("production");setOrderSearch("");void refresh();}}>Review production queue</button></div>}
         {error && <p role="alert" className="keep-admin-error">{error}</p>}
         <div className="keep-admin-workspace">
           <nav aria-label="Admin sections" className="keep-admin-nav">
@@ -370,6 +385,7 @@ function KeepAdmin() {
               <p>{group.title}</p>
               {group.items.map(({ key, title, icon: Icon }) => <button key={key} type="button" aria-pressed={section === key} onClick={() => {setSupportKeepId("");setSection(key);}} className="keep-admin-nav-item">
                 <Icon size={18} aria-hidden="true"/><span>{title}</span>
+                {key === "orders" && newProductionCount>0 && <span className="keep-admin-nav-count" aria-label={newProductionCount+" new production approvals"}>{newProductionCount}</span>}
                 {key === "inbox" && mailUnread!==null && <span className="keep-admin-nav-count" aria-label={mailUnread+" unread emails"}>{mailUnread}</span>}
                 {key === "support" && <span className="keep-admin-nav-count" aria-label={openTickets + " open cases"}>{openTickets}</span>}
                 {section === key && <ChevronRight size={15} aria-hidden="true" className="keep-admin-nav-arrow"/>}
@@ -379,7 +395,7 @@ function KeepAdmin() {
           <div className="keep-admin-mobile-nav">
             <label htmlFor="keep-admin-section">Workspace</label>
             <div className="keep-admin-select-wrap"><CurrentIcon size={19} aria-hidden="true"/><select id="keep-admin-section" value={section} onChange={e => {setSupportKeepId("");setSection(e.target.value as AdminSection);}}>
-              {navigation.map(group => <optgroup key={group.title} label={group.title}>{group.items.map(item => <option key={item.key} value={item.key}>{item.title}{item.key === "support" ? " (" + openTickets + ")" : item.key === "inbox" && mailUnread!==null ? " ("+mailUnread+")" : ""}</option>)}</optgroup>)}
+              {navigation.map(group => <optgroup key={group.title} label={group.title}>{group.items.map(item => <option key={item.key} value={item.key}>{item.title}{item.key === "orders" && newProductionCount>0 ? " ("+newProductionCount+")" : item.key === "support" ? " (" + openTickets + ")" : item.key === "inbox" && mailUnread!==null ? " ("+mailUnread+")" : ""}</option>)}</optgroup>)}
             </select><ChevronDown size={17} aria-hidden="true"/></div>
           </div>
           <div className="keep-admin-content">

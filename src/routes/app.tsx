@@ -1,3 +1,4 @@
+import { useKeepProductionOrders } from "@/lib/keep-production-orders";
 import { qaAccountUrl } from "@/lib/keep-qa-origin";
 import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
@@ -126,6 +127,7 @@ function KeepDashboard() {
   useEffect(()=>{if(!session)return;let active=true;void keepCommerceRequest<{requirePayment:boolean;internalTest:boolean}>("/rest/v1/rpc/keep_creation_access",session,{method:"POST",body:"{}"}).then(a=>{if(active&&typeof a?.requirePayment==="boolean")setCreationAccess(a);}).catch(()=>{});return()=>{active=false;};},[session?.access_token]);
   const [cards, setCards] = useState<Card[]>([]);
   const [keeps, setKeeps] = useState<Keep[]>([]);
+  const productionOrders=useKeepProductionOrders(session?.user.id);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
   const [cloudDraft, setCloudDraft] = useState<Partial<Pick<KeepProject, "recipientName" | "stage" | "publicationId" | "active" | "voiceMode" | "contributors" | "collaborativeCreative">> | null>(null);
   const draftContributorLabel = additionalContributorLabel(cloudDraft?.voiceMode, cloudDraft?.contributors, cloudDraft?.collaborativeCreative);
@@ -268,7 +270,7 @@ function KeepDashboard() {
                     deleting={deletingDraft} onDelete={()=>void removeStandaloneDraft()} discloseDelete={false} />
                 </div>}
               </article>}
-            {keeps.map(keep=><div key={keep.id}><KeepLibraryCard keep={keep} thumbnail={thumbnails[keep.id]} activity={gift.activities[keep.id]} activityFailed={gift.failed}
+            {keeps.map(keep=><div key={keep.id}><KeepLibraryCard keep={{...keep,productionStatus:productionOrders[keep.id]}} thumbnail={thumbnails[keep.id]} activity={gift.activities[keep.id]} activityFailed={gift.failed}
               expanded={expandedKeep===keep.id} copied={copiedKeep===keep.id} deleting={deletingKeep===keep.id}
               onToggle={()=>setExpandedKeep(expandedKeep===keep.id?null:keep.id)}
               onCopy={()=>void (async()=>{try{const result=await copyTemporaryViewingLink(keep.id);if(!result.copied){window.prompt("Copy this private link — it expires in 10 minutes.",result.url);return;}setCopiedKeep(keep.id);toast.success("10-minute viewing link copied");}catch{toast.error("Could not create a viewing link. Please try again.");}})()}
@@ -283,7 +285,7 @@ function KeepDashboard() {
             </section>
           </div>
           <div className="min-w-0 space-y-7">
-            <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
+            <KeepAccountCommerce key={session.user.id} accountId={session.user.id} readyKeepIds={keeps.filter(k=>k.status==="ready"&&k.published_at&&productionOrders[k.id]==="awaiting").map(k=>k.id)} />
             {purchaseHandoffId&&!paidHandoff?.paid?<div className="mt-8 rounded-2xl border border-border bg-muted/40 p-5 text-left" role="status"><strong>Connecting your purchase</strong><p className="mt-2 text-sm leading-6 text-muted-foreground">{handoffError||"We’re looking up your verified payment. Your Keep will be ready in a moment."}</p>{handoffError&&<div className="mt-3 flex flex-wrap gap-4 text-sm"><button className="underline" type="button" onClick={()=>setHandoffRetry(i=>i+1)}>Retry</button><button className="underline" type="button" onClick={signOut}>Use another email</button></div>}</div>:<>{purchasedKeepPath&&<KeepCreateCTA {...creationAccess} purchasedKeepPath={purchasedKeepPath} resumePurchase={!!paidHandoff?.keepId}/>} {purchasedKeepPath&&!paidHandoff?.keepId&&<div className="mx-auto mt-3 flex items-center justify-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true">↑</span><button type="button" className="underline underline-offset-4" onClick={()=>setShowGuide(true)}>Start here · show me how</button></div>}</>}
           </div>
         </div>
@@ -317,7 +319,7 @@ function KeepDashboard() {
           toast.success("Keep details downloaded");
         }}
         onSignOut={signOut}>
-        <KeepAccountCommerce key={session.user.id} accountId={session.user.id} />
+        <KeepAccountCommerce key={session.user.id} accountId={session.user.id} readyKeepIds={keeps.filter(k=>k.status==="ready"&&k.published_at&&productionOrders[k.id]==="awaiting").map(k=>k.id)} />
       </KeepAccountDashboard>}
     </>}
     {session&&showGuide&&purchasedKeepPath&&!paidHandoff?.keepId&&<KeepPurchaseGuide onClose={closeGuide} createPath={purchasedKeepPath}/>}

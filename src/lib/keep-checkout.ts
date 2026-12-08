@@ -10,8 +10,10 @@ const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
 
 export const keepCheckoutPath = (keepId: string) => "/checkout?keep=" + encodeURIComponent(keepId);
 
+export const keepProductionPath = (keepId: string) => keepCheckoutPath(keepId) + "&production=1";
+
 export type ProductionPreview = {
-  classification: "internal_test" | "simulated_order" | "published_customer" | "production_approved";
+  classification: "internal_test" | "simulated_order" | "published_customer" | "production_approved" | "simulated_approved";
   revision?: string; digest?: string; approved?: boolean;
   shipping?: {name:string;address1:string;address2?:string;city:string;region:string;postalCode:string;country:string};
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];

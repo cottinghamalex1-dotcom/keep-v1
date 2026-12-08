@@ -1,3 +1,5 @@
+import { keepProductionPath } from "@/lib/keep-checkout";
+import { ownerViewingPath } from "@/lib/keep-publish";
 import { useEffect, useState } from "react";
 import { ArrowRight, LoaderCircle, Package } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
@@ -7,15 +9,15 @@ import "./keep-account.css";
 const dateFormat = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
 const currencyFormat = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
-function OrderCard({ order }: { order: Purchase }) {
+function OrderCard({ order, ready }: { order: Purchase; ready:boolean }) {
   const tier = order.package_tier ? "Keep " + order.package_tier.charAt(0).toUpperCase() + order.package_tier.slice(1) : "Keep order";
-  const status = order.status === "reserved" ? "Creation in progress" :
+  const status = order.status === "reserved" ? ready?"Ready for production":"Creation in progress" :
     order.status === "paid" ? "Ready to create" : order.status.replaceAll("_", " ");
   const date = new Date(order.created_at);
   const action = order.status === "paid" && !order.keep_id && order.stripe_checkout_session_id
     ? { label: "Start your purchased Keep", href: "/?create=1&session_id=" + encodeURIComponent(order.stripe_checkout_session_id) }
     : order.status === "reserved" && order.keep_id
-      ? { label: "Resume your Keep", href: "/?resume=1&local=" + encodeURIComponent(order.keep_id) }
+      ? ready?{label:"Send to production",href:keepProductionPath(order.keep_id)}:{ label: "Resume your Keep", href: "/?resume=1&local=" + encodeURIComponent(order.keep_id) }
       : ["approved", "in_production", "shipped"].includes(order.status) && order.keep_id
         ? { label: "View your finished Keep", href: "/checkout?keep=" + encodeURIComponent(order.keep_id) }
         : null;
@@ -46,11 +48,12 @@ function OrderCard({ order }: { order: Purchase }) {
       {action && <a href={action.href} className="mt-4 flex min-h-12 items-center justify-between gap-3 rounded-[11px] bg-[#29241F] px-4 py-3 text-[13px] font-medium leading-5 text-[#FFF9F0] transition-colors hover:bg-[#483A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A68B6D]">
         <span>{action.label}</span><ArrowRight className="size-4 shrink-0 text-[#D9C5AD]" aria-hidden="true" />
       </a>}
+      {ready&&order.keep_id&&order.status==="reserved"&&<a className="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-[#d8cfc3] text-sm" href={ownerViewingPath(order.keep_id)} target="_blank" rel="noopener noreferrer">View Keep</a>}
     </article>
   );
 }
 
-export function KeepAccountCommerce({ accountId }: { accountId: string }) {
+export function KeepAccountCommerce({ accountId, readyKeepIds=[] }: { accountId: string;readyKeepIds?:readonly string[] }) {
   const [orders, setOrders] = useState<Purchase[] | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
@@ -82,6 +85,6 @@ export function KeepAccountCommerce({ accountId }: { accountId: string }) {
     {error ? <div role="alert" className="keep-account-order-empty"><p className="keep-account-feedback--error text-sm">{error}</p><button className="mt-2 min-h-11 text-sm font-semibold underline underline-offset-4" type="button" onClick={() => setRefresh(n => n + 1)}>Retry</button></div> :
       orders === null ? <p role="status" className="keep-account-order-loading"><LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />Checking your orders…</p> :
       orders.length === 0 ? <div className="keep-account-order-empty"><strong>No orders yet</strong><p className="keep-account-copy">Your verified Keep purchases will appear here. Purchase a Keep to begin creating.</p></div> :
-      <div className="grid gap-3">{orders.map(order => <OrderCard key={order.id} order={order} />)}</div>}
+      <div className="grid gap-3">{orders.map(order => <OrderCard key={order.id} order={order} ready={!!order.keep_id&&readyKeepIds.includes(order.keep_id)} />)}</div>}
   </section>;
 }

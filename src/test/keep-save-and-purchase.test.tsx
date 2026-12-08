@@ -117,17 +117,33 @@ describe("post-save recovery", () => {
     expect(screen.getByRole("link",{name:"Experience your Keep"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/Approve & send/})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Retry card review"}));
-    expect(await screen.findByText("Your test Keep is complete.")).toBeInTheDocument();
+    expect(await screen.findByRole("button",{name:"Send to production"})).toBeInTheDocument();
     expect(screen.getByRole("link",{name:"Back to editor"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/Approve & send/})).toBeNull();
     expect(fetchMock.mock.calls.every(([url,init])=>String(url).includes("/keep-production")&&JSON.parse(init.body).action==="preview")).toBe(true);
   });
+  it("opens final review for a deferred sandbox order, then only sends on explicit consent",async()=>{
+    const review={classification:"simulated_order",revision:"revision",digest:"digest",approved:false,artworks:[{design:{variant:"signature"},quantity:3,artwork:{svg:"<svg></svg>",warnings:[]}}],shipping:{name:"Test",address1:"123 Test",city:"Test",postalCode:"12345",country:"US"}};
+    const fetchMock=vi.fn().mockResolvedValueOnce(response(review)).mockResolvedValueOnce(response({classification:"simulated_approved",approved:true}));
+    vi.stubGlobal("fetch",fetchMock);
+    render(<KeepSaveAndPurchase keep={published} promptReview/>);
+    expect(await screen.findByRole("dialog",{name:"One final look."})).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button",{name:"Not yet — save for later"}));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button",{name:"Send to production"}));
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button",{name:"Confirm & send to production"}));
+    expect(await screen.findByText("Sent to simulated production")).toBeInTheDocument();
+    expect(screen.queryByRole("button",{name:"Send to production"})).toBeNull();
+  });
   it("preserves genuine production approval for a verified customer",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response({classification:"published_customer",revision:"revision",digest:"digest",approved:false,artworks:[]}))
+    const fetchMock=vi.fn().mockResolvedValueOnce(response({classification:"published_customer",revision:"revision",digest:"digest",approved:false,artworks:[{design:{variant:"signature"},quantity:3,artwork:{svg:"<svg></svg>",warnings:[]}}],shipping:{name:"Test",address1:"123 Test",city:"Test",region:"MI",postalCode:"12345",country:"US"}}))
       .mockResolvedValueOnce(response({classification:"production_approved",approved:true}));
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={published}/>);
-    const approve=await screen.findByRole("button",{name:"Approve & send to production"});
+    fireEvent.click(await screen.findByRole("button",{name:"Send to production"}));
+    const approve=screen.getByRole("button",{name:"Confirm & send to production"});
     expect(approve).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(approve);

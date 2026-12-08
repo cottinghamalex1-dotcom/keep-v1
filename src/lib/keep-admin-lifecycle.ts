@@ -7,7 +7,7 @@ export type LifecycleRecord = {
   purchase: { id: string; status: string; paid_at: string | null; approved_at: string | null; package_tier: string | null } | null;
   fulfillment: (StageFulfillment & { order_reference: string; approved_revision: string | null; approved_svg_saved: boolean; shipping_carrier: string | null; tracking_number: string | null }) | null;
   keep: { id: string; recipient_name: string; status: string; published_at: string | null; has_viewing_token: boolean; stage: string | null; saved_at: string } | null;
-  emails: { paid: EmailState; invitation: EmailState; ready: EmailState; shipped: EmailState } | null;
+  emails: { paid: EmailState; invitation: EmailState; ready: EmailState; production?: EmailState; shipped: EmailState } | null;
 };
 export type StepState = "complete" | "current" | "upcoming" | "attention";
 export type LifecycleStep = { title: string; description: string; state: StepState };
@@ -46,8 +46,8 @@ export function lifecycleProgress(record: LifecycleRecord) {
     step("Customer creates their Keep",published?"Keep published":k?savedStage(record):"Awaiting creation",state(3,published)),
     step("Customer reviews finished Keep",approved?"Final review and approval recorded":published?"Review film, card, quantity and shipping":"After creation",state(4,approved)),
     step("Customer approves production",approved?"Exact approved SVG retained":published?"Awaiting final approval":"After final review",state(5,approved)),
-    step("Ready-to-fulfill notification",approved?`Your notification: ${emailLabel(e?.ready)}`:"After production approval",
-      approved&&e?.ready==="sent"?"complete":approved&&emailAttention(e?.ready)?"attention":"upcoming"),
+    step("Ready-to-fulfill notification",approved?`Your notification: ${emailLabel(e?.ready)}${e?.production!==undefined?" · Customer confirmation: "+emailLabel(e.production):""}`:"After production approval",
+      approved&&e?.ready==="sent"&&(e.production===undefined||e.production==="sent")?"complete":approved&&(emailAttention(e?.ready)||emailAttention(e?.production))?"attention":"upcoming"),
     step("Manufacture & ship",shipped?"Shipment confirmed":stage==="hold"?"On hold":approved?stageLabels[underlying] ?? "Review order":"After approval",state(7,shipped)),
     step("Customer shipping confirmation",shipped?emailLabel(e?.shipped):"After shipment",shipped&&emailAttention(e?.shipped)?"attention":state(8,e?.shipped==="sent")),
   ];

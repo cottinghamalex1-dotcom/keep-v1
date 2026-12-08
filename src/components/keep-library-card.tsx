@@ -1,3 +1,5 @@
+import { KeepProductionLibraryActions } from "@/components/keep-production-library-actions";
+import { productionStatusLabel, type ProductionOrderStatus } from "@/lib/keep-production-orders";
 import type { KeepCoverChoice } from "@/lib/keep-cover-photo";
 import { CalendarDays, ChevronDown, Gift } from "lucide-react";
 import { FirstExperienceBadge } from "@/components/keep-gift-activity";
@@ -7,6 +9,7 @@ import { keepLibraryContributorLabel } from "@/lib/keep-library-contributors";
 import type { GiftActivity } from "@/lib/keep-gift-activity";
 
 export type KeepLibraryItem = {
+  productionStatus?: ProductionOrderStatus | undefined;
   id: string; recipient_name: string | null; occasion?: string | null;
   status: string; recipient_token: string; published_at: string | null;
   created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null; voice_mode?: string|null;
@@ -50,12 +53,13 @@ export function KeepLibraryCard({ keep, thumbnail, expanded, copied, deleting, o
         <h3 className="break-words font-display text-[clamp(25px,6.7vw,30px)] leading-tight text-[#2B241D]">For {keep.recipient_name || "someone special"}</h3>
         <p className="mt-1.5 break-words text-xs text-[#796957]">{keep.occasion || "A personal Keep"}</p>
         {contributorLabel && <span className="mt-1.5 block break-words text-[10px] leading-4 text-[#796957] [overflow-wrap:anywhere]">{contributorLabel}</span>}
-        <p className="mt-2 text-[11px] font-medium text-[#806A52]">{published ? "Ready to share" : "In progress"}</p>
+        <p className="mt-2 text-[11px] font-medium text-[#806A52]">{published ? productionStatusLabel(keep.productionStatus)??"Ready to share" : "In progress"}</p>
         <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground"><CalendarDays className="size-3.5 shrink-0" aria-hidden="true" />{dateLabel(keep.created_at || keep.published_at)}</p>
         {published && !expanded && <FirstExperienceBadge activity={activity} />}
       </div>
       <ChevronDown className={`size-5 shrink-0 text-[#685747] transition-transform ${expanded ? "rotate-180" : ""}`} />
     </button>
+    {published&&keep.productionStatus==="awaiting"&&<KeepProductionLibraryActions keepId={keep.id}/>}
     {expanded && <div className="border-t border-[#E6DCD2] px-5 pb-5 pt-5">
       {excerpt && <p className="mb-4 line-clamp-3 font-display text-[18px] leading-7 text-[#665547]">{excerpt}</p>}
       <KeepLibraryActions keep={keep} published={published} copied={copied} deleting={deleting}

@@ -11,6 +11,13 @@ describe("Launch notification and artwork policy",()=>{
   expect(ready.html).toContain("https://admin.mykeepcard.com/admin?order=550e8400-e29b-41d4-a716-446655440000");
   expect(paid.reply_to).toBe("support@example.com");
  });
+ it("sends the production confirmation to the customer, not the operator",()=>{
+  const m=message("production_started")!;
+  expect(m.to).toEqual(["customer@example.com"]);
+  expect(m.subject).toBe("Your Keep is officially in production");
+  expect(m.html).toContain("tracking");
+  expect(m.reply_to).toBe("support@example.com");
+ });
  it("does not send creative micro-milestones",()=>{
   for(const kind of ["creation_started","words_ready","voice_saved"] as const)expect(message(kind)).toBeNull();
  });
