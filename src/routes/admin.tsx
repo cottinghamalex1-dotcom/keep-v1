@@ -196,7 +196,7 @@ function KeepAdmin() {
       all<SupportTicket>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id"),
       all<{id:string;recipient_token:string;published_at:string}>("/rest/v1/keeps?select=id,recipient_token,published_at&status=eq.ready&published_at=not.is.null&order=id"),
     ]);
-    setQueue(orders);setPurchases(paid);setTickets(inbox);setProductionAlerts(null);
+    setQueue(orders);setPurchases(paid);setTickets(inbox.filter(t=>t.source!=="email"));setProductionAlerts(null);
     const published=Object.fromEntries(keeps.map(k=>[k.id,{recipient_token:k.recipient_token,published_at:k.published_at}]));
     setTokens(published);
     return {orders,paid,published};
@@ -247,7 +247,7 @@ function KeepAdmin() {
     catch(e){setError(e instanceof Error?e.message:"Refresh failed");}
     finally{setWorking(null);}
   };
-  useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows);}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
+  useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows.filter(t=>t.source!=="email"));}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[gate,section,session?.user.id]);
   useEffect(()=>{
