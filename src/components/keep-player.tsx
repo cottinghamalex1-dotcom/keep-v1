@@ -3,6 +3,7 @@ import { KeepFilmCaption } from "@/components/keep-film-caption";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { usePlaybackWatchdog } from "@/lib/keep-playback-watchdog";
+import { waitForOpeningBuffer } from "@/lib/keep-opening-buffer";
 import { ArrowLeft, Volume2, VolumeX, Pause, Play } from "lucide-react";
 import { leaveKeepFullscreen } from "@/lib/keep-fullscreen";
 import { Button } from "@/components/ui/button";
@@ -307,6 +308,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
       void mix.current?.pause();
       return;
     }
+    const openingBufferAbort = new AbortController();
     const start = async () => {
       const controller = mix.current;
       // Starting music first is essential: the voice must never run ahead of
@@ -320,6 +322,10 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
         if (cancelled) return;
         if (narrationPrime.current && !(await narrationPrime.current)) throw new Error("Narration was not authorized");
         if (!voiceStartedRef.current && !(await settleNarrationPosition(a, 0))) throw new Error("Narration rewind did not complete");
+        if (cancelled) return;
+        // Do not start even the opening music until the spoken opening is buffered.
+        // The original tap already authorized this exact element; keep it paused at zero.
+        if (recipient && !voiceStartedRef.current && !(await waitForOpeningBuffer(a, openingBufferAbort.signal))) throw new Error("Narration opening is not buffered");
         if (cancelled) return;
         // A newly opened recipient experience cannot inherit a prepared soundtrack's offset.
         // Do not reset the clock when the viewer is simply resuming a paused opening.
@@ -382,6 +388,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
     void start();
     return () => {
       cancelled = true;
+      openingBufferAbort.abort();
       if (introTimerRef.current !== null) {
         window.clearInterval(introTimerRef.current);
         introTimerRef.current = null;
