@@ -1,5 +1,4 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { clean, reference, textBody, verified, header, messageIds, internalSender, address as supportAddress } from './support-parse.ts';
 import { address, uuid, recipientMatches, plainBody, replySubject, safeAttachmentUrl, verifyWebhook } from './protocol.ts';
 const env = (name:string) => Deno.env.get(name) || '';
 const cors = {'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, apikey, content-type','Access-Control-Allow-Methods':'POST, OPTIONS'};
@@ -48,7 +47,7 @@ async function receive(req:Request) {
   const db=service();
   const existing=await db.from('keep_inbox_messages').select('id').eq('provider_id',id).maybeSingle();
   if(existing.error)return response({error:'Inbox unavailable'},503);
-  // A previously stored inbox email may still need its Support import; the RPC is idempotent.
+  // Provider retries remain idempotent; email belongs only to the Inbox.
   let mail, inboxId:string|null=null, threadId:string|null=null;
   if(event.type==='inbox.email.received'){
     if(!uuid(event.data?.inbox_id)||!uuid(event.data?.thread_id))return response({error:'Invalid inbox event'},400);
@@ -80,33 +79,7 @@ async function receive(req:Request) {
   },{onConflict:'provider_id',ignoreDuplicates:true});
   if(error)return response({error:'Inbox unavailable'},503);
   }
-  // Keep the existing native Inbox and Support in sync without a second webhook.
-  const support=supportAddress(env('KEEP_SUPPORT_EMAIL')),staff=supportAddress(env('KEEP_EMAIL_STAFF_FROM'));
-  const from=supportAddress(mail.from);
-  if(support && supportAddress(alias())===support && from && !internalSender(from,support,staff)){
-    let authenticated=false, headers:unknown=mail.headers;
-    if(event.type==='email.received') authenticated=verified(mail.authentication);
-    else {
-      // Native inbox ordinarily has no authentication data. If the Receiving API
-      // recognizes the same ID, use its provider-computed authentication result.
-      try {
-        const direct=await getReceived(id+'?html_format=cid');
-        if(direct.id===id && supportAddress(direct.from)===from && recipientMatches(direct.received_for,direct.to,support)){
-          authenticated=verified(direct.authentication);headers=direct.headers;
-        }
-      } catch { /* Native inbox mail remains staff-only and unverified. */ }
-    }
-    const subject=clean(mail.subject,160)||'Email inquiry';
-    const name=clean(mail.from,500).match(/^(.*?)\s*<[^<>]+>\s*$/)?.[1]?.replace(/^"|"$/g,'')||from;
-    const {error:importError}=await db.rpc('keep_email_import_inbound',{
-      p_email_id:id,p_message_id:clean(mail.message_id||event.data?.email?.message_id,500),
-      p_sender:from,p_name:clean(name,100),p_subject:subject,
-      p_body:textBody(mail.text,mail.html,mail.attachments),p_reference:reference(subject),
-      p_verified:authenticated,p_references:messageIds(header(headers,'in-reply-to')+' '+header(headers,'references')),
-      p_thread_id:threadId
-    });
-    if(importError)return response({error:'Support inbox unavailable'},503);
-  }
+  // Incoming email is stored only in Inbox. App support cases have their own submission path.
   return response({received:true,duplicate:!!existing.data});
 }
 async function admin(req:Request) {
