@@ -31,10 +31,45 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+  // jsdom never downloads media; represent a fully buffered narration in
+  // existing timing tests. The slow-start regression overrides this per element.
+  const ready = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "readyState")!.get!;
+  const buffered = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "buffered")!.get!;
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(function(this: HTMLMediaElement) {
+    return this.tagName === "AUDIO" ? 4 : ready.call(this);
+  });
+  vi.spyOn(HTMLMediaElement.prototype, "buffered", "get").mockImplementation(function(this: HTMLMediaElement) {
+    return this.tagName === "AUDIO" ? { length: 1, start: () => 0, end: () => 200 } : buffered.call(this);
+  });
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("opening photo camera continuity", () => {
+  it("keeps the music and spoken opening at zero until the opening narration is buffered", async () => {
+    const progress = vi.fn();
+    const report = vi.fn();
+    mixer.play.mockClear();
+    const { container } = render(<KeepPlayer name="Hannah" from="Alex" year="2026" onExit={() => {}}
+      recipient externalCinematicOpening onOpeningProgress={progress} onPlaybackStarted={report}
+      audioUrl="blob:slow-opening-voice" audioDuration={60} openingMessage="You are loved."
+      media={[{url:"/first-photo.jpg",kind:"image"}]} />);
+    const voice = container.querySelector("audio")!;
+    const photo = container.querySelector<HTMLImageElement>('img[decoding="async"]')!;
+    let bufferedUntil = 2;
+    Object.defineProperty(voice, "buffered", { configurable: true, get: () => ({
+      length: 1, start: () => 0, end: () => bufferedUntil,
+    }) });
+    await act(async () => { fireEvent.load(photo); await vi.advanceTimersByTimeAsync(3000); });
+    expect(mixer.play).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+    expect(voice.currentTime).toBe(0);
+    expect(progress.mock.calls.every(([seconds]) => seconds === 0)).toBe(true);
+    await act(async () => { bufferedUntil = 15; fireEvent.progress(voice); await vi.advanceTimersByTimeAsync(100); });
+    expect(mixer.play).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    expect(voice.currentTime).toBe(0);
+  });
+
   it.each([true, false])("holds the first photo perfectly still through voice onset, then eases into motion (recipient=%s)", async recipient => {
     for (const motion of ["in", "out", "left", "right"] as const) {
       const item = { url: "/first-photo.jpg", kind: "image" as const, motion, focusX: 40, zoom: 1.2, displayDurationSec: 7 };
