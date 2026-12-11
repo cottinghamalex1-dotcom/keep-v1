@@ -220,6 +220,16 @@ button { transition: background-color .18s ease, border-color .18s ease, color .
 }
 .keep-premium-action:hover { background: #F6F3ED; }
 .keep-premium-action:active { transform: scale(.994); }
+/* Text-only tier upgrade CTA: center the label and keep it clear of the edges. */
+.keep-premium-action.keep-upgrade-action {
+  justify-content: center;
+  min-width: 0;
+  padding: 12px 16px;
+  text-align: center;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .keep-soft-link { color: #C6B49A; text-underline-offset: 5px; }
 .keep-reading { font-family: "Cormorant Garamond", Georgia, serif; font-size: clamp(23px, 5.8vw, 28px); line-height: 1.5; color: #F6F3ED; }
 .keep-editorial-divider { border-color: var(--keep-hairline); }
