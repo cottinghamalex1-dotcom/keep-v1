@@ -363,3 +363,15 @@
 .keep-admin-record-dialog .keep-lifecycle-step:nth-child(2n)::after { display:none; }
 @media (max-width:1050px) { .keep-lifecycle-steps { grid-template-columns:repeat(2,minmax(0,1fr)); } .keep-lifecycle-step:nth-child(2n)::after { display:none; } }
 @media (max-width:500px) { .keep-lifecycle-steps,.keep-admin-record-dialog .keep-lifecycle-steps { grid-template-columns:1fr; gap:12px; } .keep-lifecycle-step:not(:last-child)::after,.keep-admin-record-dialog .keep-lifecycle-step:not(:last-child)::after { display:block; left:21px; right:auto; top:auto; bottom:-12px; width:1px; height:11px; } }
+
+.keep-admin-waitlist-table { overflow-x: auto; }
+.keep-admin-waitlist-table table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; }
+.keep-admin-waitlist-table th, .keep-admin-waitlist-table td { padding: 12px; vertical-align: top; border-bottom: 1px solid #e8dfd4; }
+.keep-admin-waitlist-table th { color: var(--admin-muted); font-size: 12px; }
+.keep-admin-waitlist-table tbody tr:last-child td { border-bottom: 0; }
+.keep-admin-waitlist-table td:first-child { min-width: 110px; overflow-wrap: anywhere; }
+.keep-admin-waitlist-status-date { display: block; color: var(--admin-muted); font-size: 12px; }
+.keep-admin-waitlist-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; font-size: 13px; }
+@media (max-width: 480px) {
+  .keep-admin-waitlist-table th, .keep-admin-waitlist-table td { padding: 9px 8px; }
+}
