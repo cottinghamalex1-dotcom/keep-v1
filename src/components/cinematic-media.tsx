@@ -150,10 +150,10 @@ export function CinematicMedia({
   const transition = activeScene?.item.transition ?? "dissolve";
   const fadeMs = Math.round(transitionSeconds(transition)*1000);
 
-  // Pre-stage just the immediately following image in the actual inactive
-  // compositor layer. Advancing the narration no longer creates a second
-  // image element and asks Safari to decode again at the transition boundary.
-  const queuedKey = nextItem?.kind === "image" && typeof sceneKey === "number"
+  // Pre-stage the immediately following scene in the inactive layer. A short
+  // trimmed video needs a chance to seek before its narration window starts;
+  // the hidden element buffers only, and never starts a second playback.
+  const queuedKey = nextItem?.url && typeof sceneKey === "number"
     ? JSON.stringify([sceneKey + 1, nextItem.url, nextItem.kind]) : null;
   useLayoutEffect(() => {
     const next: Scene = { key, item, duration, motionDuration, imageClassName, index: motionIndex };
@@ -190,8 +190,12 @@ export function CinematicMedia({
       }
       const pending = flip(previous.active);
       const slots = [...previous.slots] as Layers;
-      const warmed = previous.slots[pending]?.key === key && decodedPhotos.current[pending]?.key === key &&
-        decodedPhotos.current[pending]?.node === photos.current[pending];
+      const warmVideo = videos.current[pending];
+      const warmed = previous.slots[pending]?.key === key && (
+        item.kind === "video"
+          ? !!warmVideo && warmVideo.readyState >= 2 && !warmVideo.seeking && canRevealVideo(warmVideo, next)
+          : decodedPhotos.current[pending]?.key === key && decodedPhotos.current[pending]?.node === photos.current[pending]
+      );
       slots[pending] = next;
       return { ...previous, slots, pending, revealed: warmed };
     });

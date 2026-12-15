@@ -225,3 +225,25 @@ it("does not promote the wrong photo when another transition replaces a pending 
     expect(container.querySelector('img[src="/a.jpg"]')).toBeNull();
   } finally { vi.useRealTimers(); }
 });
+
+it("preloads a trimmed upcoming clip without playing, then keeps that decoder at the scene boundary", () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue();
+  const photo = {url:"/warm-photo.jpg",kind:"image" as const};
+  const video = {url:"/trimmed.mov",kind:"video" as const,videoStartSec:26.45,videoEndSec:29.45};
+  const second = {url:"/short.mp4",kind:"video" as const,videoStartSec:3.16,videoEndSec:7.48};
+  const {container,rerender}=render(<CinematicMedia item={photo} nextItem={video} sceneKey={4} playing sceneElapsed={1} />);
+  const queued = container.querySelector<HTMLVideoElement>('video[src="/trimmed.mov"]')!;
+  expect(queued).not.toBeNull();
+  expect(queued.parentElement?.style.opacity).toBe("0");
+  expect(play.mock.instances).not.toContain(queued);
+  Object.defineProperty(queued,"duration",{configurable:true,value:39.47});
+  Object.defineProperty(queued,"readyState",{configurable:true,value:2});
+  fireEvent.loadedMetadata(queued);
+  expect(queued.currentTime).toBeCloseTo(26.45);
+  fireEvent.seeked(queued);
+  expect(play.mock.instances).not.toContain(queued);
+  rerender(<CinematicMedia item={video} nextItem={second} sceneKey={5} playing sceneElapsed={0.08} />);
+  expect(container.querySelector('video[src="/trimmed.mov"]')).toBe(queued);
+  expect(queued.parentElement?.style.opacity).toBe("1");
+  expect(play.mock.instances).toContain(queued);
+});
