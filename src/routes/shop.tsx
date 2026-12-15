@@ -1,16 +1,29 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type KeepTier } from "@/lib/keep-pricing";
 const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
+const QA_CART_KEY="keep-qa-shop-cart:v1";
 const packages=[{id:"basic",name:"Basic",amount:49,voices:1,description:"Logo-only card · up to 1 minute"},{id:"signature",name:"Signature",amount:79,voices:2,description:"Personal engraving · up to 3 minutes"},{id:"deluxe",name:"Deluxe",amount:129,voices:1,description:"Personal engraving · unlimited film and contributors"}] as const;
 export const Route=createFileRoute("/shop")({component:LaunchShop});
 function LaunchShop(){
  const [tier,setTier]=useState<KeepTier>("signature"),[extraCards,setExtraCards]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[promo,setPromo]=useState(""),[applied,setApplied]=useState<{code:string;discount:number}|null>(null),[applying,setApplying]=useState(false);
  const item=packages.find(x=>x.id===tier)!;
+ const requestIntent=useRef<{cart:string;id:string}|null>(null);
+ useEffect(()=>{
+  try{
+   const saved=JSON.parse(window.sessionStorage.getItem(QA_CART_KEY)||"null");
+   const restored=packages.find(p=>p.id===saved?.tier);
+   if(restored&&Number.isInteger(saved?.extraCards)&&saved.extraCards>=0&&saved.extraCards<=10){
+    setTier(restored.id);setExtraCards(saved.extraCards);
+   }
+  }catch{/* Private browsing or corrupt temporary cart must not block checkout. */}
+ },[]);
  function clearApplied(){setApplied(null);setError("");}
  async function requestCheckout(code?:string){
-  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",checkoutIntentId:crypto.randomUUID(),...(code?{promoCode:code}:{})})});
+  const cart=JSON.stringify([tier,extraCards,code??""]);
+  if(requestIntent.current?.cart!==cart)requestIntent.current={cart,id:crypto.randomUUID()};
+  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",checkoutIntentId:requestIntent.current.id,...(code?{promoCode:code}:{})})});
   const result=await resp.json();if(!resp.ok||!result.sessionId?.startsWith("cs_test_")||!result.url?.startsWith("https://checkout.stripe.com/"))throw Error(result.error||"Sandbox checkout unavailable.");
   return result;
  }
@@ -21,6 +34,8 @@ function LaunchShop(){
  }catch(e){setError(e instanceof Error?e.message:"Could not apply this code.")}finally{setApplying(false)}}
  async function checkout(){if(busy||applying)return;setBusy(true);setError("");try{
   const result=await requestCheckout(applied?.code||promo.trim()||undefined);
+  try{window.sessionStorage.setItem(QA_CART_KEY,JSON.stringify({tier,extraCards}));}catch{/* Checkout still works without storage. */}
+  requestIntent.current=null; // A later intentional purchase must not reuse a completed Checkout Session.
   window.location.assign(result.url);
  }catch(e){setError(e instanceof Error?e.message:"Unable to open checkout");setBusy(false)}}
  return <main className="min-h-screen bg-background px-5 py-16"><div className="mx-auto max-w-xl space-y-6">
