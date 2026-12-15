@@ -512,3 +512,39 @@ describe("long Keep caption transcription", () => {
     await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("section 1 of 1");
   });
 });
+
+describe("caption provider availability", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it.each([401, 403, 429, 503])("stops after one HTTP %s instead of retrying every slice", async (status) => {
+    const {blob}=fakeVoice(63);
+    const fetch=vi.fn(async () => new Response("unavailable",{status}));
+    vi.stubGlobal("fetch",fetch);
+    await expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("Automatic captions are unavailable right now. Your recording is safe.");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps completed timestamp batches if service fails mid-recording", async () => {
+    const {blob}=fakeVoice(63);
+    const checkpoint: CaptionSyncCheckpoint = new Map();
+    const fetch=vi.fn()
+      .mockResolvedValueOnce(response(valid("Hello")))
+      .mockResolvedValueOnce(new Response("unavailable",{status:503}));
+    vi.stubGlobal("fetch",fetch);
+    await expect(transcribeTimedAudio(blob,"audio/wav",undefined,undefined,{checkpoint})).rejects.toThrow("Your recording is safe");
+    expect(checkpoint.size).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("aborts a stalled upload and exits instead of silently repeating it",async () => {
+    vi.useFakeTimers();
+    const {blob}=fakeVoice(5);
+    const fetch=vi.fn((_url: string,_init: RequestInit) => new Promise<Response>(()=>{}));
+    vi.stubGlobal("fetch",fetch);
+    const error=expect(transcribeTimedAudio(blob,"audio/wav")).rejects.toThrow("Caption matching took too long");
+    await vi.advanceTimersByTimeAsync(25_000);
+    await error;
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[1].signal?.aborted).toBe(true);
+  });
+});

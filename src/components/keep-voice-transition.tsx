@@ -13,6 +13,7 @@ type Props = {
   recordingDurationSec?: number | undefined;
   hasCaptions: boolean;
   syncError: boolean;
+  syncErrorMessage?: string | undefined;
   isDemo: boolean;
   isPersisted: boolean;
   hasRecording: boolean;
@@ -30,7 +31,7 @@ type Props = {
  * Confirmation never appears before the audio is usable.
  */
 export function KeepVoiceTransition({
-  isSaving, isSyncing, hasCaptions, syncError, isDemo, isPersisted, hasRecording, returnToEditor,
+  isSaving, isSyncing, hasCaptions, syncError, syncErrorMessage, isDemo, isPersisted, hasRecording, returnToEditor,
   saveProgress, captionProgress, recordingDurationSec, continueLabel, onContinue, onContinueWithoutCaptions, onRetry, onRecordAgain,
 }: Props) {
   // Keep the whole preparation in one handoff. Audio is saved first, then
@@ -152,6 +153,7 @@ export function KeepVoiceTransition({
             className="mt-2 inline-flex min-h-11 items-center justify-center gap-2 px-4 text-[11px] text-[#806A55] underline-offset-4 hover:underline">
             <RotateCcw aria-hidden="true" className="size-3.5" /> Record again
           </button>
+          {needsCaptionReview && syncErrorMessage && <p role="alert" className="mx-auto mt-2 max-w-[310px] text-xs leading-5 text-[#975B43]">{syncErrorMessage}</p>}
           {needsCaptionReview && <button type="button" onClick={onRetry}
             className="block min-h-10 w-full text-center text-[11px] font-medium text-[#66503A] underline underline-offset-4">
             Retry caption sync

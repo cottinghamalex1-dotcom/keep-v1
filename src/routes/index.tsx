@@ -3675,6 +3675,7 @@ function KeepApp() {
       recordingDurationSec={captionSyncing ? rec?.durationSec : voiceFinalizing ? voiceWorkDuration : rec?.durationSec}
       hasCaptions={project.captionCues.length > 0}
       syncError={captionSyncError}
+      syncErrorMessage={captionSyncErrorMessage}
       isDemo={!!rec?.demo}
       isPersisted={!!rec?.audioId || !!rec?.demo}
       hasRecording={!!rec?.audioUrl || !!rec?.demo}

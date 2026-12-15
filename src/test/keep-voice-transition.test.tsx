@@ -50,6 +50,15 @@ describe("voice confirmation after recording", () => {
     expect(defaults.onContinue).toHaveBeenCalledOnce();
   });
 
+  it("shows the service failure with a safe way to continue after saving", () => {
+    const reason = "Automatic captions are unavailable right now. Your recording is safe. Try again later.";
+    render(<KeepVoiceTransition {...defaults} hasCaptions={false} syncError syncErrorMessage={reason} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue my Keep" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Retry caption sync" })).toBeEnabled();
+  });
+
   it("offers a sandbox exit from caption matching only after a real take is saved", () => {
     const skip = vi.fn();
     const { rerender } = render(<KeepVoiceTransition {...defaults} isSaving isSyncing hasCaptions={false} onContinueWithoutCaptions={skip} />);

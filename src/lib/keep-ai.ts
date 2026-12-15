@@ -338,7 +338,41 @@ function reliablePhraseTimes(segments: TimedSegment[], transcript: string, durat
   return transcriptMatches(transcript, phrases.map(p => p.word)) ? phrases : null;
 }
 
+class CaptionPreparationStopped extends Error {}
+const CAPTION_SERVICE_BLOCKS = new Set([401, 403, 429, 503]);
+const CAPTION_REQUEST_TIMEOUT_MS = 25_000;
+
+/** Try an alternate clip only for an individual, recoverable recognition error. */
+function rethrowCaptionServiceFailure(error: unknown) {
+  if (error instanceof CaptionPreparationStopped) throw error;
+}
+
 export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt?: string, onProgress?: (completed: number, total: number) => void, options: CaptionSyncOptions = {}) {
+  const deadline = Date.now() + (options.troubleshooting ? 300_000 : 180_000);
+  const timedRequest = async <T>(form: FormData): Promise<T> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new CaptionPreparationStopped("Caption matching took too long. Your recording is safe. Try again to pick up where it stopped.");
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        post<T>(form, false, URL_, controller.signal),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(new CaptionPreparationStopped("Caption matching took too long. Your recording is safe. Try again to pick up where it stopped."));
+            controller.abort();
+          }, Math.min(remaining, CAPTION_REQUEST_TIMEOUT_MS));
+        }),
+      ]);
+    } catch (error) {
+      if (error instanceof KeepAiHttpError && CAPTION_SERVICE_BLOCKS.has(error.status)) {
+        throw new CaptionPreparationStopped("Automatic captions are unavailable right now. Your recording is safe. Try again later.");
+      }
+      throw error;
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
   const decoded = await voiceChunks(blob, options.speakerHandoffs);
   const duration = decoded?.duration ?? 0;
   const parts = decoded?.chunks ?? [{ file: blob, offset: 0, duration: 0 }];
@@ -359,7 +393,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     if (segmentOnly) fd.append("timing", "segment");
     // Never repeat the full script opening in each later clip.
     if (usePrompt && prompt?.trim()) fd.append("prompt", prompt.trim().slice(0, 1200));
-    const result = await post<TimedResponse>(fd, false);
+    const result = await timedRequest<TimedResponse>(fd);
     const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
     const lead = part.paddingLead ?? 0;
     const scale = part.recognitionScale ?? 1;
@@ -467,7 +501,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
           const result = response.primary ?? response.fallback;
           if (result) return result;
           if (response.transcript && timingText(response.transcript)) recognizedTexts.add(response.transcript);
-        } catch { /* Try the independent timing mode instead. */ }
+        } catch (error) { rethrowCaptionServiceFailure(error); /* Try the independent timing mode instead. */ }
       }
       // If timestamps themselves remain unusable, use the already-supported
       // independent text recognizer for this exact short acoustic clip.
@@ -480,7 +514,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
           const fd = new FormData();
           fd.append("action", "transcribe");
           fd.append("file", new File([padded.file], `keep-voice-${name}-verify.wav`, {type:"audio/wav"}));
-          const verification = await post<TimedResponse>(fd, false);
+          const verification = await timedRequest<TimedResponse>(fd);
           // The text-only endpoint has no timestamp arrays: never accidentally
           // accept another malformed timestamp response as independent proof.
           const text = typeof verification.transcript === "string" && verification.words === undefined && verification.segments === undefined
@@ -513,10 +547,10 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
                     return { transcript:text, words:inClip };
                   }
                 }
-              } catch { /* Keep the failed clip unverified. */ }
+              } catch (error) { rethrowCaptionServiceFailure(error); /* Keep the failed clip unverified. */ }
             }
           }
-        } catch { /* Keep the original voice/captions and allow another repair. */ }
+        } catch (error) { rethrowCaptionServiceFailure(error); /* Keep the original voice/captions and allow another repair. */ }
       }
       return null;
     };
@@ -528,7 +562,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
         try {
           const result = await transcribe(slow, false, name + "-slow", segmentOnly);
           if (result.primary || result.fallback) return result.primary ?? result.fallback;
-        } catch { /* Preserve source audio and other verified sections. */ }
+        } catch (error) { rethrowCaptionServiceFailure(error); /* Preserve source audio and other verified sections. */ }
       }
       return null;
     };
@@ -570,14 +604,14 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     if (!result && options.troubleshooting) result = await rescue(part, label);
     if (!result && !resumeFailedOnly) {
       try { result = await align(part, label, 0, parts.length === 1 && !!prompt?.trim()); }
-      catch { /* A failed request can still recover through separately encoded audio. */ }
+      catch (error) { rethrowCaptionServiceFailure(error); /* A failed request can still recover through separately encoded audio. */ }
       if (!result && !options.troubleshooting) result = await rescue(part, label);
     }
     if (!result && resumeFailedOnly) {
       // Alternate recovery can also fail transiently. Retry only this section
       // using unpadded audio and any previously verified ordinary subclips,
       // rather than trapping every subsequent Troubleshoot in the same path.
-      try { result = await align(part, label, 0, false); } catch { /* Keep earlier sections. */ }
+      try { result = await align(part, label, 0, false); } catch (error) { rethrowCaptionServiceFailure(error); /* Keep earlier sections. */ }
     }
     if (!result) {
       failures.push(index + 1);
@@ -613,7 +647,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
           if (!result) { complete = false; break; }
           recovered.push(...result.words);
           usedClipAlignment ||= !!result.clipAligned;
-        } catch { complete = false; break; }
+        } catch (error) { rethrowCaptionServiceFailure(error); complete = false; break; }
       }
       if (complete) {
         words.push(...recovered.filter(w => w.start >= gap.start - 0.001 && w.end <= gap.end + 0.001));
@@ -671,7 +705,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
         if (!measured) continue;
         words.splice(i, 1, ...measured);
         i += measured.length - 1;
-      } catch { /* Keep the already verified phrase and its source clock. */ }
+      } catch (error) { rethrowCaptionServiceFailure(error); /* Keep the already verified phrase and its source clock. */ }
       finally {
         refined++;
         onProgress?.(parts.length + refined, parts.length + pending);
