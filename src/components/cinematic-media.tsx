@@ -150,10 +150,10 @@ export function CinematicMedia({
   const transition = activeScene?.item.transition ?? "dissolve";
   const fadeMs = Math.round(transitionSeconds(transition)*1000);
 
-  // Pre-stage just the immediately following image in the actual inactive
-  // compositor layer. Advancing the narration no longer creates a second
-  // image element and asks Safari to decode again at the transition boundary.
-  const queuedKey = nextItem?.kind === "image" && typeof sceneKey === "number"
+  // Pre-stage the immediately following scene in the inactive layer. A short
+  // trimmed video needs a chance to seek before its narration window starts;
+  // the hidden element buffers only, and never starts a second playback.
+  const queuedKey = nextItem?.url && typeof sceneKey === "number"
     ? JSON.stringify([sceneKey + 1, nextItem.url, nextItem.kind]) : null;
   useLayoutEffect(() => {
     const next: Scene = { key, item, duration, motionDuration, imageClassName, index: motionIndex };
@@ -190,8 +190,12 @@ export function CinematicMedia({
       }
       const pending = flip(previous.active);
       const slots = [...previous.slots] as Layers;
-      const warmed = previous.slots[pending]?.key === key && decodedPhotos.current[pending]?.key === key &&
-        decodedPhotos.current[pending]?.node === photos.current[pending];
+      const warmVideo = videos.current[pending];
+      const warmed = previous.slots[pending]?.key === key && (
+        item.kind === "video"
+          ? !!warmVideo && warmVideo.readyState >= 2 && !warmVideo.seeking && canRevealVideo(warmVideo, next)
+          : decodedPhotos.current[pending]?.key === key && decodedPhotos.current[pending]?.node === photos.current[pending]
+      );
       slots[pending] = next;
       return { ...previous, slots, pending, revealed: warmed };
     });
@@ -205,10 +209,28 @@ export function CinematicMedia({
     }
   }, [state.active, state.pending, state.revealed, state.slots]);
 
+  const requestPendingVideo = (slot: Slot, scene: Scene, video: HTMLVideoElement) => {
+    const live = currentState.current;
+    if (!playing || live.pending !== slot || live.revealed || live.slots[slot]?.key !== scene.key ||
+        scene.key !== latestKey.current || videos.current[slot] !== video || video.readyState < 1 || !video.paused) return;
+    // A frame may not decode until play() is requested. Only prime the clip
+    // whose actual narration window has started, never a queued clip. Pause
+    // the outgoing decoder first and keep its still visible until we can reveal.
+    videos.current[flip(slot)]?.pause();
+    video.muted = true;
+    void video.play()?.catch(() => undefined);
+  };
   useEffect(() => {
-    // Hidden incoming videos must only buffer, not play. On mobile Safari,
-    // two simultaneous decoders can blank the visible video and drop frames.
     const foreground = state.pending !== null && state.revealed ? state.pending : state.active;
+    const pendingSlot = state.pending;
+    const pendingScene = pendingSlot === null ? null : state.slots[pendingSlot];
+    const pendingVideo = pendingSlot === null ? null : videos.current[pendingSlot];
+    const startingPending = Boolean(playing && !state.revealed && pendingScene?.item.kind === "video" &&
+      pendingScene.key === latestKey.current && pendingVideo && pendingVideo.readyState >= 1);
+    if (startingPending && pendingSlot !== null && pendingScene && pendingVideo) {
+      requestPendingVideo(pendingSlot, pendingScene, pendingVideo);
+      return;
+    }
     videos.current.forEach((video, slot) => {
       if (!video) return;
       if (playing && slot === foreground) {
@@ -326,6 +348,7 @@ export function CinematicMedia({
              if(typeof moment.videoStartSec==="number" && moment.videoStartSec>0.05) {
                try{event.currentTarget.currentTime=Math.min(Math.max(0,event.currentTarget.duration-.05),moment.videoStartSec);}catch{/* Safari not ready */}
              }
+             requestPendingVideo(slot, scene, event.currentTarget);
            }}
           onTimeUpdate={(event) => {
             const clip = event.currentTarget;
@@ -365,8 +388,12 @@ export function CinematicMedia({
           onStalled={() => { if (scene.key === key && (!isPending || state.revealed))
             setBufferingVideos(old => new Set(old).add(scene.key)); }}
           onPlaying={(event) => {
-            if (event.currentTarget.readyState >= 2)
-              setBufferingVideos(old => { if (!old.has(scene.key)) return old; const next = new Set(old); next.delete(scene.key); return next; });
+            const video = event.currentTarget;
+            if (video.readyState < 2) return;
+            setBufferingVideos(old => { if (!old.has(scene.key)) return old; const next = new Set(old); next.delete(scene.key); return next; });
+            // Some browsers decode the first trimmed frame only once this
+            // muted playback request starts; keep the exact trim gate.
+            if (isPending && canRevealVideo(video,scene)) reveal(slot,scene);
           }}
           onError={() => { if(scene.key===key && onMediaError){onMediaError();return;} if(!isPending){setFailedScenes(old=>new Set(old).add(scene.key));markFirstReady(scene,isPending);} if (isPending) setState((old) => {
             if (old.pending !== slot) return old;

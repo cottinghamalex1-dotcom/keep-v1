@@ -225,3 +225,70 @@ it("does not promote the wrong photo when another transition replaces a pending 
     expect(container.querySelector('img[src="/a.jpg"]')).toBeNull();
   } finally { vi.useRealTimers(); }
 });
+
+it("preloads a trimmed upcoming clip without playing, then keeps that decoder at the scene boundary", () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue();
+  const photo = {url:"/warm-photo.jpg",kind:"image" as const};
+  const video = {url:"/trimmed.mov",kind:"video" as const,videoStartSec:26.45,videoEndSec:29.45};
+  const second = {url:"/short.mp4",kind:"video" as const,videoStartSec:3.16,videoEndSec:7.48};
+  const {container,rerender}=render(<CinematicMedia item={photo} nextItem={video} sceneKey={4} playing sceneElapsed={1} />);
+  const queued = container.querySelector<HTMLVideoElement>('video[src="/trimmed.mov"]')!;
+  expect(queued).not.toBeNull();
+  expect(queued.parentElement?.style.opacity).toBe("0");
+  expect(play.mock.instances).not.toContain(queued);
+  Object.defineProperty(queued,"duration",{configurable:true,value:39.47});
+  Object.defineProperty(queued,"readyState",{configurable:true,value:2});
+  fireEvent.loadedMetadata(queued);
+  expect(queued.currentTime).toBeCloseTo(26.45);
+  fireEvent.seeked(queued);
+  expect(play.mock.instances).not.toContain(queued);
+  rerender(<CinematicMedia item={video} nextItem={second} sceneKey={5} playing sceneElapsed={0.08} />);
+  expect(container.querySelector('video[src="/trimmed.mov"]')).toBe(queued);
+  expect(queued.parentElement?.style.opacity).toBe("1");
+  expect(play.mock.instances).toContain(queued);
+});
+
+it("requests muted video playback when its scene starts even if decoding is delayed until play", async () => {
+  vi.useFakeTimers();
+  try {
+    const play = vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue();
+    const photo = {url:"/previous-still.jpg",kind:"image" as const};
+    const clip = {url:"/quicktime-trim.mov",kind:"video" as const,videoStartSec:26.45,videoEndSec:29.45};
+    const {container,rerender}=render(<CinematicMedia item={photo} nextItem={clip} sceneKey={4} playing sceneElapsed={1} />);
+    const video = container.querySelector<HTMLVideoElement>("video")!;
+    Object.defineProperty(video,"duration",{configurable:true,value:39.47});
+    Object.defineProperty(video,"readyState",{configurable:true,value:1});
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBeCloseTo(26.45);
+    expect(play.mock.instances).not.toContain(video);
+    rerender(<CinematicMedia item={clip} sceneKey={5} playing sceneElapsed={0.01} />);
+    expect(video.parentElement?.style.opacity).toBe("0");
+    expect(video.muted).toBe(true);
+    expect(play.mock.instances).toContain(video);
+    Object.defineProperty(video,"readyState",{configurable:true,value:2});
+    await act(async () => { fireEvent.playing(video); await vi.advanceTimersByTimeAsync(50); });
+    expect(video.parentElement?.style.opacity).toBe("1");
+  } finally { vi.useRealTimers(); }
+});
+
+it("pauses the outgoing video before priming a consecutive trimmed scene",()=>{
+  const play=vi.spyOn(HTMLMediaElement.prototype,"play").mockResolvedValue();
+  const pause=vi.spyOn(HTMLMediaElement.prototype,"pause").mockImplementation(()=>{});
+  const first={url:"/outgoing.mov",kind:"video" as const,videoStartSec:26.45,videoEndSec:29.45};
+  const second={url:"/incoming.mov",kind:"video" as const,videoStartSec:3.16,videoEndSec:7.48};
+  const {container,rerender}=render(<CinematicMedia item={first} nextItem={second} sceneKey={5} playing />);
+  const outgoing=container.querySelector<HTMLVideoElement>('video[src="/outgoing.mov"]')!;
+  const incoming=container.querySelector<HTMLVideoElement>('video[src="/incoming.mov"]')!;
+  expect(play.mock.instances).toContain(outgoing);
+  expect(play.mock.instances).not.toContain(incoming);
+  Object.defineProperty(incoming,"duration",{configurable:true,value:9.225});
+  Object.defineProperty(incoming,"readyState",{configurable:true,value:1});
+  fireEvent.loadedMetadata(incoming);
+  expect(incoming.currentTime).toBeCloseTo(3.16);
+  rerender(<CinematicMedia item={second} sceneKey={6} playing sceneElapsed={0.01} />);
+  const stop=pause.mock.instances.lastIndexOf(outgoing);
+  const start=play.mock.instances.lastIndexOf(incoming);
+  expect(stop).toBeGreaterThanOrEqual(0);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(pause.mock.invocationCallOrder[stop]!).toBeLessThan(play.mock.invocationCallOrder[start]!);
+});

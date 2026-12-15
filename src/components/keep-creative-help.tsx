@@ -187,7 +187,6 @@ export function KeepCreativeHelp({
   menuTarget,
   trigger = "menu",
   disabled,
-  idle,
   issue,
   question,
   occasion,
@@ -231,47 +230,24 @@ export function KeepCreativeHelp({
   };
   const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
   const [support, setSupport] = useState(false);
-  const [prompt, setPrompt] = useState(false);
   const [description, setDescription] = useState("");
   const [includeContext, setIncludeContext] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
   const [supportError, setSupportError] = useState("");
   const [needsAccount, setNeedsAccount] = useState(false);
-  const shown = useRef(false);
   const anchorRef = useRef<HTMLSpanElement>(null);
-  const idleTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    shown.current = false;
-  }, [stage]);
-  useEffect(() => {
-    setPrompt(false);
     setSelectedTitle(null);
     setSupport(false);
     setRepair(false);
     setOpen(false);
   }, [stage, stepKey]);
   useEffect(() => {
-    if (disabled || open || (!idle && !issue) || shown.current) {
-      setPrompt(false);
-      return;
-    }
-    idleTimer.current = window.setTimeout(
-      () => {
-        shown.current = true;
-        setPrompt(true);
-      },
-      issue ? 1200 : 75000,
-    );
-    return () => window.clearTimeout(idleTimer.current);
-  }, [idle, disabled, open, stage, stepKey, issue]);
-  useEffect(() => {
     if (disabled && !sending && !repair) setOpen(false);
   }, [disabled, sending, repair]);
   const show = () => {
     if (disabled) return;
-    shown.current = true;
-    setPrompt(false);
     onOpen?.();
     setOpen(true);
   };
@@ -444,34 +420,6 @@ export function KeepCreativeHelp({
             <span>Help</span>
           </button>
         ) : <KeepAppMenu onCreativeHelp={disabled ? undefined : show} />}
-        {prompt && !disabled && (
-          <span className="keep-creative-help-nudge" role="status">
-            <strong>
-              {issue ? "Need a little help?" : "Finding the right words can take time."}
-            </strong>
-            <span>
-              {issue
-                ? "We can help you get back on track."
-                : "Would you like a little inspiration?"}
-            </span>
-            <span className="flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setPrompt(false)}
-                className="min-h-9 text-xs underline underline-offset-4"
-              >
-                I’m okay
-              </button>
-              <button
-                type="button"
-                onClick={show}
-                className="min-h-9 rounded-lg bg-[#28231f] px-3 text-xs text-white"
-              >
-                Help me
-              </button>
-            </span>
-          </span>
-        )}
       </span>
   );
   return (
