@@ -106,7 +106,7 @@ export function alignContributorMoments(project: KeepProject, media: MediaItem[]
   const buckets = runs.map((id, i) => ({
     id, seconds: ends[i]! - starts[i]!, remaining: ends[i]! - starts[i]!, items: [] as Entry[],
   }));
-  const entries: Entry[] = media.map((item, index) => ({
+  const entries: Entry[] = media.filter(item => !item.stagedForFilm).map((item, index) => ({
     item, index,
     minimum: item.kind === 'image' ? MIN_CONTRIBUTOR_PHOTO_SECONDS
       : Math.max(.6, selectedVideoLength(item) ?? Math.min(5, item.videoDurationSec || item.displayDurationSec || 5)),
@@ -173,12 +173,50 @@ export function preserveUnusedContributorMoments(project: KeepProject, base: Med
   return [...base, ...(project.selfieBaseMedia ?? []).filter(item => item.excludedFromAutoFilm && !included.has(item.id))];
 }
 
+export function stagePreparedMedia(project: KeepProject, incoming: readonly MediaItem[]): Partial<KeepProject> | undefined {
+  if (!project.creativePrepared || project.automaticContributorAlignment !== false) return;
+  const ordinary = project.memories.filter(item => !item.isSelfie && item.source !== 'text');
+  if (!ordinary.length) return;
+  const originals = personalStoryMoments(project);
+  const known = new Set(originals.map(item => item.id));
+  const pending: MediaItem[] = [];
+  for (const item of incoming) {
+    if (item.isSelfie || item.source === 'text' || known.has(item.id)) continue;
+    pending.push(item);
+    known.add(item.id);
+  }
+  if (!pending.length) return;
+  const inFilm = new Set(ordinary.map(item => item.id));
+  return { memories: project.memories, selfieBaseMedia: [
+    ...ordinary, ...originals.filter(item => !inFilm.has(item.id)),
+    ...pending.map(item => ({...item, excludedFromAutoFilm:true, stagedForFilm:true})),
+  ] };
+}
+
+export function insertStagedMedia(project: KeepProject, id: string, afterId: string | undefined): KeepProject {
+  const item = personalStoryMoments(project).find(item => item.id === id && item.stagedForFilm && item.excludedFromAutoFilm && item.url);
+  if (!item || project.memories.some(scene => scene.id === id)) return project;
+  const placed = {...item};
+  delete placed.stagedForFilm;
+  delete placed.excludedFromAutoFilm;
+  const index = project.memories.findIndex(scene => scene.id === afterId);
+  const outro = project.memories.findIndex(scene => scene.selfieRole === 'outro');
+  const end = outro < 0 ? project.memories.length : outro;
+  const at = index < 0 ? end : Math.min(end, index + 1);
+  const memories = project.memories.slice();
+  memories.splice(at, 0, placed);
+  return {...project, memories, automaticContributorAlignment:false,
+    selfieBaseMedia:preserveUnusedContributorMoments(project, memories.filter(scene=>!scene.isSelfie && scene.source!=='text'))};
+}
+
 // Assemble the timeline, not the creator's selected finishes. Returning to
 // this step in an older draft must not reset manual timing or audio choices.
 export function prepareKeepStory(project: KeepProject, personalMedia: MediaItem[], chosenStyle: CreationStyle): Partial<KeepProject> {
   if (missingReviewedMoments(project, personalMedia).length || personalMedia.some(item => !item.url)) {
     throw new Error("Some reviewed photos or videos are unavailable. Restore them before building your Keep.");
   }
+  const staged = stagePreparedMedia(project, personalMedia);
+  if (staged) return {...staged, reviewedMomentIds:[]};
   const filmIds = new Set(project.memories.filter(item => item.source !== "text" && !item.isSelfie).map(item => item.id));
   if (project.creativePrepared && project.memories.length && personalMedia.every(item => filmIds.has(item.id) || item.excludedFromAutoFilm)) return {};
   // Photos are the primary film whenever the creator supplied them.

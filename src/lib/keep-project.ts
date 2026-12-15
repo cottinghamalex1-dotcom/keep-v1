@@ -16,6 +16,8 @@ export type MediaItem = {
   contributorId?: string | undefined; // empty string means intentionally shared
   /** Original upload retained in the draft, intentionally omitted from automatic film. */
   excludedFromAutoFilm?: boolean | undefined;
+  /** Saved source awaiting a creator's explicit placement in the film. */
+  stagedForFilm?: boolean | undefined;
   blobId?: string | undefined; // one recorded selfie video may be used twice without duplicating bytes
   isSelfie?: boolean | undefined;
   selfiePartIndex?: number | undefined;

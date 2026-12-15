@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { needsKeepVideoTrim } from "@/lib/keep-video-upload";
 import { ChevronDown, ChevronLeft, ChevronRight, Images, Play, Plus, Trash2, X } from "lucide-react";
 import { KeepMomentAssignment } from "@/components/keep-moment-assignment";
 import { KeepMomentFramingDialog } from "@/components/keep-framing-review";
@@ -21,6 +22,9 @@ type Props = {
   onMove: (from: number, to: number) => void;
   onContributorMoments?: (() => void) | undefined;
   unusedCount?: number | undefined;
+  stagedMoments?: readonly MediaItem[] | undefined;
+  onPlaceStaged?: ((id:string)=>void) | undefined;
+  onReviewStaged?: ((id:string)=>void) | undefined;
   contributors?: {id:string;name:string}[] | undefined;
   allMoments?: MediaItem[] | undefined;
   onAssignContributor?: ((momentIds: string[], id: string) => void) | undefined;
@@ -30,8 +34,9 @@ type Props = {
   onRemove: () => void;
 };
 export function KeepPhotosEditor({ timing, timingBounds, onTiming, moments, selectedIndex, onClose, onSelect, onAdd, onReplace,
-  onMove, onContributorMoments, unusedCount, contributors, allMoments, onAssignContributor, onReviewFraming, onOpenFraming, onTransition, onRemove }: Props) {
+  onMove, onContributorMoments, unusedCount, stagedMoments = [], onPlaceStaged, onReviewStaged, contributors, allMoments, onAssignContributor, onReviewFraming, onOpenFraming, onTransition, onRemove }: Props) {
   const dragging = useRef<number | null>(null);
+  const [placement,setPlacement]=useState<string|null>(null);
   const selected = moments[selectedIndex];
   const canTransition = selectedIndex < moments.length - 1;
   const canMoveEarlier = selectedIndex > 0 && !selected?.isSelfie && !moments[selectedIndex - 1]?.isSelfie;
@@ -77,6 +82,29 @@ export function KeepPhotosEditor({ timing, timingBounds, onTiming, moments, sele
         {!!unusedCount && <p>{unusedCount} extra {unusedCount === 1 ? "moment is" : "moments are"} saved outside the film. Find them in Assign photos &amp; videos.</p>}
       </div>}
     </div>
+    {!!stagedMoments.length && onPlaceStaged && <section aria-label="Saved outside the film" className="mt-3 space-y-2 rounded-lg border border-[#625447] p-3">
+      <h3 className="text-sm font-medium">Saved outside the film</h3>
+      <p className="text-[11px] leading-4 text-[#BDB3AA]">These moments won’t change your film until you place them.</p>
+      {stagedMoments.map((item,index)=>{
+        const label=item.name||`New ${item.kind==="video"?"video":"photo"} ${index+1}`;
+        const needsTrim=needsKeepVideoTrim(item);
+        return <div key={item.id} className="space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate text-xs" title={label}>{label}</span>
+            {needsTrim ? <button type="button" onClick={()=>onReviewStaged?.(item.id)} disabled={!item.url} className="keep-studio-secondary-action">Review trim</button> :
+              <button type="button" aria-label={`Place ${label} in film`} aria-expanded={placement===item.id} disabled={!item.url}
+                onClick={()=>setPlacement(placement===item.id?null:item.id)} className="keep-studio-secondary-action">Place in film</button>}
+          </div>
+          {placement===item.id && <div className="space-y-2 rounded-md border border-[#625447] p-2">
+            <p className="text-[11px] leading-4 text-[#BDB3AA]">{selected && selected.selfieRole!=="outro" ? "Add after the selected moment." : "Add at the end, before any closing video."} The recording stays the same length, so moments already in the film will have less time on screen. Your original files, crops and clip trims won’t change.</p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={()=>{onPlaceStaged(item.id);setPlacement(null);}} className="keep-studio-secondary-action">Add and adjust timing</button>
+              <button type="button" onClick={()=>setPlacement(null)} className="keep-studio-secondary-action">Keep saved</button>
+            </div>
+          </div>}
+        </div>;
+      })}
+    </section>}
     <details className="keep-studio-more mt-2">
       <summary className="flex min-h-10 cursor-pointer items-center justify-between text-[11px] text-[#D7C2A6]">
         More photo tools <ChevronDown className="size-4" />
