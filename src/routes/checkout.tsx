@@ -1,5 +1,6 @@
 import { KeepShareWithContributors } from "@/components/keep-share-with-contributors";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
+import { KeepProductionFilmPreview } from "@/components/keep-production-film-preview";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, Loader2, PackageCheck, PenLine, Play, RotateCcw, ShieldCheck, SlidersHorizontal } from "lucide-react";
@@ -84,6 +85,9 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
   const [productionAttempt,setProductionAttempt]=useState(0);
   const [reviewStatus,setReviewStatus]=useState<"loading"|"ready"|"unavailable">(keep.published_at&&!keep.production?"loading":"ready");
   const [reviewOpen,setReviewOpen]=useState(promptReview);
+  const [filmPreviewOpen,setFilmPreviewOpen]=useState(false);
+  const filmPreviewTrigger=useRef<HTMLButtonElement|null>(null);
+  const openFilmPreview=(button:HTMLButtonElement)=>{filmPreviewTrigger.current=button;setFilmPreviewOpen(true);};
   const [consent,setConsent]=useState(false);
   const [busy,setBusy]=useState(false);
   const [changesBusy,setChangesBusy]=useState(false);
@@ -155,10 +159,13 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
         <p className="text-[10px] font-medium uppercase tracking-[.24em] text-[#f4ede2]/85">{name ? "A Keep for" : "Made with love"}</p>
         <p className="mt-2 break-words font-display text-[clamp(34px,9vw,54px)] leading-[1.05] tracking-[-.025em]">{name || "Someone special"}</p>
       </div>
-      <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer"
+      {eligible ? <button type="button" onClick={event=>openFilmPreview(event.currentTarget)}
         className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
-        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> {eligible||production?.approved?"View Keep":"Experience your Keep"}</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
-      </a>
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> View Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      </button> : <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer"
+        className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> {production?.approved?"View Keep":"Experience your Keep"}</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+      </a>}
     </div>
 
     {reviewStatus==="loading"&&<div role="status" className="flex items-center gap-3 rounded-2xl border border-[#ded5c9] bg-[#fffdf9] p-4 text-sm text-[#6b6257]"><Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true"/> Getting your card details ready…</div>}
@@ -173,7 +180,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
         <DialogTitle className="pr-6 font-display text-3xl font-normal leading-tight">One final look.</DialogTitle>
         <DialogDescription className="text-sm leading-6 text-[#6d6256]">Confirm your finished film, exact engraving, card quantities and shipping address. You can add cards or edit delivery below before sending this version to production.</DialogDescription>
         {simulated&&<p className="rounded-lg border border-[#e0d3c2] bg-[#f7f1e7] p-3 text-xs">Sandbox approval only. No real manufacturing or email delivery.</p>}
-        <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer" className={premiumReviewAction}><Play className="size-4 fill-current" aria-hidden="true"/> View Keep <ArrowRight className="size-4" aria-hidden="true"/></a>
+        <button type="button" onClick={event=>openFilmPreview(event.currentTarget)} className={premiumReviewAction}><Play className="size-4 fill-current" aria-hidden="true"/> View Keep <ArrowRight className="size-4" aria-hidden="true"/></button>
         {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="flex items-center justify-between gap-2 text-sm font-medium">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"} <span className="inline-flex items-center gap-1 rounded-full border border-[#e0d6ca] bg-[#f7f3ec] px-2 py-1 text-[10px] text-[#71634e]"><Check className="size-3"/> Purchased</span></p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
         <KeepProductionChanges key={keep.id} keepId={keep.id} production={production} disabled={busy} onRefresh={refreshProduction} onEditing={editing=>{setChangesEditing(editing);setConsent(false);}} onBusy={setChangesBusy} onInvalidate={()=>setConsent(false)}/>
         {production.pendingAddition&&<p role="status" className="text-xs leading-5 text-[#805f3d]">Complete or cancel the additional-card checkout before final approval.</p>}
@@ -184,6 +191,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
         <button type="button" disabled={busy||changesBusy} onClick={()=>{setReviewOpen(false);setChangesEditing(false);setConsent(false);setError("");}} className={reviewOutlineAction}>Not yet — save for later</button>
       </DialogContent>
     </Dialog>}
+    {filmPreviewOpen && <KeepProductionFilmPreview keepId={keep.id} onClose={()=>setFilmPreviewOpen(false)} restoreFocus={()=>filmPreviewTrigger.current?.focus({preventScroll:true})} />}
     {production?.classification==="internal_test"&&<p className="rounded-xl border border-border p-3 text-xs">Internal / preview Keep — not a purchased production order.</p>}
     <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />

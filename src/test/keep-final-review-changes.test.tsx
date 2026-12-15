@@ -1,14 +1,37 @@
-import { cleanup,fireEvent,render,screen } from "@testing-library/react";
+import { cleanup,fireEvent,render,screen,within,waitFor } from "@testing-library/react";
 import { afterEach,describe,expect,it,vi } from "vitest";
 import { KeepSaveAndPurchase } from "@/routes/checkout";
 import { cardAdditionPaymentMatches } from "../../supabase/functions/keep-stripe-commerce/card-additions";
 vi.mock("@/lib/keep-cloud",()=>({activeKeepSession:async()=>({access_token:"token",user:{id:"owner"}})}));
+vi.mock("@/components/keep-published-experience",()=>({
+ KeepPublishedExperience:({onReturnFromProductionPreview}:{onReturnFromProductionPreview:()=>void})=><button onClick={onReturnFromProductionPreview}>Finish preview</button>,
+}));
 const keep={id:"00000000-1111-2222-3333-444444444444",recipient_name:"Recipient",recipient_token:"private",published_at:"2026-12-07T23:00:00Z",published_project:{musicMood:"Intentional"}};
 const shipping={name:"Original Recipient",address1:"1 Test Street",address2:null,city:"Test",region:"MI",postalCode:"49001",country:"US"};
 const review={classification:"simulated_order",revision:keep.published_at,digest:"old-digest",approved:false,artworks:[{design:{variant:"signature"},quantity:3,artwork:{svg:"<svg></svg>",warnings:[]}}],shipping,canAddCards:true,cardStyle:"engraved",extraCardUnitCents:3900,maxAdditionalCards:10};
 const response=(data:unknown)=>new Response(JSON.stringify(data));
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 describe("Final order review",()=>{
+ it("keeps the preview on the same page and returns to the exact open review without approving",async()=>{
+  const fetch=vi.fn().mockResolvedValueOnce(response(review)).mockResolvedValueOnce(response({project:{voiceUrl:"/fixture.wav",memories:[{url:"/fixture.jpg"}]}}));
+  vi.stubGlobal("fetch",fetch);
+  const address=window.location.href;
+  render(<KeepSaveAndPurchase keep={keep} promptReview/>);
+  const original=await screen.findByRole("dialog",{name:"One final look."});
+  fireEvent.click(within(original).getByRole("checkbox"));
+  const trigger=within(original).getByRole("button",{name:"View Keep"});
+  trigger.focus();
+  fireEvent.click(trigger);
+  const preview=await screen.findByRole("dialog",{name:"Production film preview"});
+  expect(within(preview).getByRole("button",{name:/Exit preview and go back to production review/i})).toBeEnabled();
+  fireEvent.click(await within(preview).findByRole("button",{name:"Finish preview"}));
+  await waitFor(()=>expect(screen.queryByRole("dialog",{name:"Production film preview"})).not.toBeInTheDocument());
+  expect(screen.getByRole("dialog",{name:"One final look."})).toBe(original);
+  expect(within(original).getByRole("checkbox")).toBeChecked();
+  await waitFor(()=>expect(trigger).toHaveFocus());
+  expect(window.location.href).toBe(address);
+  expect(fetch.mock.calls.map(call=>JSON.parse(call[1].body).action)).toEqual(["preview","resolve-owner"]);
+ });
  it("retains paid quantity, quotes only additional cards, and blocks approval while selecting",async()=>{
   const fetch=vi.fn().mockResolvedValueOnce(response(review));vi.stubGlobal("fetch",fetch);
   render(<KeepSaveAndPurchase keep={keep} promptReview/>);

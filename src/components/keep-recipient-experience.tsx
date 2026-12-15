@@ -69,6 +69,8 @@ type Props = {
   creatorPreview?: boolean;
   /** The editor previews only the primary film, including on replay. */
   filmOnlyPreview?: boolean;
+  /** Same-tab owner review; the recipient ending is not part of approval. */
+  productionReviewPreview?: boolean;
   initialExperience?: KeepExperienceMode | undefined;
   onCreatorExit?: () => void;
   onCreatorContinue?: () => void;
@@ -124,6 +126,7 @@ export function KeepRecipientExperience({
   visitId,
   creatorPreview = false,
   filmOnlyPreview = false,
+  productionReviewPreview = false,
   initialExperience,
   onCreatorExit,
   onCreatorContinue,
@@ -539,7 +542,7 @@ export function KeepRecipientExperience({
       unlock?.();
       flushSync(showExperience);
       if (!unlock) unlockWatchAudio.current?.();
-      enterKeepFullscreen();
+      if (!productionReviewPreview) enterKeepFullscreen();
     }
   };
 
@@ -850,7 +853,7 @@ export function KeepRecipientExperience({
           visualStyle={style}
           camera={coverCamera}
           matchRenderedFrame={matchRenderedFrame}
-          onCreatorExit={creatorPreview ? onCreatorExit : undefined}
+          onCreatorExit={creatorPreview && !productionReviewPreview ? onCreatorExit : undefined}
           onOtherWays={publicCover ? openOtherWays : undefined}
         />
       </div>}
@@ -902,6 +905,13 @@ export function KeepRecipientExperience({
       onBack={backToChoose} onFinish={backToChoose} />;
   }
 
+  if (stage === "ending" && productionReviewPreview) {
+    return <section className="flex min-h-[65dvh] flex-col items-center justify-center gap-5 px-7 py-20 text-center" aria-label="Film preview complete">
+      <h2 className="font-display text-4xl">You’ve finished your preview.</h2>
+      <p className="max-w-[30ch] text-sm leading-6">Your Keep hasn’t been sent to production. Return to review when you’re ready.</p>
+      <Button variant="keep" size="touch" onClick={onCreatorContinue ?? onCreatorExit}>Back to production review</Button>
+    </section>;
+  }
   if (stage === "ending") {
     return <main className="app-shell bg-[#171311]">
       <section className="keep-completion-reveal relative flex min-h-dvh flex-col overflow-hidden bg-[#F7F5F2] text-[#25201D]">

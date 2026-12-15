@@ -19,6 +19,20 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); });
 
+describe("production film preview ending", () => {
+  it("returns to production review and does not show recipient actions", () => {
+    const back=vi.fn();
+    const first=vi.fn();
+    const {container}=render(<KeepRecipientExperience {...props} creatorPreview productionReviewPreview initialExperience="watch" onCreatorContinue={back} onFirstExperience={first}/>);
+    fireEvent.ended(container.querySelector("video")!);
+    const completed=screen.getByRole("region",{name:"Film preview complete"});
+    expect(completed).toHaveTextContent("Your Keep hasn’t been sent to production.");
+    expect(screen.queryByRole("button",{name:/More ways to experience/i})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button",{name:"Back to production review"}));
+    expect(back).toHaveBeenCalledOnce();
+    expect(first).not.toHaveBeenCalled();
+  });
+});
 describe("personal Keep cover on repeat visits", () => {
   it("keeps the first-open cinematic invitation, with discreet access to all modes before any playback", async () => {
     const first = vi.fn();
