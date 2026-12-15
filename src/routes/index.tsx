@@ -1277,7 +1277,7 @@ function KeepApp() {
       // Keep the previous take available until older cloud saves have settled.
       captionSyncToken.current++;
       setProject(updated);
-      go("recorded");
+      go(syntheticFixture ? "storyStyle" : "recorded");
       // The account autosave immediately backs up the recorded checkpoint.
       if (!syntheticFixture) void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id, false, true);
     } catch (error) {
@@ -1703,9 +1703,13 @@ function KeepApp() {
   }, [screen, captionSyncing]);
   useEffect(() => {
     if (screen !== "editor" && screen !== "recorded") return;
+    if (sandboxFixtureAllowed && project.captionStyle === "None") {
+      if (screen === "recorded" && rec?.audioUrl && !rec.demo) setScreen("storyStyle");
+      return;
+    }
     if (repairInFlight.current || !rec?.audioUrl || rec.demo || project.captionCues.length || captionSyncing || captionSyncError) return;
     void retryCaptionSync();
-  }, [screen, rec?.audioUrl, rec?.demo, project.captionCues.length, captionSyncing, captionSyncError]);
+  }, [screen, rec?.audioUrl, rec?.demo, project.captionCues.length, project.captionStyle, sandboxFixtureAllowed, captionSyncing, captionSyncError]);
 
   // Recover previously saved Keeps that contain broken timestamp metadata.
   // The original voice blob and caption text are left untouched.
