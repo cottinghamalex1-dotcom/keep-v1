@@ -18,7 +18,7 @@ export function composeSelfieStory(
   ordinary:readonly MediaItem[],selfies:readonly MediaItem[],totalSeconds:number,settings:SelfieSettings={}
 ):MediaItem[]{
   const media=ordinary.filter(item=>!item.isSelfie&&!item.excludedFromAutoFilm);
-  const available=selfieAssets(selfies);
+  const available=selfieAssets(selfies).filter(item=>!item.stagedForFilm);
   if(!available.length||settings.selfiePresentation==="off")return [...media];
   const presentation=settings.selfiePresentation==="auto"||!settings.selfiePresentation
     ?media.length?"bookends":"full":settings.selfiePresentation;

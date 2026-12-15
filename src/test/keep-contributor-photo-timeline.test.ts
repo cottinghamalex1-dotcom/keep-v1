@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KeepProject, MediaItem } from "../lib/keep-project";
-import { assignStoryMoments, alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments } from "../lib/keep-story-layout";
+import { assignStoryMoments, alignContributorMoments, contributorStoryLayout, personalStoryMoments, prepareKeepStory, preserveUnusedContributorMoments, stagePreparedMedia, insertStagedMedia } from "../lib/keep-story-layout";
 import { composeSelfieStory } from "../lib/keep-selfie-story";
 import { sceneBoundary } from "../lib/keep-film-timing";
 
@@ -118,5 +118,40 @@ describe("contributor photo alignment", () => {
     const longer=contributorStoryLayout({...draft,finalVoiceRecording:{durationSec:20,demo:false,speakerHandoffs:[12,16]}},personalStoryMoments(draft))!;
     expect(longer.memories.find(m=>m.id==="a2")?.excludedFromAutoFilm).toBeUndefined();
     expect(longer.memories.map(m=>m.id)).toEqual(["a0","a1","a2","b","c"]);
+  });
+});
+
+describe("keep manual scene timing while staging uploads", () => {
+  const first={...moment("a","a"),displayDurationSec:11,focusX:31};
+  const clip={...moment("b","b"),kind:"video" as const,displayDurationSec:5,videoStartSec:3,videoEndSec:8,videoDurationSec:12};
+  const fresh={...moment("fresh","a"),displayDurationSec:7,remoteMediaId:"remote-123"};
+  const cut=()=>project({creativePrepared:true,automaticContributorAlignment:false,
+    finalVoiceRecording:{durationSec:16,demo:false},memories:[first,clip],selfieBaseMedia:[first,clip]});
+  it("keeps both actual cuts and the original video trim while staging a new upload once",()=>{
+    const p=cut();
+    const addition=stagePreparedMedia(p,[first,clip,fresh,fresh])!;
+    const next={...p,...addition};
+    expect(next.memories).toBe(p.memories);
+    expect(sceneBoundary(next.memories,0,16)).toBe(11);
+    expect(sceneBoundary(next.memories,1,16)).toBe(16);
+    expect(next.memories[1]).toBe(clip);
+    expect(next.selfieBaseMedia!.filter(x=>x.id==="fresh")).toEqual([{...fresh,excludedFromAutoFilm:true,stagedForFilm:true}]);
+    expect(prepareKeepStory(next,personalStoryMoments(next),"memories")).toEqual({});
+  });
+  it("requires explicit placement and keeps all existing scene metadata and final running time",()=>{
+    const p=cut();
+    const next={...p,...stagePreparedMedia(p,[fresh])};
+    expect(alignContributorMoments(project({finalVoiceRecording:{durationSec:16,demo:false,speakerHandoffs:[8,12]}}),personalStoryMoments(next))?.some(item=>item.id==="fresh")).toBe(false);
+    const placed=insertStagedMedia(next,"fresh","a");
+    expect(placed.memories.map(x=>x.id)).toEqual(["a","fresh","b"]);
+    expect(placed.memories[0]).toBe(first);
+    expect(placed.memories[2]).toBe(clip);
+    expect(placed.memories[1]).toEqual(fresh);
+    expect(sceneBoundary(placed.memories,2,16)).toBe(16);
+    expect(insertStagedMedia(placed,"fresh","b")).toBe(placed);
+  });
+  it("does not auto-include a saved remote selfie in a rebuilt cut",()=>{
+    const staged={...moment("guest","b"),isSelfie:true,stagedForFilm:true,excludedFromAutoFilm:true,kind:"video" as const};
+    expect(composeSelfieStory([first,clip],[staged],16).map(x=>x.id)).toEqual(["a","b"]);
   });
 });

@@ -64,7 +64,7 @@ import { KeepInterviewIntro } from "@/components/keep-interview-intro";
 import { KeepInterviewSummary } from "@/components/keep-interview-summary";
 import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-player";
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
-import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments } from "@/lib/keep-story-layout";
+import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments, stagePreparedMedia, insertStagedMedia } from "@/lib/keep-story-layout";
 import { filmTotal, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
@@ -1939,17 +1939,20 @@ function KeepApp() {
         if (batch.replacementId === undefined) {
           const existing = personalStoryMoments(old);
           const nextBase = [...existing, {...item, ...(old.voiceMode === "together" && old.voiceRecordingLocation === "remote" ? {contributorId:old.contributors?.[0]?.id} : {})}];
+          const savedOutsideFilm = stagePreparedMedia(old, nextBase);
+          if (savedOutsideFilm) return {...old,...savedOutsideFilm};
           const layout = old.automaticContributorAlignment ? contributorStoryLayout(old, nextBase) : undefined;
           return {...old, creationStyle:"memories", ...(layout ?? {memories:composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old),selfieBaseMedia:nextBase})};
         }
         const scenes = old.memories.length ? old.memories : sampleMemories();
         const target = scenes.find(moment => moment.id === batch.replacementId);
         if (!target || target.isSelfie) return old;
-        const replacement = {...item, contributorId:target.contributorId, displayDurationSec:item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
+        const keepAuthoredTiming=old.creativePrepared && old.automaticContributorAlignment===false;
+        const replacement = {...item, contributorId:target.contributorId, displayDurationSec:keepAuthoredTiming ? target.displayDurationSec??7 : item.kind === "video" ? item.displayDurationSec : target.displayDurationSec??7,
           focusX:target.focusX,focusY:target.focusY,zoom:target.zoom,motion:target.motion,transition:target.transition};
         const nextBase = base.map(moment => moment.id === batch.replacementId ? replacement : moment);
         return {...old,automaticContributorAlignment:false,selfieBaseMedia:nextBase,
-          memories:(old.selfieVideos??[]).length ? composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old)
+          memories:!keepAuthoredTiming&&(old.selfieVideos??[]).length ? composeSelfieStory(nextBase,old.selfieVideos??[],old.finalVoiceRecording?.durationSec??150,old)
             : scenes.map(moment => moment.id === batch.replacementId ? replacement : moment),
           readMemoryOrder:old.readMemoryOrder.map(id => id === batch.replacementId ? replacement.id : id)};
       }));
@@ -1977,10 +1980,13 @@ function KeepApp() {
     if (!await finishPendingMoments(batch, rejected)) throw new Error("Your moments are saved. Retry to finish clearing the recovery queue.");
     if (!current()) return;
     if (screen === "editor" && (mediaProject.current.selfieBaseMedia?.length ? mediaProject.current.selfieBaseMedia : mediaProject.current.memories)
-      .some(item => batch.files.some(entry => entry.id === item.id) && needsKeepVideoTrim(item))) {
+      .some(item => !item.stagedForFilm && batch.files.some(entry => entry.id === item.id) && needsKeepVideoTrim(item))) {
       beginFramingReview("editor");
     }
-    if (added) toast.success(batch.replacementId ? "Moment updated" : `${added} ${added === 1 ? "moment" : "moments"} added`);
+    if (added) {
+      const stagedForFilm=personalStoryMoments(mediaProject.current).some(item=>item.stagedForFilm && batch.files.some(entry=>entry.id===item.id));
+      toast.success(stagedForFilm ? "Moments saved without changing your timing. Open Photos to place them." : batch.replacementId ? "Moment updated" : `${added} ${added === 1 ? "moment" : "moments"} added`);
+    }
     if (optimizedPhotoCount) toast.success(`${optimizedPhotoCount} ${optimizedPhotoCount === 1 ? "photo" : "photos"} optimized — ${keepPhotoSavings(originalPhotoBytes, optimizedPhotoBytes)}% less image data, originals preserved.`, {duration:5500});
     if (skipped.length) {
       setHelpMediaFailures(n=>n+1);
@@ -2102,13 +2108,29 @@ function KeepApp() {
         const present=importedContributorMomentIds([...personalStoryMoments(old),...(old.selfieVideos??[])]);
         const added=staged.filter(item=>!present.has(item.remoteMediaId));
         const selfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie)];
+        if (old.creativePrepared && old.automaticContributorAlignment === false && old.memories.some(item=>!item.isSelfie && item.source!=="text")) {
+          const recovered = new Set<string>();
+          const restore = (existing: MediaItem): MediaItem => {
+            if (existing.url || !existing.remoteMediaId || existing.isSelfie) return existing;
+            const downloaded = added.find(item=>!item.isSelfie && item.remoteMediaId===existing.remoteMediaId && item.kind===existing.kind);
+            if (!downloaded) return existing;
+            recovered.add(downloaded.id);
+            return {...existing,url:downloaded.url,blobId:downloaded.blobId??downloaded.id,persisted:true};
+          };
+          const memories=old.memories.map(restore), base=old.selfieBaseMedia?.map(restore);
+          const preparedSelfies=[...(old.selfieVideos??[]),...added.filter(item=>item.isSelfie).map(item=>({...item,stagedForFilm:true,excludedFromAutoFilm:true}))];
+          const rebuilt={...old,memories:memories.every((item,i)=>item===old.memories[i])?old.memories:memories,...(base?{selfieBaseMedia:base}:{}),selfieVideos:preparedSelfies};
+          const unplaced=stagePreparedMedia(rebuilt,added.filter(item=>!recovered.has(item.id)));
+          return unplaced ? {...rebuilt,...unplaced} : rebuilt;
+        }
         const restored = importedContributorMomentIds(added);
         const ordinary=[...personalStoryMoments(old).filter(item=>!item.remoteMediaId||!restored.has(item.remoteMediaId)),...added.filter(item=>!item.isSelfie)];
         const layout = old.automaticContributorAlignment ? contributorStoryLayout({...old,selfieVideos:selfies}, ordinary) : undefined;
         return {...old,creationStyle:"memories",selfieVideos:selfies,...(layout ?? {selfieBaseMedia:ordinary,memories:composeSelfieStory(ordinary,selfies,old.finalVoiceRecording?.durationSec??150,old)})};
       }));
       if (!saveDraft(mediaProject.current)) toast.warning("Shared moments are in this session. Keep this editor open while the draft backs up.");
-      toast.success(`${staged.length} shared ${staged.length===1?"moment":"moments"} added. Arrange them in Photos.`);
+      const savedOutsideFilm=personalStoryMoments(mediaProject.current).some(item=>item.stagedForFilm && staged.some(added=>added.id===item.id));
+      toast.success(savedOutsideFilm ? "Shared moments saved without changing your timing. Open Photos to place them." : `${staged.length} shared ${staged.length===1?"moment":"moments"} added. Arrange them in Photos.`);
       return staged.length;
     }catch(error){
       staged.forEach(item=>URL.revokeObjectURL(item.url));
@@ -3990,7 +4012,25 @@ function KeepApp() {
         onAdd={() => addInput.current?.click()}
         onReplace={() => { if (busy) { toast.info("Finish adding your previous media first."); return; } replaceTargetId.current = selected?.id ?? null; replaceInput.current?.click(); }}
         onMove={moveMemory}
-        unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm).length}
+        unusedCount={personalMedia.filter(m=>m.excludedFromAutoFilm&&!m.stagedForFilm).length}
+        stagedMoments={personalMedia.filter(m=>m.stagedForFilm&&m.excludedFromAutoFilm)}
+        onReviewStaged={id=>{
+          const at=personalMedia.findIndex(item=>item.id===id);
+          if(at<0)return;
+          setEditorPlaying(false); editorAudioRef.current?.pause();
+          patch({framingReviewIndex:at,framingReviewOrigin:"editor"});
+          go("framing");
+        }}
+        onPlaceStaged={id=>{
+          if(busy||mediaImportLock.current||publishingLock.current)return;
+          const latest=mediaProject.current;
+          const item=personalStoryMoments(latest).find(moment=>moment.id===id);
+          if(!item||needsKeepVideoTrim(item)){toast.info("Review the clip trim before placing this moment.");return;}
+          const next=insertStagedMedia(latest,id,selected?.id);
+          if(next===latest)return;
+          setEditorPlaying(false); editorAudioRef.current?.pause(); seekEditor(0,true); setFrame(0);
+          setProject(previous=>previous===latest?next:previous);
+        }}
         contributors={isTogether ? project.contributors : undefined}
         allMoments={personalMedia}
         onAssignContributor={isTogether ? (ids, contributorId) => assignContributorPhotos(ids, contributorId, true) : undefined}
