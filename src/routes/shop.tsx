@@ -24,8 +24,8 @@ function LaunchShop(){
   window.location.assign(result.url);
  }catch(e){setError(e instanceof Error?e.message:"Unable to open checkout");setBusy(false)}}
  return <main className="min-h-screen bg-background px-5 py-16"><div className="mx-auto max-w-xl space-y-6">
-  <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Launch testing · no real charges</p>
-  <h1 className="font-display text-4xl">Choose your Keep</h1><p className="text-muted-foreground">This is the isolated checkout test. Use Stripe test card numbers only. Enter a promotion code here or during Stripe checkout.</p>
+  <p className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Sandbox pre-order · no real charges</p>
+  <h1 className="font-display text-4xl">Choose your Keep</h1><p className="text-muted-foreground">This is a simulated pre-order. Use a test card and fictional contact and shipping details only. No physical card will ship.</p>
   <div className="grid gap-3">{packages.map(p=><button type="button" key={p.id} disabled={busy||applying} onClick={()=>{setTier(p.id);clearApplied()}} aria-pressed={tier===p.id} className={"rounded-xl border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#686057] "+(tier===p.id?"border-[#242322] bg-[#242322] text-[#f6f3ed] shadow-sm":"border-border")}><div className="flex items-center justify-between gap-3"><span className="text-xl font-medium">{p.name}</span><span className="flex items-center gap-2 whitespace-nowrap">{tier===p.id&&<span aria-hidden="true" className="text-sm text-[#e8e1d7]">✓</span>}${p.amount}</span></div><p className={"text-sm "+(tier===p.id?"text-[#d7d1c8]":"text-muted-foreground")}>{p.description}</p></button>)}</div>
   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4b4844] bg-[#373532] p-4 text-[#f6f3ed]">
     <div><p id="keep-card-quantity-label">Additional cards ($39 each)</p><p className="text-xs text-[#d7d1c8]">{1+extraCards} {extraCards===0?"card":"cards"} total · 1 included</p></div>

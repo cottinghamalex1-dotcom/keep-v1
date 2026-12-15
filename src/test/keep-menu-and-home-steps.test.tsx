@@ -1,9 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
-import { createMemoryHistory, createRouter, isRedirect, RouterProvider } from "@tanstack/react-router";
+import { createMemoryHistory, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "@/routeTree.gen";
-import { Route as LegacyShopRoute } from "@/routes/shop";
+import { Route as SandboxShopRoute } from "@/routes/shop";
 import { KeepPurchase } from "@/components/keep-purchase";
 import { KeepCreateCTA } from "@/components/keep-create-cta";
 
@@ -36,16 +36,9 @@ afterEach(() => {
 });
 
 describe("Consistent Keep navigation", () => {
-  it("permanently redirects the old app storefront to the official Keep website", () => {
-    const beforeLoad = LegacyShopRoute.options.beforeLoad!;
-    let result: unknown;
-    try { beforeLoad({} as Parameters<typeof beforeLoad>[0]); } catch (error) { result = error; }
-    expect(isRedirect(result)).toBe(true);
-    if (isRedirect(result)) {
-      expect(result.options.href).toBe("https://mykeepcard.com/shop");
-      expect(result.options.statusCode).toBe(301);
-    }
-    expect(LegacyShopRoute.options.component).toBeUndefined();
+  it("keeps the sandbox storefront on its own origin", () => {
+    expect(SandboxShopRoute.options.beforeLoad).toBeUndefined();
+    expect(SandboxShopRoute.options.component).toBeDefined();
   });
   it("closes the creator menu and restores page scrolling", async () => {
     await openMenu("/app");
