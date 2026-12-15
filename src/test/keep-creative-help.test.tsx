@@ -110,16 +110,23 @@ describe("contextual creative concierge", () => {
     expect(screen.queryByRole("button", { name: "Help creating this Keep" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Help & Support" })).toBeInTheDocument();
   });
-  it("never opens a modal or modifies a draft automatically; offers a dismissible nudge", () => {
+  it("waits for an explicit Help tap after inactivity, errors, and screen changes", () => {
     vi.useFakeTimers();
     const { rerender } = render(<KeepCreativeHelp stage="interview" idle stepKey={0} />);
+    const expectNoPrompt = () => {
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    };
     act(() => vi.advanceTimersByTime(75000));
-    expect(screen.getByText(/Finding the right words can take time/)).toBeInTheDocument();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "I’m okay" }));
-    rerender(<KeepCreativeHelp stage="interview" idle stepKey={1} />);
+    expectNoPrompt();
+    rerender(<KeepCreativeHelp stage="interview" idle issue="AI question" stepKey={1} />);
+    act(() => vi.advanceTimersByTime(1200));
+    expectNoPrompt();
+    rerender(<KeepCreativeHelp stage="editing" issue="Rendering" trigger="button" />);
     act(() => vi.advanceTimersByTime(75000));
-    expect(screen.queryByText(/Finding the right words can take time/)).not.toBeInTheDocument();
+    expectNoPrompt();
+    fireEvent.click(screen.getByRole("button", { name: "Help" }));
+    expect(screen.getByRole("dialog", { name: "Need a hand?" })).toBeInTheDocument();
   });
   it("cannot open or nudge while recording or performing work", () => {
     vi.useFakeTimers();
