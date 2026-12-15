@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { type KeepTier } from "@/lib/keep-pricing";
-const endpoint="https://vhpnckeagwgbyvvzyjla.supabase.co";
+const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
 const packages=[{id:"basic",name:"Basic",amount:49,voices:1,description:"Logo-only card · up to 1 minute"},{id:"signature",name:"Signature",amount:79,voices:2,description:"Personal engraving · up to 3 minutes"},{id:"deluxe",name:"Deluxe",amount:129,voices:1,description:"Personal engraving · unlimited film and contributors"}] as const;
 export const Route=createFileRoute("/shop")({component:LaunchShop});

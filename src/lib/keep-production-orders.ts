@@ -3,7 +3,7 @@ import { activeKeepSession } from "@/lib/keep-cloud";
 import { keepCommerceRequest } from "@/lib/keep-commerce-client";
 
 const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const receiptPrefix = endpoint.includes("vhpnckeagwgbyvvzyjla") ? "cs_test_" : "cs_live_";
+const receiptPrefix = endpoint.includes("fypbcagmxsxghsuurpeg") ? "cs_test_" : "cs_live_";
 export type ProductionOrderStatus = "awaiting" | "approved" | "shipped";
 type Order = {keep_id:string|null;status:string;paid_at:string|null;stripe_checkout_session_id:string|null};
 export function productionOrders(rows:readonly Order[], prefix=receiptPrefix):Record<string,ProductionOrderStatus> {

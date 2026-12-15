@@ -499,3 +499,59 @@ describe("financial connection fallback",()=>{
     expect(screen.getByText("Unpaid checkout pipeline").parentElement).toHaveTextContent("Live Stripe connection required");
   });
 });
+
+describe("private launch waitlist", () => {
+  it("loads only on the Waitlist tab and pages using the verified admin session", async () => {
+    mock.admin.mockResolvedValue(true);
+    const rows = [
+      {email:"waiting@example.invalid",subscribed_at:"2026-12-11T22:00:00Z",unsubscribed_at:null,launch_notified_at:null},
+      {email:"notified@example.invalid",subscribed_at:"2026-12-10T22:00:00Z",unsubscribed_at:null,launch_notified_at:"2026-12-12T23:00:00Z"},
+      {email:"left@example.invalid",subscribed_at:"2026-12-03T22:00:00Z",unsubscribed_at:"2026-12-08T22:00:00Z",launch_notified_at:"2026-12-01T22:00:00Z"},
+    ];
+    mock.request.mockImplementation(async(path:string,session:unknown,options?:RequestInit)=>{
+      if (!path.includes("keep_admin_waitlist_list")) return [];
+      expect(session).toBe(mock.session);
+      expect(options?.method).toBe("POST");
+      expect(options?.cache).toBe("no-store");
+      const { p_limit, p_offset } = JSON.parse(String(options?.body));
+      expect(p_limit).toBe(50);
+      return {total:51,rows:p_offset===0?rows:[{...rows[0],email:"last@example.invalid"}]};
+    });
+    await adminRoute();
+    const nav = await screen.findByRole("navigation", {name:"Admin sections"});
+    const mobileNav = screen.getByRole("combobox", {name:"Workspace"});
+    expect(within(mobileNav).getByRole("option", {name:"Waitlist"})).toBeTruthy();
+    expect(mock.request.mock.calls.some(([path])=>path.includes("keep_admin_waitlist_list"))).toBe(false);
+    fireEvent.click(within(nav).getByRole("button",{name:"Waitlist"}));
+    expect(await screen.findByRole("heading",{name:"Waitlist"})).toBeTruthy();
+    expect(await screen.findByText("51 total signups")).toBeTruthy();
+    expect(screen.getByRole("row",{name:/waiting@example.invalid Dec 11, 2026 On waitlist/})).toBeTruthy();
+    expect(screen.getByRole("row",{name:/notified@example.invalid.*Launch email sent/})).toBeTruthy();
+    expect(screen.getByRole("row",{name:/left@example.invalid.*Unsubscribed/})).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Previous"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"Next"}));
+    expect(await screen.findByText("last@example.invalid")).toBeTruthy();
+    expect(screen.queryByText("waiting@example.invalid")).toBeNull();
+    expect(screen.getByText("Page 2 of 2")).toBeTruthy();
+    expect(screen.getByRole("button",{name:"Next"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("button",{name:"Previous"}));
+    expect(await screen.findByText("waiting@example.invalid")).toBeTruthy();
+  });
+
+  it("handles loading errors and refreshes to an empty state without exposing errors", async () => {
+    mock.admin.mockResolvedValue(true);
+    let fetches = 0;
+    mock.request.mockImplementation(async(path:string)=>{
+      if (!path.includes("keep_admin_waitlist_list")) return [];
+      if (++fetches === 1) throw new Error("private database details");
+      return {total:0,rows:[]};
+    });
+    await adminRoute();
+    fireEvent.click(await screen.findByRole("button",{name:"Waitlist"}));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Could not load the waitlist/);
+    expect(screen.queryByText("private database details")).toBeNull();
+    fireEvent.click(screen.getByRole("button",{name:"Refresh waitlist"}));
+    expect(await screen.findByRole("heading",{name:"No signups yet"})).toBeTruthy();
+    expect(screen.getByText("0 total signups")).toBeTruthy();
+  });
+});

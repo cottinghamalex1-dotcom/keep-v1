@@ -13,20 +13,17 @@ import { createClient } from "npm:@supabase/supabase-js@2.57.0";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
-const SANDBOX_PROJECT = SUPABASE_URL.replace(/\/$/,"") === "https://vhpnckeagwgbyvvzyjla.supabase.co";
+const SANDBOX_PROJECT = SUPABASE_URL.replace(/\/$/,"") === "https://fypbcagmxsxghsuurpeg.supabase.co";
 const SANDBOX_KEY = /^rk_test_/.test(STRIPE_SECRET_KEY);
 const LEGACY_STRIPE_WEBHOOK_SECRET = SANDBOX_PROJECT && SANDBOX_KEY ? Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "" : "";
 // Fail closed. Test purchases require an explicit opt-in and a Stripe test-mode key.
 // Live customer collection additionally requires a separate production enable flag.
 const CATALOG_VERSION = "2026-12-02";
-const qaOrigin=(()=>{try {const u=new URL("https://keep-v1-3s1lopd1u-keep23.vercel.app");return u.protocol==="https:" && u.hostname.endsWith(".vercel.app") && u.hostname !== "keep-v1.vercel.app" && u.hostname !== "keep-v1-keep23.vercel.app" && u.pathname==="/" && !u.search && !u.hash && !u.username && !u.password ? u.origin : "";} catch{return "";}})();
-const SITE_URL = qaOrigin || "https://keep-launch-testing.invalid";
-const CHECKOUT_ENABLED = SANDBOX_PROJECT && SANDBOX_KEY && !!qaOrigin;
-// Canonical storefront URL; keep legacy origins permitted during migration.
+const qaOrigin = "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const SITE_URL = qaOrigin;
+const CHECKOUT_ENABLED = SANDBOX_PROJECT && SANDBOX_KEY && Deno.env.get("KEEP_SANDBOX_STRIPE_ENABLED") === "true";
 const MARKETING_URL = SITE_URL + "/shop";
-
-// Exact, verified launch-testing deployment and stable QA branch alias; never allow arbitrary Vercel origins.
-const allow = new Set(qaOrigin ? [qaOrigin,"https://keep-v1-5nxiarcs1-keep23.vercel.app","https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app","https://keep-v1-gwio2nr0u-keep23.vercel.app","https://keep-v1-5jfuyj7z3-keep23.vercel.app","https://keep-v1-p0o3tx770-keep23.vercel.app","https://keep-v1-lydcvlfyi-keep23.vercel.app","https://keep-v1-ljr54i1s0-keep23.vercel.app"] : []);
+const allow = new Set([qaOrigin]);
 const allowedOrigin = (req: Request) => {
   const origin = req.headers.get("origin") ?? "";
   return allow.has(origin) ? origin : SITE_URL;

@@ -6,7 +6,7 @@ import { buildEngravingSvg, savedEngravingDesign, extractWordmarkPath, TEST_CARD
 const endpoint=Deno.env.get("SUPABASE_URL")!;
 const admin=createClient(endpoint,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 // The isolated QA database accepts only the Keep preview host, never a live purchase.
-const launchQA = new URL(endpoint).hostname === "vhpnckeagwgbyvvzyjla.supabase.co";
+const launchQA = new URL(endpoint).hostname === "fypbcagmxsxghsuurpeg.supabase.co";
 const qaOrigin = (origin:string) => origin === "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app" ||
  /^https:\/\/keep-v1-[a-z0-9]+-keep23\.vercel\.app$/.test(origin);
 const origins=new Set(["https://app.mykeepcard.com","https://admin.mykeepcard.com","https://keep-v1.vercel.app","http://localhost:3000","http://localhost:5173"]);

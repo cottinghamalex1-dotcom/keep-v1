@@ -115,7 +115,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en">
       <head>
         <HeadContent />
-        <meta httpEquiv="Content-Security-Policy" content="connect-src 'self' https://vhpnckeagwgbyvvzyjla.supabase.co wss://vhpnckeagwgbyvvzyjla.supabase.co; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'" />
+        <meta httpEquiv="Content-Security-Policy" content="connect-src 'self' https://fypbcagmxsxghsuurpeg.supabase.co wss://fypbcagmxsxghsuurpeg.supabase.co; form-action 'self' https://checkout.stripe.com; object-src 'none'; base-uri 'self'" />
       </head>
       <body>
         <div role="status" style={{position:"fixed",top:0,left:0,right:0,zIndex:2147483647,pointerEvents:"none",background:"#1d4971",color:"white",textAlign:"center",fontSize:10,fontWeight:700,padding:"2px 6px"}}>KEEP — LAUNCH TESTING · SIMULATED ORDERS ONLY{snapshot && <a href={qaAccountUrl()} target="_blank" rel="noopener noreferrer" style={{pointerEvents:"auto", textDecoration:"underline", marginLeft:6}}>Open latest sandbox</a>}</div>

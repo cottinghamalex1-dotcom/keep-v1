@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Archive, Inbox, Mail, MailOpen, Paperclip, RefreshCw, Search, Send } from "lucide-react";
+import { Archive, Inbox, Mail, MailOpen, Paperclip, RefreshCw, Search, Send, X } from "lucide-react";
 import { keepCommerceRequest } from "@/lib/keep-commerce-client";
 import type { KeepSession } from "@/lib/keep-cloud";
 import "./keep-admin-inbox.css";
@@ -9,8 +9,18 @@ type Summary = {id:string;sender:string;subject:string;preview:string;received_a
 type Message = Omit<Summary,"preview"|"attachment_count"> & {body:string;reply_address:string|null;recipients:string[];attachments:{id:string;filename:string;size:number|null;saved:boolean}[]};
 type Reply = {id:string;recipient:string;body:string;status:string;created_at:string};
 type RowResult = {rows:Summary[];unread:number};
-type Status = {configured:boolean;replyEnabled:boolean;hasReceived:boolean};
+type Status = {configured:boolean;replyEnabled:boolean;replyAttachmentsEnabled?:boolean;hasReceived:boolean};
 type Session = ()=>Promise<KeepSession>;
+const maxReplyBytes=15*1024*1024;
+const maxReplyFiles=20;
+const fileSize=(size:number)=>size>=1024*1024?(size/(1024*1024)).toFixed(1)+" MB":(size===0?0:Math.max(1,Math.round(size/1024)))+" KB";
+const encodeFile=(file:File)=>new Promise<{filename:string;content:string}>((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onerror=()=>reject(new Error("Could not read "+file.name+". Please select the file again."));
+  reader.onabort=()=>reject(new Error("File reading was interrupted."));
+  reader.onload=()=>{const result=reader.result;if(typeof result!=="string"||!result.includes(",")){reject(new Error("Could not encode "+file.name));return;}resolve({filename:file.name,content:result.slice(result.indexOf(",")+1)});};
+  reader.readAsDataURL(file);
+});
 const date = (value:string)=>new Date(value).toLocaleString();
 const rpc = (session:KeepSession,args:Record<string,unknown>)=>keepCommerceRequest<RowResult>("/rest/v1/rpc/keep_inbox_list",session,{method:"POST",body:JSON.stringify(args)});
 const action = <T,>(session:KeepSession,body:Record<string,unknown>)=>keepCommerceRequest<T>("/functions/v1/keep-inbox",session,{method:"POST",body:JSON.stringify(body)});
@@ -21,6 +31,16 @@ export function KeepAdminInbox({verifiedSession,onUnread,refresh}:{verifiedSessi
   const [rows,setRows]=useState<Summary[]>([]),[selected,setSelected]=useState<Message|null>(null),[replies,setReplies]=useState<Reply[]>([]);
   const [status,setStatus]=useState<Status|null>(null),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(""),[sentNotice,setSentNotice]=useState("");
   const [draft,setDraft]=useState(""),[next,setNext]=useState(false),[reload,setReload]=useState(0);
+  const [files,setFiles]=useState<File[]>([]);
+  const fileInput=useRef<HTMLInputElement>(null);
+  const fileBytes=files.reduce((sum,file)=>sum+file.size,0);
+  const addFiles=(incoming:FileList|File[])=>{
+    const nextFiles=[...files,...Array.from(incoming)];
+    if(nextFiles.length>maxReplyFiles){setError("Attach up to 20 files per reply.");return;}
+    if(nextFiles.some(file=>!file.size||!file.name.trim()||file.name.length>255||/[\\/\x00-\x1f\x7f]/.test(file.name))){setError("Select non-empty files with valid filenames.");return;}
+    if(nextFiles.reduce((sum,file)=>sum+file.size,0)>maxReplyBytes){setError("Attachments must total 15 MB or less.");return;}
+    setFiles(nextFiles);setError("");
+  };
   const sessionRef=useRef(verifiedSession), unreadRef=useRef(onUnread);
   sessionRef.current=verifiedSession;unreadRef.current=onUnread;
   const selectionVersion=useRef(0);
@@ -58,8 +78,8 @@ export function KeepAdminInbox({verifiedSession,onUnread,refresh}:{verifiedSessi
   };
   const open=async(row:Pick<Summary,"id">)=>{
     if(busy)return;
-    if(draft.trim()&&selected?.id!==row.id&&!window.confirm("Discard your unsent reply?"))return;
-    const version=++selectionVersion.current;setBusy(true);setError("");setSentNotice("");if(selected?.id!==row.id)setDraft("");
+    if((draft.trim()||files.length)&&selected?.id!==row.id&&!window.confirm("Discard your unsent reply and attachments?"))return;
+    const version=++selectionVersion.current;setBusy(true);setError("");setSentNotice("");if(selected?.id!==row.id){setDraft("");setFiles([]);}
     try{
       const s=await sessionRef.current();
       const [messages,history]=await Promise.all([keepCommerceRequest<Message[]>("/rest/v1/keep_inbox_messages?select=*&id=eq."+row.id,s),fetchReplies(s,row.id)]);
@@ -75,18 +95,21 @@ export function KeepAdminInbox({verifiedSession,onUnread,refresh}:{verifiedSessi
     catch(e){setError(e instanceof Error?e.message:"Could not update email.");}finally{setBusy(false);}
   };
   const send=async()=>{
-    if(!selected||busy||!draft.trim()||!selected.reply_address)return;
+    if(!selected||busy||(!draft.trim()&&!files.length)||!selected.reply_address||!status?.replyEnabled||(files.length&&!status.replyAttachmentsEnabled))return;
     // Explicit recipient confirmation prevents accidental replies to forwarded/spam messages.
-    if(!window.confirm("Send this reply from support@mykeepcard.com to "+selected.reply_address+"?"))return;
+    if(!window.confirm("Send this reply from support@mykeepcard.com to "+selected.reply_address+(files.length?" with "+files.length+" attachment(s)":"")+"?"))return;
     const requestId=crypto.randomUUID();setBusy(true);setError("");setSentNotice("");
+    let attachments:{filename:string;content:string}[];
+    try{attachments=await Promise.all(files.map(encodeFile));}
+    catch(e){setError(e instanceof Error?e.message:"Could not read attachments.");setBusy(false);return;}
     try{
       const s=await sessionRef.current();
-      const result=await action<{status:string}>(s,{action:"reply",messageId:selected.id,requestId,body:draft});
+      const result=await action<{status:string}>(s,{action:"reply",messageId:selected.id,requestId,body:draft,attachments});
       setReplies(await fetchReplies(s,selected.id));
-      if(result.status==="sent"){setDraft("");setSentNotice("Reply accepted for delivery.");}
+      if(result.status==="sent"){setDraft("");setFiles([]);setSentNotice("Reply accepted for delivery.");}
       else if(result.status==="failed")setError("The provider rejected this reply. Review the status before trying again.");
-      else{setDraft("");setError("Delivery could not be confirmed. Check sent email in Resend before sending again.");}
-    }catch{setError("Delivery could not be confirmed. Refresh this message and check sent email before retrying.");setDraft("");}
+      else{setDraft("");setFiles([]);setError("Delivery could not be confirmed. Check sent email in Resend before sending again.");}
+    }catch{setError("Delivery could not be confirmed. Refresh this message and check sent email before retrying.");setDraft("");setFiles([]);}
     finally{setBusy(false);}
   };
   const download=async(item:Message["attachments"][number])=>{
@@ -117,7 +140,14 @@ export function KeepAdminInbox({verifiedSession,onUnread,refresh}:{verifiedSessi
           <div className="keep-inbox-body">{selected.body||"(No text content)"}</div>
           {!!selected.attachments.length&&<div className="keep-inbox-attachments"><strong>Attachments</strong>{selected.attachments.map(item=><button key={item.id} className="keep-admin-button" disabled={busy||!item.saved} title={item.saved?"Download attachment":"Retrieve from original mailbox"} onClick={()=>void download(item)}><Paperclip size={15}/>{item.filename}{!item.saved?" — original mailbox only":""}</button>)}<small>Attachments are untrusted files. Open only if you trust the sender.</small></div>}
           {replies.map(reply=><div key={reply.id} className="keep-inbox-reply-history"><small>Keep → {reply.recipient} · {date(reply.created_at)} · {reply.status}</small><p>{reply.body}</p></div>)}
-          <div className="keep-inbox-compose"><label className="keep-admin-field-label" htmlFor="keep-inbox-reply">Reply from support@mykeepcard.com</label><textarea id="keep-inbox-reply" className="keep-admin-field" rows={5} placeholder="Write your reply…" value={draft} disabled={busy||!status?.replyEnabled||!selected.reply_address} onChange={e=>setDraft(e.target.value)} maxLength={50000}/><button className="keep-admin-button keep-admin-button--primary" disabled={busy||!draft.trim()||!status?.replyEnabled||!selected.reply_address} onClick={()=>void send()}><Send size={15}/> Send reply</button>{sentNotice&&<p role="status">{sentNotice}</p>}</div>
+          <div className="keep-inbox-compose"><label className="keep-admin-field-label" htmlFor="keep-inbox-reply">Reply from support@mykeepcard.com</label><textarea id="keep-inbox-reply" className="keep-admin-field" rows={5} placeholder="Write your reply…" value={draft} disabled={busy||!status?.replyEnabled||!selected.reply_address} onChange={e=>setDraft(e.target.value)} maxLength={50000}/>
+            <input ref={fileInput} type="file" multiple hidden aria-label="Choose email attachments" disabled={busy||!status?.replyEnabled||!status?.replyAttachmentsEnabled||!selected.reply_address} onChange={e=>{if(e.target.files)addFiles(e.target.files);e.target.value="";}}/>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className="keep-admin-button" disabled={busy||!status?.replyEnabled||!status?.replyAttachmentsEnabled||!selected.reply_address} onClick={()=>fileInput.current?.click()}><Paperclip size={15}/> Attach files</button>
+              <span className="text-xs text-muted-foreground">{status?.replyAttachmentsEnabled?"Up to 15 MB total · "+fileSize(fileBytes)+" selected":"Attachment service unavailable"}</span>
+            </div>
+            {!!files.length&&<div className="w-full flex flex-col gap-2" aria-label="Selected attachments">{files.map((file,index)=><div key={index} className="flex min-w-0 items-center gap-2 rounded-lg border p-2"><Paperclip size={15} aria-hidden="true"/><span className="min-w-0 flex-1 break-all text-sm">{file.name}</span><small className="shrink-0 text-muted-foreground">{fileSize(file.size)}</small><button type="button" className="keep-admin-button shrink-0" aria-label={"Remove "+file.name} disabled={busy} onClick={()=>setFiles(old=>old.filter((_,i)=>i!==index))}><X size={15}/></button></div>)}</div>}
+            <button className="keep-admin-button keep-admin-button--primary" disabled={busy||(!draft.trim()&&!files.length)||!status?.replyEnabled||!selected.reply_address||(!!files.length&&!status.replyAttachmentsEnabled)} onClick={()=>void send()}><Send size={15}/> Send reply</button>{sentNotice&&<p role="status">{sentNotice}</p>}</div>
         </>}
       </div>
     </div>

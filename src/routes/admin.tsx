@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, CreditCard, Download, ExternalLink, Gift, Headphones, Inbox, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, Wallet, type LucideIcon } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CreditCard, Download, ExternalLink, Gift, Headphones, Inbox, Heart, Image, LockKeyhole, LogOut, Package, PackageCheck, RefreshCw, Search, ShoppingBag, Truck, Users, UserRound, FileText, AlertCircle, Wallet, type LucideIcon } from "lucide-react";
 import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { orderStage, productionStages, stageLabels, stageActions, addressComplete, parcelComplete, shipmentComplete, pirateShipEligible, shippingCsvHeadings, shippingCsvRow, type PublishedKeep, type OrderStage } from "@/lib/keep-fulfillment-workflow";
@@ -10,6 +10,7 @@ import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminLifecycle } from "@/components/keep-admin-lifecycle";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
 import { KeepAdminInbox, inboxUnread } from "@/components/keep-admin-inbox";
+import { KeepAdminWaitlist } from "@/components/keep-admin-waitlist";
 import { KeepAdminSupport } from "@/components/keep-admin-support";
 import { KeepAdminFinance } from "@/components/keep-admin-finance";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
@@ -19,7 +20,7 @@ import "@/components/keep-admin.css";
 
 export const Route = createFileRoute("/admin")({ head: () => ({ meta: [{ title: "Keep — Admin Dashboard" }, { name: "robots", content: "noindex, nofollow" }] }), component: KeepAdmin });
 
-type AdminSection = "testing" | "finance" | "orders" | "support" | "inbox" | "delivery" | AdminDirectorySection;
+type AdminSection = "testing" | "finance" | "orders" | "support" | "inbox" | "delivery" | "waitlist" | AdminDirectorySection;
 const navigation: { title: string; items: { key: AdminSection; title: string; icon: LucideIcon }[] }[] = [
   { title: "Operations", items: [
     { key: "orders", title: "Orders", icon: ShoppingBag },
@@ -27,7 +28,7 @@ const navigation: { title: string; items: { key: AdminSection; title: string; ic
     { key: "support", title: "Support", icon: Headphones },
     { key: "delivery", title: "Delivery", icon: Truck },
   ] },
-  { title: "Business", items: [{ key: "finance", title: "Financials", icon: Wallet }] },
+  { title: "Business", items: [{ key: "finance", title: "Financials", icon: Wallet }, { key: "waitlist", title: "Waitlist", icon: ClipboardList }] },
   { title: "People & Keeps", items: [
     { key: "customers", title: "Customers", icon: UserRound },
     { key: "keeps", title: "Keeps", icon: Heart },
@@ -144,7 +145,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
       {stage==="ship" && <div className="keep-admin-next-action">
         <p className={label}>Next step · shipping</p><h4 className="font-display text-xl">Buy and print the label</h4>
         <ol className="list-decimal pl-5 text-sm space-y-1"><li>Save the complete shipping address and actual parcel measurements above.</li><li>Export this address to Pirate Ship and enter the saved weight/dimensions when buying postage.</li><li>Print the 4 × 6 inch label. Save the carrier and tracking number above.</li><li>Hand the parcel to the carrier, then confirm shipment below.</li></ol>
-        <div className="flex flex-wrap gap-2 mt-3"><button className="keep-admin-button" disabled={saving||dirty||!pirateShipEligible(row,stage)} onClick={onExport}><Download size={16}/> Export address CSV</button><a className="keep-admin-button" href="https://ship.pirateship.com/" target="_blank" rel="noreferrer">Open Pirate Ship <ExternalLink size={14}/></a></div>
+        <div className="flex flex-wrap gap-2 mt-3"><button className="keep-admin-button" disabled={saving||dirty||!pirateShipEligible(row,stage)} onClick={onExport}><Download size={16}/> Export address CSV</button><span className="text-xs">Sandbox only. No label will be purchased.</span></div>
         {!addressComplete(row)||!parcelComplete(row)?<p className="text-xs mt-2">Save a complete address and positive parcel measurements to enable export.</p>:row.tracking_number?<p className="text-xs mt-2">Tracking already recorded. Avoid purchasing a duplicate label.</p>:null}
         <label className="keep-admin-check mt-3"><input type="checkbox" checked={handoff} disabled={locked||dirty||!shipmentComplete(row)} onChange={e=>setHandoff(e.target.checked)}/> I have handed this parcel to the carrier.</label>
         <button className="keep-admin-button keep-admin-button--primary mt-3" disabled={locked||dirty||!shipmentComplete(row)||!handoff} onClick={()=>void patch({shipped:true})}>Mark shipped</button>
@@ -196,7 +197,7 @@ function KeepAdmin() {
       all<SupportTicket>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id"),
       all<{id:string;recipient_token:string;published_at:string}>("/rest/v1/keeps?select=id,recipient_token,published_at&status=eq.ready&published_at=not.is.null&order=id"),
     ]);
-    setQueue(orders);setPurchases(paid);setTickets(inbox);setProductionAlerts(null);
+    setQueue(orders);setPurchases(paid);setTickets(inbox.filter(t=>t.source!=="email"));setProductionAlerts(null);
     const published=Object.fromEntries(keeps.map(k=>[k.id,{recipient_token:k.recipient_token,published_at:k.published_at}]));
     setTokens(published);
     return {orders,paid,published};
@@ -247,7 +248,7 @@ function KeepAdmin() {
     catch(e){setError(e instanceof Error?e.message:"Refresh failed");}
     finally{setWorking(null);}
   };
-  useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows);}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
+  useEffect(()=>{if(gate!=="ready"||section!=="support")return;let active=true;const timer=window.setInterval(()=>{if(document.visibilityState!=="visible")return;void (async()=>{try{const s=await verifiedSession(),rows:SupportTicket[]=[];for(let i=0;;i+=500){const page=await keepCommerceRequest<SupportTicket[]>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id&limit=500&offset="+i,s);rows.push(...page);if(page.length<500)break;}if(active)setTickets(rows.filter(t=>t.source!=="email"));}catch{/* Manual refresh reports failures. */}})();},15000);return()=>{active=false;window.clearInterval(timer);};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[gate,section,session?.user.id]);
   useEffect(()=>{
@@ -413,12 +414,11 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} lifecycleRefresh={directoryRefresh} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><button type="button" className="keep-admin-order-toggle" aria-expanded={expandedOrder===p.id} onClick={()=>setExpandedOrder(old=>old===p.id?null:p.id)}><div><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></div>{expandedOrder===p.id?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>{expandedOrder===p.id&&<KeepAdminLifecycle kind="order" id={p.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/>}</article>)}
-            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
+            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "waitlist" ? <KeepAdminWaitlist verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">
           <p>Payment verification and carrier labels are handled separately.</p>
-          <a href="https://supabase.com/dashboard/project/lwkzhpwugtosbidxvdcr" target="_blank" rel="noreferrer">Database console <ExternalLink size={13} aria-hidden="true"/></a>
         </footer>
       </>}
     </div>
