@@ -12,7 +12,10 @@ function LaunchShop(){
  const requestIntent=useRef<{cart:string;id:string}|null>(null);
  useEffect(()=>{
   try{
-   const saved=JSON.parse(window.sessionStorage.getItem(QA_CART_KEY)||"null");
+   const query=new URLSearchParams(window.location.search);
+   const saved=query.get("resumeCart")==="1"
+    ? {tier:query.get("tier"),extraCards:Number(query.get("extraCards"))}
+    : JSON.parse(window.sessionStorage.getItem(QA_CART_KEY)||"null");
    const restored=packages.find(p=>p.id===saved?.tier);
    if(restored&&Number.isInteger(saved?.extraCards)&&saved.extraCards>=0&&saved.extraCards<=10){
     setTier(restored.id);setExtraCards(saved.extraCards);

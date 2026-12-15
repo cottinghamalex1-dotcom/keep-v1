@@ -167,7 +167,11 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
     form.set("allow_promotion_codes","true"); // Stripe allows entry for shoppers who skip the storefront field.
   }
   form.set("success_url", SITE_URL + (body.source === "editor" ? "/?resume=1&payment=success" : "/app?payment=success") + "&session_id={CHECKOUT_SESSION_ID}");
-  form.set("cancel_url", body.source === "editor" ? SITE_URL + "/?resume=1&payment=cancelled" : MARKETING_URL);
+  const backToCart = new URL(MARKETING_URL);
+  backToCart.searchParams.set("resumeCart", "1");
+  backToCart.searchParams.set("tier", cart.tier);
+  backToCart.searchParams.set("extraCards", String(cart.extraCards));
+  form.set("cancel_url", body.source === "editor" ? SITE_URL + "/?resume=1&payment=cancelled" : backToCart.toString());
   if (user?.email && user.email_confirmed_at) form.set("customer_email", user.email);
   if (user?.id) form.set("client_reference_id", user.id);
   items.forEach(({ key, quantity }, i) => {
