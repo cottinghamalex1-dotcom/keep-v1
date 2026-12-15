@@ -2871,7 +2871,8 @@ function KeepApp() {
     if (redoImporting) return "A replacement recording is still being added. Wait a moment, then continue.";
     if (mediaImportLock.current) return "Your photos and videos are still being saved. Wait a moment, then continue.";
     if (mediaPendingError) return "A photo or video upload needs attention. Go back to the editor to retry it, then continue.";
-    if (captionSyncing || captionRetryInFlight.current) return "Captions are still syncing. Wait for them to finish, then continue.";
+    if ((captionSyncing || captionRetryInFlight.current) && !(sandboxFixtureAllowed && current.captionStyle === "None"))
+      return "Captions are still syncing. Wait for them to finish, then continue.";
     if (current.restoreIncomplete) return "Some original files still need restoring. Go back to the editor to recover them before continuing.";
     if (isTogether && (!groupReady || current.groupVoiceSignature !== groupSignature))
       return "A contributor's recording needs combining. Go back to shared recordings, combine the latest voices, and continue.";
