@@ -1227,6 +1227,22 @@ function KeepApp() {
   };
 
   const sandboxFixtureAllowed = typeof window !== "undefined" && window.location.origin === KEEP_QA_ORIGIN;
+  const hideSandboxCaptions = () => {
+    if (!sandboxFixtureAllowed) return;
+    // An older caption request must not overwrite this draft or keep Done disabled.
+    captionSyncToken.current++;
+    captionCheckpoint.current = null;
+    setCaptionSyncing(false);
+    setCaptionTroubleshooting(false);
+    setCaptionSyncError(false);
+    setCaptionSyncErrorMessage("");
+    setCaptionSyncProgress(null);
+    patch({ captionStyle: "None" });
+  };
+  const changeCaptionStyle = (style: KeepProject["captionStyle"]) => {
+    if (sandboxFixtureAllowed && style === "None") hideSandboxCaptions();
+    else patch({ captionStyle: style });
+  };
   const finishFinal = async (recoveredTake?: RecordingResult, preservedId?: string, syntheticFixture = false) => {
     if (syntheticFixture && !sandboxFixtureAllowed) return;
     if (voiceFinishInFlight.current) return;
@@ -3666,15 +3682,7 @@ function KeepApp() {
       onRetry={() => void retryCaptionSync(captionSyncError)}
       onContinueWithoutCaptions={sandboxFixtureAllowed && screen === "recorded" && !returnToEditorAfterRecording ? () => {
         if (voiceFinalizing || !rec?.audioId || !rec.audioUrl || rec.demo || blockTierViolation(project)) return;
-        // Ignore late results from this optional test-only caption request.
-        captionSyncToken.current++;
-        captionCheckpoint.current = null;
-        setCaptionSyncing(false);
-        setCaptionTroubleshooting(false);
-        setCaptionSyncError(false);
-        setCaptionSyncErrorMessage("");
-        setCaptionSyncProgress(null);
-        patch({ captionStyle: "None" });
+        hideSandboxCaptions();
       } : undefined}
       onRecordAgain={() => {
         captionSyncToken.current++;
@@ -3755,7 +3763,7 @@ function KeepApp() {
       voiceSampling={voiceSampling}
       hasVoice={!!rec?.audioUrl && !rec.demo}
       disabled={busy || !!project.restoreIncomplete || sharedPreviewPending || !!sharedPreviewNotice}
-      onCaption={(captionStyle) => patch({ captionStyle })}
+      onCaption={changeCaptionStyle}
       onMusic={(musicMood) => patch({ musicMood })}
       onSample={(track) => { void toggleMusicSample(track); }}
       onStyle={(visualStyle) => patch({ visualStyle })}
@@ -3929,7 +3937,7 @@ function KeepApp() {
           onSeek={(seconds) => { setEditorPlaying(false); seekEditor(seconds, true); }}
           onChangeCaption={(i,text) => { markEditorInspection(); patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,text}:c)}); }}
           onChangeCaptionTime={(i,startTime,endTime) => { markEditorInspection(); patch({captionCues:project.captionCues.map((c,j)=>j===i?{...c,...clampCaptionRange(startTime,endTime,editorDuration)}:c)}); }}
-          onChangeStyle={(style) => { markEditorInspection(); patch({captionStyle:style}); }}
+          onChangeStyle={(style) => { markEditorInspection(); changeCaptionStyle(style); }}
           onChangePosition={(position) => { markEditorInspection(); patch({captionPosition:position}); }}
           onChangeLines={(lines) => { markEditorInspection(); patch({captionLines:lines}); }}
           onChangeSize={(captionSize) => {
