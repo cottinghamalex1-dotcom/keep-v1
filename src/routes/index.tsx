@@ -69,6 +69,7 @@ import { filmTotal, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } f
 import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
+import { KEEP_QA_ORIGIN } from "@/lib/keep-qa-origin";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { flushSync } from "react-dom";
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from "react";
@@ -1225,7 +1226,9 @@ function KeepApp() {
     }
   };
 
-  const finishFinal = async (recoveredTake?: RecordingResult, preservedId?: string) => {
+  const sandboxFixtureAllowed = typeof window !== "undefined" && window.location.origin === KEEP_QA_ORIGIN;
+  const finishFinal = async (recoveredTake?: RecordingResult, preservedId?: string, syntheticFixture = false) => {
+    if (syntheticFixture && !sandboxFixtureAllowed) return;
     if (voiceFinishInFlight.current) return;
     voiceFinishInFlight.current = true;
     setVoiceSaveProgress({ stage: "finalizing" });
@@ -1254,6 +1257,7 @@ function KeepApp() {
           ? composeSelfieStory(personalStoryMoments(mediaProject.current).length ? personalStoryMoments(mediaProject.current) : withoutSelfieScenes(mediaProject.current.memories), selfies, r.durationSec, mediaProject.current)
           : mediaProject.current.memories,
         finalVoiceRecording: { audioId: id, audioUrl, durationSec: r.durationSec, mimeType: r.mimeType, demo: false },
+        ...(syntheticFixture ? { captionStyle: "None" as const, musicVolume: 0, musicMix: 0 } : {}),
         captionTranscript: "", captionCues: [], captionWords: [], captionTimingEstimated: false,
       };
       // Durable metadata must be written in the SAME interaction as finishing
@@ -1275,12 +1279,27 @@ function KeepApp() {
       setProject(updated);
       go("recorded");
       // The account autosave immediately backs up the recorded checkpoint.
-      void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id, false, true);
+      if (!syntheticFixture) void syncFinalCaptions(r.blob, r.mimeType, r.durationSec, id, false, true);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "The recording couldn't be saved. Please try again.");
     } finally {
       voiceFinishInFlight.current = false;
       setVoiceFinalizing(false);
+    }
+  };
+
+  const useSandboxNarration = async (file?: File) => {
+    if (!sandboxFixtureAllowed || !file || !/\.wav$/i.test(file.name) || file.size > 3_000_000) return;
+    let context: AudioContext | undefined;
+    try {
+      context = new AudioContext();
+      const data = await context.decodeAudioData(await file.arrayBuffer());
+      if (!Number.isFinite(data.duration) || data.duration < 1 || data.duration > 45) throw Error("Use a synthetic WAV between one and 45 seconds.");
+      await finishFinal({blob:file.slice(0,file.size,"audio/wav"),mimeType:"audio/wav",durationSec:data.duration},undefined,true);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not read the synthetic WAV.");
+    } finally {
+      if (context) await context.close().catch(()=>{});
     }
   };
 
@@ -3548,6 +3567,10 @@ function KeepApp() {
               },recoveryPreview.id)}>Restore this recording</Button>
             </div>}
           </div>}
+          {sandboxFixtureAllowed && !isRecording && !recordingPreparing && !voiceFinalizing && <label className="mb-2 block text-xs">
+            Sandbox only: upload synthetic narration (WAV)
+            <input aria-label="Sandbox only: upload synthetic narration (WAV)" type="file" accept=".wav,audio/wav" onChange={e=>void useSandboxNarration(e.currentTarget.files?.[0])} />
+          </label>}
           {micUnavailable ? <>
             <p role="alert" className="mb-2 text-center text-xs text-destructive">{micMessage}</p>
             <Button variant="keep" size="touch" className="w-full" onClick={useDemoRecording}>Use demo recording (2:30)</Button>
