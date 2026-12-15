@@ -19,6 +19,7 @@ type Props = {
   returnToEditor: boolean;
   continueLabel?: string | undefined;
   onContinue: () => void;
+  onContinueWithoutCaptions?: (() => void) | undefined;
   onRetry: () => void;
   onRecordAgain: () => void;
 };
@@ -30,7 +31,7 @@ type Props = {
  */
 export function KeepVoiceTransition({
   isSaving, isSyncing, hasCaptions, syncError, isDemo, isPersisted, hasRecording, returnToEditor,
-  saveProgress, captionProgress, recordingDurationSec, continueLabel, onContinue, onRetry, onRecordAgain,
+  saveProgress, captionProgress, recordingDurationSec, continueLabel, onContinue, onContinueWithoutCaptions, onRetry, onRecordAgain,
 }: Props) {
   // Keep the whole preparation in one handoff. Audio is saved first, then
   // caption alignment finishes before the normal Continue action appears.
@@ -134,6 +135,13 @@ export function KeepVoiceTransition({
             {progress.detail && <p className="mt-2 text-left text-[10px] leading-4 text-[#8D755D]">{progress.detail}</p>}
           </>}
         </div>
+
+        {onContinueWithoutCaptions && !isSaving && !isDemo && isPersisted && hasRecording && (isSyncing || needsCaptionReview) && (
+          <button type="button" onClick={onContinueWithoutCaptions}
+            className="mx-auto mt-4 block min-h-11 text-center text-xs font-medium text-[#66503A] underline underline-offset-4">
+            Continue without captions
+          </button>
+        )}
 
         {!processing && <>
           {!missingRecording && <button type="button" onClick={onContinue}

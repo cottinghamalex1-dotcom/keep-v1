@@ -3664,6 +3664,18 @@ function KeepApp() {
       returnToEditor={returnToEditorAfterRecording}
       continueLabel={usesRemoteRecording(project) ? "Continue to finishing touches" : undefined}
       onRetry={() => void retryCaptionSync(captionSyncError)}
+      onContinueWithoutCaptions={sandboxFixtureAllowed && screen === "recorded" && !returnToEditorAfterRecording ? () => {
+        if (voiceFinalizing || !rec?.audioId || !rec.audioUrl || rec.demo || blockTierViolation(project)) return;
+        // Ignore late results from this optional test-only caption request.
+        captionSyncToken.current++;
+        captionCheckpoint.current = null;
+        setCaptionSyncing(false);
+        setCaptionTroubleshooting(false);
+        setCaptionSyncError(false);
+        setCaptionSyncErrorMessage("");
+        setCaptionSyncProgress(null);
+        patch({ captionStyle: "None" });
+      } : undefined}
       onRecordAgain={() => {
         captionSyncToken.current++;
         setCaptionSyncing(false);

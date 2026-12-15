@@ -50,6 +50,21 @@ describe("voice confirmation after recording", () => {
     expect(defaults.onContinue).toHaveBeenCalledOnce();
   });
 
+  it("offers a sandbox exit from caption matching only after a real take is saved", () => {
+    const skip = vi.fn();
+    const { rerender } = render(<KeepVoiceTransition {...defaults} isSaving isSyncing hasCaptions={false} onContinueWithoutCaptions={skip} />);
+    const name = "Continue without captions";
+    expect(screen.queryByRole("button", {name})).not.toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults} isSyncing isPersisted={false} hasCaptions={false} onContinueWithoutCaptions={skip} />);
+    expect(screen.queryByRole("button", {name})).not.toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults} isSyncing hasCaptions={false} />);
+    expect(screen.queryByRole("button", {name})).not.toBeInTheDocument();
+    rerender(<KeepVoiceTransition {...defaults} isSyncing hasCaptions={false} onContinueWithoutCaptions={skip} />);
+    fireEvent.click(screen.getByRole("button", {name}));
+    expect(skip).toHaveBeenCalledOnce();
+    expect(defaults.onRecordAgain).not.toHaveBeenCalled();
+  });
+
   it("advances only when real saving and alignment milestones arrive", () => {
     vi.useFakeTimers();
     const { rerender } = render(<KeepVoiceTransition {...defaults} isSaving saveProgress={{ stage: "finalizing" }} recordingDurationSec={150}/>);
