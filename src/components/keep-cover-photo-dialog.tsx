@@ -50,7 +50,7 @@ export function KeepCoverPhotoDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, keep.id, keep.recipient_token, keep.cover_photo_id, attempt]);
+  }, [open, keep.id, keep.published_at, keep.cover_photo_id, attempt]);
 
   const preview = selectedKeepCover(photos, selected);
   const currentId = photos.some((photo) => photo.id === keep.cover_photo_id)

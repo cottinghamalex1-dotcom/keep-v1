@@ -4,7 +4,7 @@ import { CheckCircle2, ChevronDown, ChevronRight, ClipboardList, CreditCard, Dow
 import { activeOrderStatuses, isKeepAdmin, keepCommerceRequest, type AdminDirectorySection, type Fulfillment, type Purchase, type SupportTicket } from "@/lib/keep-commerce-client";
 import { activeKeepAdminSession, authenticateKeepAdmin, saveKeepAdminSession, signOutKeepAdmin } from "@/lib/keep-admin-auth";
 import { orderStage, productionStages, stageLabels, stageActions, addressComplete, parcelComplete, shipmentComplete, pirateShipEligible, shippingCsvHeadings, shippingCsvRow, type PublishedKeep, type OrderStage } from "@/lib/keep-fulfillment-workflow";
-import { viewingLink } from "@/lib/keep-publish";
+import { KeepAdminNfcLink, checkAdminNfcLink, adminNfcUrl } from "@/components/keep-admin-nfc-link";
 import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminLifecycle } from "@/components/keep-admin-lifecycle";
@@ -73,13 +73,17 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
   const [fields,setFields] = useState(() => Object.fromEntries([...addressFields,...parcelFields,...trackingFields,["admin_notes","Notes"]].map(([key])=>[key,String(row[key as keyof Fulfillment]??"")])) as Record<string,string>);
   const [handoff,setHandoff] = useState(false);
   const [restart,setRestart] = useState(false);
-  const [copyStatus,setCopyStatus] = useState("");
+  const [playbackConfirmed,setPlaybackConfirmed] = useState(false);
+  const [readBackUrl,setReadBackUrl] = useState("");
   const [fieldError,setFieldError] = useState("");
   const [returnConfirmed,setReturnConfirmed]=useState(false);
   const dirty = Object.entries(fields).some(([k,v])=>v!==String(row[k as keyof Fulfillment]??""));
   const action = stage in stageActions ? stageActions[stage as keyof typeof stageActions] : undefined;
   const nextIndex = productionStages.indexOf(stage as typeof productionStages[number]);
-  const finishedUrl = keep ? viewingLink(keep.recipient_token) : "";
+  const finishedUrl = keep ? adminNfcUrl(keep.recipient_token) : "";
+  const nfcCheck = finishedUrl ? checkAdminNfcLink(finishedUrl) : null;
+  const readBackMatches = Boolean(nfcCheck?.ok && readBackUrl.trim() === finishedUrl);
+  const nfcBlocked = (stage === "program" || stage === "test") && (!nfcCheck?.ok || (stage === "test" && (!playbackConfirmed || !readBackMatches)));
   const set = (key:string,value:string)=>setFields(old=>({...old,[key]:value}));
   const patch = (changes:Partial<Fulfillment>)=>onPatch(row.purchase_id,changes);
   const save = async () => {
@@ -109,6 +113,7 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
     {expanded && <div className="keep-admin-order-body">
       <p className="text-xs text-[#796B5D]">Purchase: {purchase?.status??"Unknown"} · {purchase?.purchaser_email??row.shipping_email??"Email pending"}</p>
       <KeepAdminLifecycle kind="order" id={row.purchase_id} verifiedSession={verifiedSession} refresh={lifecycleRefresh}/>
+      {stage!=="program"&&stage!=="test"&&keep?.published_at&&<details className="keep-admin-order-details"><summary>Permanent NFC Link</summary><KeepAdminNfcLink token={keep.recipient_token}/></details>}
       {stage==="inactive" ? <p className="keep-admin-workflow-note">This purchase is not active. Fulfillment is locked.</p> : stage==="waiting" ? <p className="keep-admin-workflow-note">Waiting for verified payment, a published Keep and the creator’s approval. You can review saved shipping details, but cannot start production.</p> : <>
         <ol className="keep-admin-progress" aria-label="Fulfillment progress">
           {productionStages.map((s,i)=><li key={s} className={stage==="shipped"||nextIndex>i?"complete":s===stage?"current":""}>{stage==="shipped"||nextIndex>i?<CheckCircle2 size={16}/>:<span className="keep-admin-step-number">{i+1}</span>}<span>{stageLabels[s]}</span></li>)}
@@ -116,16 +121,22 @@ function OrderCard({ row, purchase, keep, onPatch, saving, verifiedSession, expa
         {stage==="hold" && <div className="keep-admin-workflow-note"><strong>Order on hold</strong><p>Resolve the issue before continuing. If any cards need rework, restart all production checks so no failed card can be shipped.</p>
           <button className="keep-admin-button mt-3" disabled={saving} onClick={()=>void patch({issue_flag:false})}>Resume order</button>
           <button className="keep-admin-button mt-3 ml-2" disabled={saving} onClick={()=>setRestart(!restart)}>Restart checks</button>
-          {restart && <div className="mt-3"><p className="text-xs">This clears the artwork, engraving, NFC, packing and parcel checks, but keeps the order on hold.</p><button className="keep-admin-button mt-2" disabled={saving} onClick={()=>void patch({artwork_reviewed_at:null,artwork_revision:null,engraved:false,card_quality_checked:false,nfc_written:false,nfc_tested:false,packed:false,card_url:null,parcel_weight_oz:null,parcel_length_in:null,parcel_width_in:null,parcel_height_in:null,shipping_carrier:null,tracking_number:null})}>Yes, restart production checks</button></div>}
+          {restart && <div className="mt-3"><p className="text-xs">This clears the artwork, engraving, NFC, packing and parcel checks, but keeps the order on hold.</p><button className="keep-admin-button mt-2" disabled={saving} onClick={()=>void patch({artwork_reviewed_at:null,artwork_revision:null,engraved:false,card_quality_checked:false,nfc_written:false,nfc_tested:false,nfc_playback_confirmed_at:null,packed:false,card_url:null,parcel_weight_oz:null,parcel_length_in:null,parcel_width_in:null,parcel_height_in:null,shipping_carrier:null,tracking_number:null})}>Yes, restart production checks</button></div>}
         </div>}
         {changedAfterEngraving && <p className="keep-admin-workflow-note">The published design changed after engraving. Put the order on hold, then restart checks before re-engraving.</p>}
         {stage==="artwork"&&!row.artwork_reviewed_at&&!row.engraved&&purchase?.status==="approved"&&onReturn&&<details className="keep-admin-order-details"><summary>Return to creator for corrections</summary><p className="text-xs py-2">Only before any production work starts. Retains the original approved SVG for audit.</p><label className="keep-admin-check"><input type="checkbox" checked={returnConfirmed} onChange={e=>setReturnConfirmed(e.target.checked)}/> Confirm return to editing</label><button className="keep-admin-button mt-2" disabled={!returnConfirmed||saving} onClick={()=>void onReturn().catch(e=>setFieldError(e instanceof Error?e.message:"Unable to return order."))}>Return to editing</button></details>}
         {["artwork","engrave"].includes(stage) && <KeepAdminEngraving purchaseId={row.purchase_id} enabled={!locked && !changedAfterEngraving} verifiedSession={verifiedSession} reviewed={stage==="engrave"} onReview={stage==="artwork"&&!dirty?revision=>patch({artwork_revision:revision,artwork_reviewed_at:new Date().toISOString()}):undefined}/>}
         {action && <div className="keep-admin-next-action">
           <p className={label}>Next step</p><h4 className="font-display text-xl">{stageLabels[stage]}</h4><p>{action.instruction}</p>
-          {(stage==="program"||stage==="test") && finishedUrl && <div className="mt-3"><label className={label}>Permanent NFC link<input className={control+" mt-2 normal-case tracking-normal"} value={finishedUrl} readOnly/></label><div className="flex flex-wrap gap-2 mt-2"><button className="keep-admin-button" type="button" onClick={async()=>{try{await navigator.clipboard.writeText(finishedUrl);setCopyStatus("Link copied.");}catch{setCopyStatus("Copy the link from the field above.");}}}>Copy NFC link</button><a className="keep-admin-button" href={finishedUrl} target="_blank" rel="noreferrer">Open Keep <ExternalLink size={14}/></a></div><p className="text-xs" role="status">{copyStatus}</p></div>}
+          {(stage==="program"||stage==="test") && <KeepAdminNfcLink token={keep?.recipient_token}/>}
+          {stage==="test" && nfcCheck?.ok && <div className="mt-3">
+            <label className={label}>URL read back from the card<input type="text" autoComplete="off" spellCheck={false} className={control+" mt-2 normal-case tracking-normal"} value={readBackUrl} disabled={locked} onChange={event=>{setReadBackUrl(event.target.value);setPlaybackConfirmed(false);}}/></label>
+            <p>Use an NFC reader to copy the stored URL. Do not paste the temporary address from the browser after the card opens.</p>
+            {readBackUrl && !readBackMatches && <p role="alert">The card URL must match this Keep’s Permanent NFC Link exactly.</p>}
+            <label className="keep-admin-check"><input type="checkbox" checked={playbackConfirmed} disabled={locked||!readBackMatches} onChange={event=>setPlaybackConfirmed(event.target.checked)}/> I tapped every card on an NFC-enabled phone and confirmed the correct film opens and plays.</label>
+          </div>}
           <div className="flex flex-wrap gap-2 mt-3">
-            <button className="keep-admin-button keep-admin-button--primary" disabled={locked||dirty} onClick={()=>void patch({[action.field]:true,...(stage==="program"?{card_url:finishedUrl}:{})})}>{saving?"Saving…":action.label}</button>
+            <button className="keep-admin-button keep-admin-button--primary" disabled={locked||dirty||nfcBlocked} onClick={()=>void patch({[action.field]:true,...(stage==="program"?{card_url:finishedUrl}:stage==="test"?{card_url:readBackUrl.trim(),nfc_playback_confirmed_at:new Date().toISOString()}:{})})}>{saving?"Saving…":action.label}</button>
             <button className="keep-admin-button" disabled={locked||dirty} onClick={()=>void patch({issue_flag:true})}><AlertCircle size={15}/> {stage==="quality"||stage==="test"?"Failed check — hold order":"Hold order"}</button>
           </div>
         </div>}
@@ -175,7 +186,12 @@ function KeepAdmin() {
   const [tokens, setTokens] = useState<Record<string,PublishedKeep>>({});
   const [working, setWorking] = useState<string|null>(null);
   const [error,setError] = useState("");
-  const [section,setSection] = useState<AdminSection>("orders");
+  const [initialKeepId] = useState(() => {
+    if (typeof window === "undefined") return undefined;
+    const value = new URLSearchParams(window.location.search).get("keep") ?? "";
+    return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value) ? value : undefined;
+  });
+  const [section,setSection] = useState<AdminSection>(initialKeepId ? "keeps" : "orders");
   const [supportKeepId,setSupportKeepId]=useState("");
   const [directoryRefresh,setDirectoryRefresh] = useState(0);
   const [orderSearch,setOrderSearch] = useState("");
@@ -191,12 +207,18 @@ function KeepAdmin() {
         if (page.length < 500) return result;
       }
     };
-    const [orders, paid, inbox, keeps] = await Promise.all([
+    const [orders, paid, inbox] = await Promise.all([
       all<Fulfillment>("/rest/v1/keep_fulfillment?select=*&order=created_at.desc,purchase_id"),
       all<Purchase>("/rest/v1/keep_purchases?select=id,shopify_order_id,purchaser_email,keep_id,status,paid_at,created_at,basic_engraving_upgrade,package_tier,stripe_total_cents,stripe_checkout_session_id&order=created_at.desc,id"),
       all<SupportTicket>("/rest/v1/keep_support_tickets?select=*&order=created_at.desc,id"),
-      all<{id:string;recipient_token:string;published_at:string}>("/rest/v1/keeps?select=id,recipient_token,published_at&status=eq.ready&published_at=not.is.null&order=id"),
     ]);
+    const keepIds = Array.from(new Set(paid.flatMap(p => p.keep_id ? [p.keep_id] : [])));
+    const keeps: Array<{id:string;recipient_token:string;published_at:string}> = [];
+    for (let i = 0; i < keepIds.length; i += 100) {
+      keeps.push(...await keepCommerceRequest<typeof keeps>("/rest/v1/rpc/keep_admin_nfc_links", current, {
+        method: "POST", body: JSON.stringify({p_ids:keepIds.slice(i,i+100)}), cache:"no-store",
+      }));
+    }
     setQueue(orders);setPurchases(paid);setTickets(inbox.filter(t=>t.source!=="email"));setProductionAlerts(null);
     const published=Object.fromEntries(keeps.map(k=>[k.id,{recipient_token:k.recipient_token,published_at:k.published_at}]));
     setTokens(published);
@@ -315,11 +337,10 @@ function KeepAdmin() {
     finally{setWorking(null);}
   };
   const exportCsv=()=>{
-    const headings=["Order ID","Purchase status","Package","Cards","Customer email","Recipient","Ship to","Address 1","Address 2","City","State","Postal code","Country","Engraving card 1","Engraving card 2","Approved","Engraved","NFC written","NFC tested","Packed","Shipped","NFC URL","Carrier","Tracking","Issue flagged","Notes"];
+    const headings=["Order ID","Purchase status","Package","Cards","Customer email","Recipient","Ship to","Address 1","Address 2","City","State","Postal code","Country","Engraving card 1","Engraving card 2","Approved","Engraved","NFC written","NFC tested","Packed","Shipped","Carrier","Tracking","Issue flagged","Notes"];
     const data=queue.map(o=>{
       const p=purchases.find(x=>x.id===o.purchase_id);
-      const token = p?.keep_id ? tokens[p.keep_id]?.recipient_token : undefined;
-      return [o.order_reference,p?.status??"",o.package_tier,o.card_count,p?.purchaser_email??o.shipping_email,o.recipient_name,o.shipping_name,o.shipping_address1,o.shipping_address2,o.shipping_city,o.shipping_region,o.shipping_postal_code,o.shipping_country,o.engraving_1,o.engraving_2,o.engraving_approved,o.engraved,o.nfc_written,o.nfc_tested,o.packed,o.shipped,token ? viewingLink(token) : o.card_url,o.shipping_carrier,o.tracking_number,o.issue_flag,o.admin_notes].map(encodeCsv).join(",");
+      return [o.order_reference,p?.status??"",o.package_tier,o.card_count,p?.purchaser_email??o.shipping_email,o.recipient_name,o.shipping_name,o.shipping_address1,o.shipping_address2,o.shipping_city,o.shipping_region,o.shipping_postal_code,o.shipping_country,o.engraving_1,o.engraving_2,o.engraving_approved,o.engraved,o.nfc_written,o.nfc_tested,o.packed,o.shipped,o.shipping_carrier,o.tracking_number,o.issue_flag,o.admin_notes].map(encodeCsv).join(",");
     });
     const blob=new Blob(["\uFEFF",headings.map(encodeCsv).join(","),"\r\n",data.join("\r\n")],{type:"text/csv;charset=utf-8"});
     const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="keep-fulfillment-orders.csv";a.click();URL.revokeObjectURL(url);
@@ -414,7 +435,7 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} lifecycleRefresh={directoryRefresh} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><button type="button" className="keep-admin-order-toggle" aria-expanded={expandedOrder===p.id} onClick={()=>setExpandedOrder(old=>old===p.id?null:p.id)}><div><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></div>{expandedOrder===p.id?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>{expandedOrder===p.id&&<KeepAdminLifecycle kind="order" id={p.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/>}</article>)}
-            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "waitlist" ? <KeepAdminWaitlist verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
+            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "waitlist" ? <KeepAdminWaitlist verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} {...(section==="keeps"&&initialKeepId?{initialKeepId}:{})} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">

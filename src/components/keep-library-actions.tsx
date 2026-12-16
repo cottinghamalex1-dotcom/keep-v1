@@ -1,3 +1,4 @@
+import { KeepNfcAdminEntry } from "@/components/keep-nfc-admin-entry";
 import { KeepRecipientEditControl } from "@/components/keep-recipient-edit";
 import { KeepNotificationSettingsPanel } from "@/components/keep-notification-settings";
 import { KeepCoverPhotoDialog } from "./keep-cover-photo-dialog";
@@ -36,7 +37,7 @@ type Props = {
 const actionClass =
   "keep-library-secondary-action flex min-h-12 flex-col items-center justify-center gap-1.5 rounded-lg px-1 py-2 text-[#594C40] transition-colors hover:bg-[#EEE7DD] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#776451]";
 
-/** Match unfinished Keeps to the signature View Keep treatment without exposing sharing. */
+/** Match unfinished Keeps to the signature Preview Keep treatment without exposing sharing. */
 export function KeepDraftActions({
   editHref,
   deleting,
@@ -151,9 +152,10 @@ export function KeepLibraryActions({
           <span className="keep-library-view-button__play" aria-hidden="true">
             <Play className="size-3.5 translate-x-px fill-current" strokeWidth={1.5} />
           </span>
-          <span>View Keep</span>
+          <span>Preview Keep</span>
         </span>
       </a>}
+      <KeepNfcAdminEntry keepId={keep.id} />
       {keep.productionStatus==="shipped"&&<KeepRecipientEditControl keepId={keep.id}/>}
       <div className={`grid ${locked?"grid-cols-2":"grid-cols-3"} gap-1`}>
         {!locked&&<a href={editHref} className={actionClass}>
@@ -165,7 +167,7 @@ export function KeepLibraryActions({
           ) : (
             <Link2 className="size-[17px]" strokeWidth={1.7} aria-hidden="true" />
           )}
-          <span aria-live="polite">{copied ? "Copied!" : "Copy link"}</span>
+          <span aria-live="polite">{copied ? "Copied!" : "Share Keep"}</span>
         </button>
         <button
           type="button"
@@ -177,13 +179,13 @@ export function KeepLibraryActions({
           <Ellipsis className="size-[17px]" aria-hidden="true" /> <span>More</span>
         </button>
       </div>
-      <p className="text-center text-[11px] leading-5 text-muted-foreground">Shared links expire 10 minutes after creation.</p>
+      <p className="text-center text-[11px] leading-5 text-muted-foreground">Sharing links expire after 10 minutes. Do not write them to NFC cards.</p>
       {moreOpen && (
         <div id={moreId} className="keep-library-more-panel">
           {collaboration}
           {helpLink}
           <KeepShareWithContributors keepId={keep.id} recipient={keep.recipient_name??""} project={keep.published_project} variant="library" />
-          <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.recipient_token }} />
+          <KeepEditorCardPreview variant="library" project={{ ...keep.published_project, publicationToken: keep.published_at ? keep.id : undefined }} />
           {!locked && onCoverChange && <KeepCoverPhotoDialog keep={keep} onChange={onCoverChange} />}
           <KeepDetailsDialog keep={keep} />
           <KeepNotificationSettingsPanel

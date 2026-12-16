@@ -92,6 +92,7 @@ function fileRefs(project: KeepProject): string[] {
 function safeProject(project: KeepProject): KeepProject {
   return {
     ...project,
+    publicationToken: project.publicationToken ? project.publicationId : undefined,
     memories: project.memories.map(m=>({...m,url:m.source==="text"?m.url:""})),
     selfieVideos: (project.selfieVideos??[]).map(m=>({...m,url:""})),
     selfieBaseMedia: (project.selfieBaseMedia??[]).map(m=>({...m,url:m.source==="text"?m.url:""})),
@@ -231,7 +232,7 @@ export async function loadCloudDraft(session:KeepSession,onProgress?: (progress:
 }
 export type KeepRestoreProgress = { completed: number; total: number; kind: "media" };
 async function hydrateCloudProject(project: Partial<KeepProject>, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void, forceIds?: ReadonlySet<string>): Promise<KeepProject> {
-  const p:KeepProject={...newProject(),...project,captionWordsPerCue:project.captionWordsPerCue??5,captionLines:project.captionLines??2,creativeLevel:project.creativeLevel,creativePrepared:project.creativePrepared,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
+  const p:KeepProject={...newProject(),...project,publicationToken:project.publicationToken ? project.publicationId : undefined,captionWordsPerCue:project.captionWordsPerCue??5,captionLines:project.captionLines??2,creativeLevel:project.creativeLevel,creativePrepared:project.creativePrepared,draftOwnerId:session.user.id,draftCloudSavedAt:project.draftSavedAt};
   type Need = { id: string; url: string | undefined };
   const needs: Need[] = [
     ...(p.finalVoiceRecording?.audioId ? [{ id: p.finalVoiceRecording.audioId, url: p.finalVoiceRecording.audioUrl }] : []),
@@ -352,7 +353,7 @@ export async function loadResumeDraft(session: KeepSession, id: string | null, o
 /** Load exactly the selected creation using the owner's authenticated API access. */
 export async function loadEditableKeep(id: string, session: KeepSession, onProgress?: (progress: KeepRestoreProgress) => void): Promise<KeepProject> {
   const owner = encodeURIComponent(session.user.id);
-  const response = await request("/rest/v1/keeps?select=id,recipient_token,published_at,draft_project,published_project,updated_at&id=eq." + encodeURIComponent(id) + "&owner_id=eq." + owner + "&limit=1", session);
+  const response = await request("/rest/v1/keeps?select=id,published_at,draft_project,published_project,updated_at&id=eq." + encodeURIComponent(id) + "&owner_id=eq." + owner + "&limit=1", session);
   const rows = await response.json();
   const keep = rows[0];
   if (!keep) throw new KeepDraftNotFoundError();
@@ -366,7 +367,7 @@ export async function loadEditableKeep(id: string, session: KeepSession, onProgr
   const draft = latest?.publicationId === id &&
     (!keep.draft_project || (!keep.draft_project.draftRevision && timestamp(latest, latestRow.updated_at) >= timestamp(keep.draft_project, keep.updated_at)))
       ? latest : keep.draft_project;
-  if (draft) return { ...await hydrateCloudProject(draft, session, onProgress), active: true, publicationId: id, publicationToken: keep.published_at ? keep.recipient_token : undefined };
+  if (draft) return { ...await hydrateCloudProject(draft, session, onProgress), active: true, publicationId: id, publicationToken: keep.published_at ? id : undefined };
   const published = keep.published_project;
   if (!published?.memories?.length || !published.voicePath) throw new Error("This Keep has no saved editing project yet.");
   const restore = async (path: string, blobId: string) => {
@@ -396,5 +397,5 @@ export async function loadEditableKeep(id: string, session: KeepSession, onProgr
   onProgress?.({completed,total,kind:"media"});
   const { voicePath, renderVoicePath: _renderVoicePath, voiceDuration, memories: oldMemories, ...settings } = published;
   const idMap = new Map(oldMemories.map((m: {id: string}, i: number) => [m.id, memories[i]!.id]));
-  return { ...newProject(), ...settings, captionWordsPerCue: 5, captionLines: settings.captionLines ?? 2, creativeLevel: undefined, creativePrepared: true, active: true, stage: "editor", draftOwnerId: session.user.id, publicationId: id, publicationToken: keep.recipient_token, memories, readMemoryOrder: (published.readMemoryOrder ?? []).map((oldId: string) => idMap.get(oldId)).filter(Boolean), finalVoiceRecording: { audioId, audioUrl, durationSec: voiceDuration ?? 0, demo: false } };
+  return { ...newProject(), ...settings, captionWordsPerCue: 5, captionLines: settings.captionLines ?? 2, creativeLevel: undefined, creativePrepared: true, active: true, stage: "editor", draftOwnerId: session.user.id, publicationId: id, publicationToken: id, memories, readMemoryOrder: (published.readMemoryOrder ?? []).map((oldId: string) => idMap.get(oldId)).filter(Boolean), finalVoiceRecording: { audioId, audioUrl, durationSec: voiceDuration ?? 0, demo: false } };
 }

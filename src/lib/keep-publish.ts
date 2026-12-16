@@ -183,13 +183,13 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
   const sourceFingerprint = await publicationFingerprint(p);
   if (sourceFingerprint && (p.publicationToken || recoverable)) {
     progress("Checking your saved Keep…");
-    const response = await boundedFetch(endpoint + "/rest/v1/keeps?select=id,recipient_token,published_project,published_at&id=eq." + encodeURIComponent(keepId) + "&owner_id=eq." + encodeURIComponent(session.user.id) + "&limit=1", {
+    const response = await boundedFetch(endpoint + "/rest/v1/keeps?select=id,published_project,published_at&id=eq." + encodeURIComponent(keepId) + "&owner_id=eq." + encodeURIComponent(session.user.id) + "&limit=1", {
       headers: {apikey:publicKey, Authorization:"Bearer "+session.access_token},
     });
     if (!response.ok) throw new Error("Couldn't check your existing Keep. No published film was changed. Please retry.");
     const [existing] = await response.json();
-    if (existing?.published_at && existing.published_project?.sourceFingerprint === sourceFingerprint && existing.recipient_token)
-      return {keepId:existing.id, token:existing.recipient_token, unchanged:true};
+    if (existing?.published_at && existing.published_project?.sourceFingerprint === sourceFingerprint)
+      return {keepId:existing.id, token:existing.id, unchanged:true};
   }
   const prefix = `${session.user.id}/publications/${keepId}/${crypto.randomUUID()}`;
   const recovery = recoverable && sourceFingerprint ? readPublishRecovery(session.user.id,keepId) : null;
@@ -249,5 +249,6 @@ export async function publishKeep(p: KeepProject, keepId: string, progress: (mes
     renderVoicePath = await upload(rendered, 'voice-treated');
   }
   progress('Connecting your Keep to its card…');
-  return publicationRequest({action:'publish',keepId,project:{...publicationSettings(p),sourceFingerprint,memories,voicePath,...(renderVoicePath ? {renderVoicePath} : {})}}, session);
+  const published = await publicationRequest({action:'publish',keepId,project:{...publicationSettings(p),sourceFingerprint,memories,voicePath,...(renderVoicePath ? {renderVoicePath} : {}) }}, session);
+  return {keepId: published.keepId, token: published.keepId};
 }

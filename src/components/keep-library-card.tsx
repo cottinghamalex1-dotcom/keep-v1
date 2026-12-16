@@ -11,7 +11,7 @@ import type { GiftActivity } from "@/lib/keep-gift-activity";
 export type KeepLibraryItem = {
   productionStatus?: ProductionOrderStatus | undefined;
   id: string; recipient_name: string | null; occasion?: string | null;
-  status: string; recipient_token: string; published_at: string | null;
+  status: string; recipient_token?: string; published_at: string | null;
   created_at?: string | null; collaborative?: boolean|null; recording_location?: string|null; voice_mode?: string|null;
   published_project?: KeepDetailsProject | null;
   cover_photo_id?: string | null;
@@ -39,7 +39,7 @@ const dateLabel = (date?: string | null) => {
 
 /** Identical creation cards on Home and My Keeps, with actions hidden under the arrow. */
 export function KeepLibraryCard({ keep, thumbnail, expanded, copied, deleting, onToggle, onCopy, onDelete, activity, activityFailed, onCoverChange }: Props) {
-  const published=keep.status==="ready" && !!keep.published_at && !!keep.recipient_token;
+  const published=keep.status==="ready" && !!keep.published_at;
   const contributorLabel = keepLibraryContributorLabel(keep);
   const excerpt=keep.published_project?.openingMessage?.trim() ||
     keep.published_project?.messageParagraphs?.[0]?.trim().slice(0,180);

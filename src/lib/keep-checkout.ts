@@ -37,7 +37,7 @@ export async function productionCardCheckout(keepId:string,action:"card-addition
 export type CheckoutKeep = {
   id: string;
   recipient_name: string;
-  recipient_token: string;
+  recipient_token?: string;
   published_at?: string;
   production?: ProductionPreview | undefined;
   /** Resolved, owner-verified cover for this session only. */
@@ -69,7 +69,7 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   const session = await activeKeepSession();
   if (!session) throw new CheckoutLoadError("sign-in", "Sign in to finish your Keep.");
   const params = new URLSearchParams({
-    select: "id,recipient_name,recipient_token,published_at,published_project",
+    select: "id,recipient_name,published_at,published_project",
     id: "eq." + keepId,
     owner_id: "eq." + session.user.id,
     status: "eq.ready",
@@ -82,7 +82,7 @@ export async function loadCheckoutKeep(keepId: string, signal?: AbortSignal): Pr
   if (!res.ok) throw new CheckoutLoadError(res.status === 401 ? "sign-in" : "connection", "Couldn't load your saved Keep. Please try again.");
   const rows = await res.json();
   const keep = rows[0] as CheckoutKeep | undefined;
-  if (!keep?.id || !keep.recipient_token || !keep.published_project?.musicMood)
+  if (!keep?.id || !keep.published_at || !keep.published_project?.musicMood)
     throw new CheckoutLoadError("not-saved", "This Keep hasn't been saved yet. Return to the editor and save it first.");
   // Verify source media on resumed checkout as well; never check or start a render.
   let resolved;

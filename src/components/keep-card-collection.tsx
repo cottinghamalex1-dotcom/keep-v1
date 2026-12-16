@@ -14,7 +14,7 @@ export type CollectionCard = {
 type LinkedKeep = {
   id: string;
   status: string;
-  recipient_token: string;
+  recipient_token?: string;
   published_at: string | null;
 };
 
@@ -39,7 +39,7 @@ export function KeepCardCollection({ kind, cards, keeps, onBack }: Props) {
   const given = kind === "given";
   const number = cards.length;
   const publishedKeeps = new Map(keeps.filter(keep =>
-    keep.status === "ready" && !!keep.published_at && !!keep.recipient_token
+    keep.status === "ready" && !!keep.published_at
   ).map(keep => [keep.id, keep]));
 
   return (

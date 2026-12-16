@@ -20,10 +20,10 @@ export function ViewingLink({ keepId }: { keepId: string }) {
     } finally { setBusy(false); }
   };
 
-  return <section aria-label="Share your Keep" className="space-y-3">
+  return <section aria-label="Temporary sharing" className="space-y-3">
     <button type="button" disabled={busy} onClick={() => void copy()}
       className="flex min-h-[58px] w-full items-center justify-between gap-3 rounded-xl border border-[#171513] bg-[#171513] px-6 py-4 text-left text-[14px] font-medium text-[#F7F5F2] transition-colors hover:bg-[#312923] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171513] disabled:opacity-60">
-      <span>{busy ? "Creating private link…" : copied ? "Copy a fresh 10-minute link" : "Copy 10-minute viewing link"}</span>
+      <span>{busy ? "Creating private link…" : copied ? "Share Keep again" : "Share Keep"}</span>
       {busy ? <Loader2 className="size-5 animate-spin" /> : copied ? <Check aria-hidden="true" className="size-5" /> : <Link2 aria-hidden="true" className="size-5" />}
     </button>
     {copied&&<p role="status" className="text-xs text-[#526F54]">Link copied. Send it now — it expires in 10 minutes.</p>}
@@ -34,6 +34,6 @@ export function ViewingLink({ keepId }: { keepId: string }) {
       </label>
     </div>}
     {error&&<p role="alert" className="text-xs text-[#90513E]">{error}</p>}
-    <p className="flex items-start gap-2 px-1 text-xs leading-5 text-[#746B61]"><Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden="true"/> Share with someone far away. Each link expires 10 minutes after you create it. The physical card opens a new viewing window anytime.</p>
+    <p className="flex items-start gap-2 px-1 text-xs leading-5 text-[#746B61]"><Clock3 className="mt-0.5 size-4 shrink-0" aria-hidden="true"/> Share with someone far away. Each link expires 10 minutes after you create it. This link is for viewing only. Do not write it to an NFC card.</p>
   </section>;
 }

@@ -170,7 +170,7 @@ describe("administrator route guards", () => {
       fireEvent.click(await screen.findByRole("button",{name:"Keeps"}));
       await screen.findByRole("columnheader",{name:"Recipient"});
       expect(screen.getAllByRole("columnheader").map(header => header.textContent?.trim())).toEqual([
-        "Engraving","Occasion","Recipient","Keep ID","Owner ID","Status","Order classification","Experience","Contributors","Published","Updated"
+        "Engraving","Occasion","Recipient","Keep ID","Owner ID","Status","Order classification","Permanent NFC Link","Contributors","Published","Updated"
       ]);
       cleanup();
       localStorage.setItem(storageKey, "{broken");
@@ -185,7 +185,7 @@ describe("administrator route guards", () => {
     mock.admin.mockResolvedValue(true);
     mock.directory.mockImplementation(async(section:string, _offset:number, search:string) => {
       if (section === "keeps") return {total:2,rows:[
-        {id:"keep-1",owner_id:"owner-1",recipient_name:"Test recipient",occasion:"Birthday",status:"ready",viewing_token:"test token"},
+        {id:"keep-1",owner_id:"owner-1",recipient_name:"Test recipient",occasion:"Birthday",status:"ready",viewing_token:"12345678-1234-1234-1234-123456789abc"},
         {id:"keep-2",owner_id:"owner-2",recipient_name:"Unpublished recipient",status:"draft",viewing_token:null}
       ]};
       if (section === "customers" && search === "owner-1") return {total:2,rows:[
@@ -207,20 +207,20 @@ describe("administrator route guards", () => {
       expect(within(dialog).getByText("owner@example.invalid")).toBeTruthy();
       expect(within(dialog).queryByText("Wrong customer")).toBeNull();
       expect(mock.directory).toHaveBeenCalledWith("customers",0,"owner-1");
-      const url = "https://open.mykeepcard.com/recipient?keep=test%20token";
-      expect(within(dialog).getByRole("textbox",{name:"Unique Keep URL"})).toHaveValue(url);
-      expect(within(dialog).getByRole("link",{name:"Open Keep"})).toHaveAttribute("href",url);
-      fireEvent.click(within(dialog).getByRole("button",{name:"Copy URL"}));
+      const url = "https://open.mykeepcard.com/recipient?keep=12345678-1234-1234-1234-123456789abc";
+      expect(within(dialog).getByRole("textbox",{name:"Permanent NFC Link"})).toHaveValue(url);
+      expect(within(dialog).getByText(/NTAG213 compatible/)).toBeTruthy();
+      fireEvent.click(within(dialog).getByRole("button",{name:"Copy NFC Link"}));
       await waitFor(() => expect(writeText).toHaveBeenCalledWith(url));
-      expect(await within(dialog).findByText("Card URL copied.")).toBeTruthy();
+      expect(await within(dialog).findByText("NFC link copied.")).toBeTruthy();
       fireEvent.click(within(dialog).getByRole("button",{name:"Close"}));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       fireEvent.click(screen.getByRole("button",{name:"View owner details for Unpublished recipient: owner-2"}));
       dialog = await screen.findByRole("dialog",{name:"Keep details"});
       expect(await within(dialog).findByText("No matching customer account was found.")).toBeTruthy();
-      expect(within(dialog).getByText(/No viewing URL is available/)).toBeTruthy();
+      expect(within(dialog).getByText(/Not ready for NFC programming/)).toBeTruthy();
       expect(within(dialog).queryByRole("link",{name:"Open Keep"})).toBeNull();
-      expect(within(dialog).queryByRole("button",{name:"Copy URL"})).toBeNull();
+      expect(within(dialog).queryByRole("button",{name:"Copy NFC Link"})).toBeNull();
     } finally {
       if (previous) Object.defineProperty(navigator, "clipboard", previous);
       else Reflect.deleteProperty(navigator, "clipboard");
@@ -252,7 +252,7 @@ describe("administrator route guards", () => {
     mock.directory.mockResolvedValue({total:51,rows:[{id:"opaque",name:"Test customer",email:"test@example.invalid",keeps:1,verified:true}]});
     await adminRoute();
     expect(await screen.findByRole("heading", { name: "Admin Dashboard" })).toBeTruthy();
-    expect(mock.request).toHaveBeenCalledTimes(5);
+    expect(mock.request).toHaveBeenCalledTimes(4);
     expect(mock.request).toHaveBeenCalledWith("/rest/v1/rpc/keep_inbox_list?p_filter=unread",mock.session,{cache:"no-store"});
     expect(screen.queryByText("Private admin")).toBeNull();
     const selector = screen.getByRole("combobox", { name: "Workspace" });
@@ -333,6 +333,44 @@ describe("admin engraving data flow", () => {
 });
 
 describe("admin fulfillment workbench", () => {
+  it("requires exact NFC card readback and physical playback attestation", async () => {
+    mock.admin.mockResolvedValue(true);
+    const published_at="2026-12-04T12:00:00Z";
+    const token="12345678-1234-1234-1234-123456789abc";
+    const url="https://open.mykeepcard.com/recipient?keep="+token;
+    const purchase={id:"p1",keep_id:"k1",status:"in_production",paid_at:published_at,package_tier:"basic"};
+    const row={purchase_id:"p1",order_reference:"QA-102",package_tier:"basic",card_count:2,engraving_approved:true,artwork_reviewed_at:published_at,artwork_revision:published_at,engraved:true,card_quality_checked:true,nfc_written:true,nfc_tested:false,packed:false,shipped:false,issue_flag:false,updated_at:published_at};
+    let patched: Record<string,unknown>|undefined;
+    mock.request.mockImplementation(async(path:string,_session:unknown,options?:RequestInit)=>{
+      if(path.includes("/keep_purchases?"))return [purchase];
+      if(path.includes("/keep_fulfillment?")) {
+        if(options?.method==="PATCH"){patched=JSON.parse(String(options.body));return [{...row,...patched,updated_at:"2026-12-04T13:00:00Z"}];}
+        return [row];
+      }
+      if(path === "/rest/v1/rpc/keep_admin_nfc_links") {
+        expect(JSON.parse(String(options?.body))).toEqual({p_ids:["k1"]});
+        return [{id:"k1",recipient_token:token,published_at}];
+      }
+      return [];
+    });
+    await adminRoute();
+    fireEvent.click(await screen.findByRole("button",{name:/Order QA-102/}));
+    const pass=screen.getByRole("button",{name:"Pass NFC test"});
+    const readBack=screen.getByRole("textbox",{name:"URL read back from the card"});
+    const attested=screen.getByRole("checkbox",{name:/I tapped every card/});
+    expect(pass).toBeDisabled();
+    fireEvent.change(readBack,{target:{value:url.replace("keep=","view=")}});
+    expect(attested).toBeDisabled();
+    expect(pass).toBeDisabled();
+    fireEvent.change(readBack,{target:{value:url}});
+    expect(attested).toBeEnabled();
+    expect(pass).toBeDisabled();
+    fireEvent.click(attested);
+    fireEvent.click(pass);
+    await waitFor(()=>expect(patched).toEqual({nfc_tested:true,card_url:url,nfc_playback_confirmed_at:expect.any(String)}));
+    expect(mock.request.mock.calls.some(([path])=>path.includes("/keeps?select=id,recipient_token"))).toBe(false);
+  });
+
   it("filters the queue, requires carrier handoff and tracking before marking a packed order shipped", async () => {
     mock.admin.mockResolvedValue(true);
     const published_at="2026-12-04T12:00:00Z";
@@ -347,7 +385,7 @@ describe("admin fulfillment workbench", () => {
           purchase.status="shipped";return [{...row,shipped:true,updated_at:"2026-12-04T13:00:00Z"}];
         }return [row];
       }
-      if(path.includes("/keeps?"))return [{id:"k1",recipient_token:"test-token",published_at}];
+      if(path === "/rest/v1/rpc/keep_admin_nfc_links")return [{id:"k1",recipient_token:"12345678-1234-1234-1234-123456789abc",published_at}];
       return [];
     });
     await adminRoute();

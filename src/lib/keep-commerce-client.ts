@@ -43,7 +43,7 @@ export type Fulfillment = {
   card_quality_checked?: boolean;
   parcel_weight_oz?: number | null; parcel_length_in?: number | null;
   parcel_width_in?: number | null; parcel_height_in?: number | null;
-  engraved: boolean; nfc_written: boolean; nfc_tested: boolean;
+  engraved: boolean; nfc_written: boolean; nfc_tested: boolean; nfc_playback_confirmed_at?: string | null;
   packed: boolean; shipped: boolean; issue_flag: boolean;
   shipping_carrier: string | null; tracking_number: string | null;
   card_url: string | null;

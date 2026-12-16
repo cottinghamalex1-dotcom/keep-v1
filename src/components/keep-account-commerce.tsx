@@ -48,7 +48,7 @@ function OrderCard({ order, ready }: { order: Purchase; ready:boolean }) {
       {action && <a href={action.href} className="mt-4 flex min-h-12 items-center justify-between gap-3 rounded-[11px] bg-[#29241F] px-4 py-3 text-[13px] font-medium leading-5 text-[#FFF9F0] transition-colors hover:bg-[#483A2E] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#A68B6D]">
         <span>{action.label}</span><ArrowRight className="size-4 shrink-0 text-[#D9C5AD]" aria-hidden="true" />
       </a>}
-      {ready&&order.keep_id&&order.status==="reserved"&&<a className="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-[#d8cfc3] text-sm" href={ownerViewingPath(order.keep_id)} target="_blank" rel="noopener noreferrer">View Keep</a>}
+      {ready&&order.keep_id&&order.status==="reserved"&&<a className="mt-2 flex min-h-11 items-center justify-center rounded-xl border border-[#d8cfc3] text-sm" href={ownerViewingPath(order.keep_id)} target="_blank" rel="noopener noreferrer">Preview Keep</a>}
     </article>
   );
 }

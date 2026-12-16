@@ -20,7 +20,7 @@ it('restores newer legacy edits when they belong to the selected Keep', async ()
   vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(response([{ draft_project: { ...newProject(), recipientName: 'Old' }, published_at: '2026-01-01', recipient_token: 'same-link' }])).mockResolvedValueOnce(response([{ project: { ...newProject(), active: true, publicationId: 'hannah', recipientName: 'New' } }])));
   const result = await loadEditableKeep('hannah', session);
   expect(result.recipientName).toBe('New');
-  expect(result.publicationToken).toBe('same-link');
+  expect(result.publicationToken).toBe('hannah');
 });
 it('does not fall back to another draft if the selected Keep is missing', async () => {
   const fetcher = vi.fn().mockResolvedValue(response([]));
@@ -56,7 +56,7 @@ it('restores a published Keep with its voice, media, settings and original viewi
   const result = await loadEditableKeep('hannah', session);
   expect(result.stage).toBe('editor');
   expect(result.publicationId).toBe('hannah');
-  expect(result.publicationToken).toBe('original-link');
+  expect(result.publicationToken).toBe('hannah');
   expect(result.finalVoiceRecording?.durationSec).toBe(60);
   expect(result.captionSize).toBe(125);
   expect(result.memories[0]?.focusX).toBe(20);

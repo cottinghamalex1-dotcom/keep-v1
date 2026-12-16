@@ -1,3 +1,4 @@
+import { KeepNfcAdminEntry } from "@/components/keep-nfc-admin-entry";
 import { KeepShareWithContributors } from "@/components/keep-share-with-contributors";
 import { KeepCreativeHelp } from "@/components/keep-creative-help";
 import { KeepProductionFilmPreview } from "@/components/keep-production-film-preview";
@@ -161,10 +162,10 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
       </div>
       {eligible ? <button type="button" onClick={event=>openFilmPreview(event.currentTarget)}
         className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
-        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> View Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> Preview Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
       </button> : <a href={ownerViewingPath(keep.id)} target="_blank" rel="noreferrer"
         className="flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl bg-[#faf7f1] px-5 py-3.5 text-left text-[14px] font-medium text-[#171513] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white">
-        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> {production?.approved?"View Keep":"Experience your Keep"}</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
+        <span className="flex items-center gap-3"><Play className="size-4 fill-current" aria-hidden="true" /> Preview Keep</span><ArrowRight className="size-4 shrink-0" aria-hidden="true" />
       </a>}
     </div>
 
@@ -180,7 +181,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
         <DialogTitle className="pr-6 font-display text-3xl font-normal leading-tight">One final look.</DialogTitle>
         <DialogDescription className="text-sm leading-6 text-[#6d6256]">Confirm your finished film, exact engraving, card quantities and shipping address. You can add cards or edit delivery below before sending this version to production.</DialogDescription>
         {simulated&&<p className="rounded-lg border border-[#e0d3c2] bg-[#f7f1e7] p-3 text-xs">Sandbox approval only. No real manufacturing or email delivery.</p>}
-        <button type="button" onClick={event=>openFilmPreview(event.currentTarget)} className={premiumReviewAction}><Play className="size-4 fill-current" aria-hidden="true"/> View Keep <ArrowRight className="size-4" aria-hidden="true"/></button>
+        <button type="button" onClick={event=>openFilmPreview(event.currentTarget)} className={premiumReviewAction}><Play className="size-4 fill-current" aria-hidden="true"/> Preview Keep <ArrowRight className="size-4" aria-hidden="true"/></button>
         {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="flex items-center justify-between gap-2 text-sm font-medium">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"} <span className="inline-flex items-center gap-1 rounded-full border border-[#e0d6ca] bg-[#f7f3ec] px-2 py-1 text-[10px] text-[#71634e]"><Check className="size-3"/> Purchased</span></p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
         <KeepProductionChanges key={keep.id} keepId={keep.id} production={production} disabled={busy} onRefresh={refreshProduction} onEditing={editing=>{setChangesEditing(editing);setConsent(false);}} onBusy={setChangesBusy} onInvalidate={()=>setConsent(false)}/>
         {production.pendingAddition&&<p role="status" className="text-xs leading-5 text-[#805f3d]">Complete or cancel the additional-card checkout before final approval.</p>}
@@ -195,6 +196,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
     {production?.classification==="internal_test"&&<p className="rounded-xl border border-border p-3 text-xs">Internal / preview Keep — not a purchased production order.</p>}
     <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />
+    <KeepNfcAdminEntry keepId={keep.id} />
 
     <nav aria-label="Manage your finished Keep" className="rounded-2xl border border-[#ded5c9] bg-[#fffdf9] p-5">
       <p className="mb-2 text-[10px] font-medium uppercase tracking-[.2em] text-muted-foreground">Make it yours</p>
@@ -225,7 +227,7 @@ function SavedKeepLinks({keep}: {keep: CheckoutKeep}) {
       .then(result => { if (!cancelled) {setArchive(result?.project?.renderedVideoUrl);setLoaded(true);} })
       .catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
-  }, [open, loaded, keep.recipient_token]);
+  }, [open, loaded, keep.published_at]);
   return <div className="space-y-3">
     <ViewingLink keepId={keep.id} />
     <details onToggle={e=>setOpen(e.currentTarget.open)} className="text-xs text-muted-foreground">

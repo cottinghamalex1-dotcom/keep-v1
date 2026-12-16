@@ -15,8 +15,8 @@ describe("Deferred production",()=>{
     render(<KeepLibraryCard keep={keep} expanded={false} copied={false} deleting={false} {...handlers}/>);
     const primary=screen.getByRole("link",{name:"Send to production"});
     expect(primary).toHaveAttribute("href","/checkout?keep=keep-1&production=1");
-    expect(screen.getByRole("link",{name:"View Keep"})).toBeInTheDocument();
-    expect(primary.compareDocumentPosition(screen.getByRole("link",{name:"View Keep"}))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("link",{name:"Preview Keep"})).toBeInTheDocument();
+    expect(primary.compareDocumentPosition(screen.getByRole("link",{name:"Preview Keep"}))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
   it("keeps the approval action visible in My Keeps and removes it after approval",()=>{
     const props={thumbnails:{},expandedId:null,copiedId:null,deletingId:null,...handlers};
