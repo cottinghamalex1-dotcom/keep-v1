@@ -66,7 +66,7 @@ import { KeepRecordedAnswerPlayer } from "@/components/keep-recorded-answer-play
 import { useInterviewViewport } from "@/hooks/use-interview-viewport";
 import { assignStoryMoments, prepareKeepStory, recommendedStyle, personalStoryMoments, missingReviewedMoments, contributorStoryLayout, preserveUnusedContributorMoments, stagePreparedMedia, insertStagedMedia } from "@/lib/keep-story-layout";
 import { filmTotal, sceneDuration, sceneElapsed, sceneIndexAt, sceneSeekTime } from "@/lib/keep-film-timing";
-import { captionAtTime, captionTimingIsBroken, groupTimedWords, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
+import { captionAtTime, captionTimingIsBroken, groupTimedWords, needsFinalCaptionAlignment, normalizeSavedCaptionLength, recoverCaptionTiming } from "@/lib/keep-caption-timing";
 import { activeKeepSession, loadEditableKeep, loadResumeDraft, KeepDraftConflictError, saveCloudDraft, removeCloudDraft, retryMissingCloudMedia, loadSavedVoiceForCaptionSync } from "@/lib/keep-cloud";
 import { CinematicMedia } from "@/components/cinematic-media";
 import { KEEP_QA_ORIGIN } from "@/lib/keep-qa-origin";
@@ -1719,13 +1719,14 @@ function KeepApp() {
   }, [screen, captionSyncing]);
   useEffect(() => {
     if (screen !== "editor" && screen !== "recorded") return;
+    if (project.captionStyle === "None" || (screen === "editor" && finalCaptionTakeChecked.current && finalCaptionTakeChecked.current === (rec?.audioId || rec?.audioUrl))) return;
     if (sandboxFixtureAllowed && project.captionStyle === "None") {
       if (screen === "recorded" && rec?.audioUrl && !rec.demo) setScreen("storyStyle");
       return;
     }
     if (repairInFlight.current || !rec?.audioUrl || rec.demo || project.captionCues.length || captionSyncing || captionSyncError) return;
     void retryCaptionSync();
-  }, [screen, rec?.audioUrl, rec?.demo, project.captionCues.length, project.captionStyle, sandboxFixtureAllowed, captionSyncing, captionSyncError]);
+  }, [screen, project.captionStyle, rec?.audioId, rec?.audioUrl, rec?.demo, project.captionCues.length, project.captionStyle, sandboxFixtureAllowed, captionSyncing, captionSyncError]);
 
   // Recover previously saved Keeps that contain broken timestamp metadata.
   // The original voice blob and caption text are left untouched.
@@ -1792,6 +1793,8 @@ function KeepApp() {
     flushSync(() => setProject(old => assignStoryMoments(old, ids, contributorId)));
     if (align) void realignContributorPhotos(true);
   };
+  const [finishingCaptionCheck, setFinishingCaptionCheck] = useState(false);
+  const finalCaptionTakeChecked = useRef("");
   const createStory = async () => {
     if (sharedPreviewPending || sharedPreviewNotice) return;
     const latest = mediaProject.current;
@@ -1814,6 +1817,7 @@ function KeepApp() {
     setEditorPanel(null);
     setEditorExpanded(false);
     setGeneration(0);
+    setFinishingCaptionCheck(aiReady && !captionSyncing && needsFinalCaptionAlignment(latest));
     go("generating");
   };
   const frames = project.memories;
@@ -2351,7 +2355,61 @@ function KeepApp() {
   };
 
   useEffect(() => {
-    if (screen !== "generating") return;
+    if (screen !== "generating" || !finishingCaptionCheck) return;
+    const snapshot = mediaProject.current;
+    const take = snapshot.finalVoiceRecording;
+    const takeKey = take?.audioId || take?.audioUrl || "";
+    if (!take || !takeKey || !needsFinalCaptionAlignment(snapshot) || finalCaptionTakeChecked.current === takeKey) {
+      setFinishingCaptionCheck(false);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setFinishingCaptionCheck(false);
+    }, 10_000);
+    finalCaptionTakeChecked.current = takeKey;
+    void (async () => {
+      try {
+        const blob = take.audioId
+          ? await loadSavedVoiceForCaptionSync(take.audioId, take.audioUrl)
+          : await fetch(take.audioUrl!, { signal: controller.signal }).then(response => response.ok ? response.blob() : undefined);
+        if (controller.signal.aborted || !blob?.size) return;
+        const expectedScript = snapshot.messageParagraphs.join(" ");
+        const wordsPerCue = snapshot.captionWordsPerCue ?? 5;
+        const result = await transcribeTimedAudio(blob, take.mimeType || blob.type, expectedScript.slice(0, 700), undefined, {
+          expectedScript, wordsPerCue, ...(take.speakerHandoffs ? { speakerHandoffs: take.speakerHandoffs } : {}), signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        const original = snapshot.captionWords ?? [];
+        const normalized = (word: string) => word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+        // Where auto timing exists, accept the new clock only for the same words. Keep the original caption text.
+        if (snapshot.captionCues.length && (original.length !== result.words.length ||
+          original.some((word, i) => normalized(word.word) !== normalized(result.words[i]!.word)))) return;
+        const words = snapshot.captionCues.length
+          ? result.words.map((word, i) => ({ ...word, word: original[i]!.word }))
+          : result.words;
+        const cues = groupTimedWords(words, wordsPerCue);
+        const duration = result.audioDurationSec > 0 ? result.audioDurationSec : take.durationSec;
+        if (!cues.length || captionTimingIsBroken(words, cues, duration)) return;
+        setProject(old => !controller.signal.aborted && old.finalVoiceRecording &&
+          (old.finalVoiceRecording.audioId || old.finalVoiceRecording.audioUrl) === takeKey &&
+          old.captionStyle === snapshot.captionStyle && old.captionWordsPerCue === snapshot.captionWordsPerCue &&
+          old.captionCues === snapshot.captionCues && old.captionWords === snapshot.captionWords
+          ? { ...old, captionCues: cues, captionWords: words, captionTimingEstimated: false,
+            captionTranscript: snapshot.captionCues.length ? old.captionTranscript : result.transcript }
+          : old);
+      } catch { /* This pass is optional; the current recording and caption edits remain intact. */ }
+      finally {
+        window.clearTimeout(timer);
+        if (!controller.signal.aborted) setFinishingCaptionCheck(false);
+      }
+    })();
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [screen, finishingCaptionCheck]);
+
+  useEffect(() => {
+    if (screen !== "generating" || finishingCaptionCheck) return;
     if (generation >= 3) {
       const t = window.setTimeout(() => {
         // The previous step remains finishing preferences, not the transient build screen.
@@ -2362,7 +2420,7 @@ function KeepApp() {
     }
     const t = window.setTimeout(() => setGeneration((n) => n + 1), 1250);
     return () => window.clearTimeout(t);
-  }, [screen, generation]);
+  }, [screen, generation, finishingCaptionCheck]);
   const captionLines = project.messageParagraphs.map((p) => (p.split(/(?<=[.!?])\s/)[0] ?? p).trim()).filter(Boolean).slice(0, 8);
   // The recorded voice is the editor's master clock. Photo timing and captions follow it.
   const editorMediaTotal = Math.max(1, filmTotal(shown));
@@ -3094,7 +3152,19 @@ function KeepApp() {
   const recordingPreparing = recorder.status === "countdown" || recorder.status === "requesting";
   const showCollaborationSpace=!!project.publicationId&&project.collaborativeCreative&&usesRemoteRecording(project);
   const helpLocked = isRecording || recordingPreparing || dictating || !!aiBusy || publishing || busy || !!mediaImport || voiceFinalizing || groupBusy || captionSyncing || !!project.restoreIncomplete || askOpen || (screen === "interview" && !project.interviewWelcomeSeen);
-  const canChangeQuestion = screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !currentAnswer?.audioId;
+  const changedQuestionHistory = useRef<{slot: string; prompts: string[]}>({slot:"", prompts:[]});
+  const canChangeQuestion = screen === "interview" && !!project.interviewQuestion && !aiBusy && !isRecording && recorder.status !== "requesting" && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !currentAnswer?.audioId;
+  const changeInterviewQuestion = () => {
+    if (!canChangeQuestion || !project.interviewQuestion) return;
+    const slot = (project.publicationId ?? "local") + ":" + q;
+    const history = changedQuestionHistory.current.slot === slot ? changedQuestionHistory.current.prompts : [];
+    const prompts = [...history, project.interviewQuestion];
+    const replacement = alternateHelpQuestion(project.interviewQuestion, project.occasion, [...project.interviewAnswers.map(answer => answer.question), ...prompts]);
+    if (replacement === project.interviewQuestion) return;
+    changedQuestionHistory.current = {slot, prompts};
+    patch({interviewQuestion: replacement});
+    setAiError(null);
+  };
   const applyBeautiful = () => {
     if (helpLocked) return;
     setEditorPlaying(false); editorAudioRef.current?.pause(); stopMusicSample(); stopVoiceSample(); setMusicSampling("");
@@ -3126,8 +3196,8 @@ function KeepApp() {
     idle={screen === "interview" && !!project.interviewQuestion && !currentAnswer?.transcript?.trim() && !currentAnswer?.audioUrl && !interviewInputFocused}
     question={project.interviewQuestion} occasion={project.occasion}
     issue={aiError ? "AI question" : micUnavailable && ["interview","record","groupRecord"].includes(screen) ? "Microphone" : helpMediaFailures > 0 && ["memories","editor"].includes(screen) ? "Upload" : screen === "editor" && captionSyncError ? "Rendering" : screen === "card" && publishError ? "Saving" : undefined}
-    onAlternate={canChangeQuestion ? () => patch({interviewQuestion: alternateHelpQuestion(project.interviewQuestion, project.occasion)}) : undefined}
-    onSkip={canChangeQuestion ? () => patch({interviewQuestion:alternateHelpQuestion(project.interviewQuestion,project.occasion)}) : undefined}
+    onAlternate={canChangeQuestion ? changeInterviewQuestion : undefined}
+    onSkip={canChangeQuestion ? changeInterviewQuestion : undefined}
     onWrite={screen === "interview" ? () => go("write") : undefined}
     onAi={screen === "message" && project.messageParagraphs.length > 0 ? openAskKeep : undefined}
     onBeautiful={screen === "storyStyle" || screen === "editor" ? applyBeautiful : undefined}
@@ -3356,7 +3426,9 @@ function KeepApp() {
         </div>
         : <div className="mx-auto max-w-md page-enter">
           <p className="keep-interview-question__eyebrow">A question for you</p>
-          <h1 id="keep-interview-question" className="keep-interview-question__title">{project.interviewQuestion}</h1>
+          <h1 id="keep-interview-question" className="keep-interview-question__title" aria-live="polite">{project.interviewQuestion}</h1>
+          <Button variant="bare" size="sm" className="mt-3 px-0 text-accent" onClick={changeInterviewQuestion} disabled={!canChangeQuestion}><RotateCcw /> Change question</Button>
+          {!canChangeQuestion && !!currentAnswer?.transcript?.trim() && <p id="keep-change-question-note" className="mt-1 text-xs text-muted-foreground">Finish this answer before changing questions.</p>}
           {currentAnswer?.audioUrl && !isRecording && !interviewCompact && <KeepRecordedAnswerPlayer
             key={currentAnswer.audioUrl} src={currentAnswer.audioUrl} durationSec={currentAnswer.durationSec} />}
           {aiBusy === "transcribe" && <p role="status" className="mt-5 text-sm text-accent animate-pulse">Turning your recording into words…</p>}

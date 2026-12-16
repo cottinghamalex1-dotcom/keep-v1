@@ -110,10 +110,10 @@ export function CinematicMedia({
       camera.scene = scene;
       const isCurrent = scene.key === key;
       const visible = slot === state.active || (state.pending === slot && state.revealed);
-      const dissolvingOut = !isCurrent && slot === state.active && state.pending !== null && state.revealed;
+      const dissolvingOut = !isCurrent && slot === state.active;
       camera.running = playing && ((isCurrent && visible) || dissolvingOut);
       if (isCurrent) {
-        const target = livePhotoTarget(sceneElapsed!, motionDuration, scene.index === 0);
+        const target = livePhotoTarget(sceneElapsed!, scene.motionDuration, scene.index === 0);
         const explicitSeek = seekRevision !== undefined && (camera.seekRevision !== seekRevision || (freshCamera && !playing));
         if (liveMotion && !explicitSeek) camera.target = Math.max(camera.target, target);
         else camera.fraction = camera.target = target; // explicit editor scrubbing is immediate
@@ -405,6 +405,7 @@ export function CinematicMedia({
         />
       : <img
           key={scene.key}
+          data-keep-cinematic-photo
           ref={(node) => {
             photos.current[slot] = node;
             if (node && decodedPhotos.current[slot]?.node !== node) decodedPhotos.current[slot] = null;
@@ -454,7 +455,7 @@ export function CinematicMedia({
       : <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#E9E0D5]">
           <span className="font-display text-5xl tracking-[-.07em] text-[#564739]">Keep</span>
         </div>}
-    <style>{`@keyframes keep-cinematic-move {from {transform:var(--keep-from)} to {transform:var(--keep-to)}} @media (prefers-reduced-motion:reduce) {[style*="keep-cinematic-move"] {animation:none!important}}`}</style>
+    <style>{`@keyframes keep-cinematic-move {from {transform:var(--keep-from)} to {transform:var(--keep-to)}} @media (prefers-reduced-motion:reduce) {[style*="keep-cinematic-move"] {animation:none!important} [data-keep-cinematic-photo]{transform:var(--keep-from)!important}}`}</style>
     {state.slots.map((scene, slot) => scene && <div key={slot} className="absolute inset-0 will-change-[opacity]"
       style={{
         zIndex: slot === state.pending ? 2 : 1,

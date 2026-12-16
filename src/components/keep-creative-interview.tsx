@@ -120,7 +120,18 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
     if(!saved.question)await save({...saved,question:await question(saved.answers)});
   });
   const helpRecording=["recording","paused","requesting","countdown"].includes(recorder.status);
-  const changeQuestion=()=>void run("saving",async()=>{if(!answer.trim()&&draft.question)await save({...draft,question:alternateHelpQuestion(draft.question,context.occasion)});});
+  const replacementHistory=useRef<{slot:number; prompts:string[]}>({slot:-1,prompts:[]});
+  const canChangeQuestion=!busy&&!helpRecording&&!!draft.question&&!answer.trim();
+  const changeQuestion=()=>void run("saving",async()=>{
+    if(!canChangeQuestion||!draft.question)return;
+    const slot=draft.answers.length;
+    const history=replacementHistory.current.slot===slot ? replacementHistory.current.prompts : [];
+    const prompts=[...history,draft.question];
+    const replacement=alternateHelpQuestion(draft.question,context.occasion,[...draft.answers.map(a=>a.question),...prompts]);
+    if(replacement===draft.question)return;
+    await save({...draft,question:replacement});
+    replacementHistory.current={slot,prompts};
+  });
   const switchToWriting=()=>void run("saving",async()=>{if(answer.trim()&&draft.question){await save({...draft,answers:[...draft.answers,{question:draft.question,transcript:answer.trim()}],question:undefined});setAnswer("");}setMode("written");});
   const help=<KeepCreativeHelp stage={draft.completed?"message":mode==="guided"?"interview":"writing"} mode={helpMode??(cloudAutosave?"Remote contributor":"Together")} menuTarget={helpTarget} disabled={busy||helpRecording} question={draft.question} occasion={context.occasion} stepKey={draft.answers.length}
     idle={!draft.completed&&mode==="guided"&&!!draft.question&&!answer.trim()} issue={error? "AI question":undefined}
@@ -158,7 +169,8 @@ export function KeepCreativeInterview({name,context,story,onSave,onDone,recovery
     {mode==="guided"&&<div className="keep-creative-interview__question">
       <div className="keep-creative-interview__progress"><p>Question {Math.min(5,draft.answers.length+1)} of 5</p>
       <div className="keep-creative-interview__track" role="progressbar" aria-label="Interview progress" aria-valuemin={0} aria-valuemax={5} aria-valuenow={draft.answers.length}><div style={{width:`${draft.answers.length*20}%`}}/></div></div>
-      {phase?<InterviewTransition phase={phase} answerSaved={draft.answers.length>0}/>:draft.question?<><h3 className="keep-creative-interview__prompt">{draft.question}</h3>
+      {phase?<InterviewTransition phase={phase} answerSaved={draft.answers.length>0}/>:draft.question?<><h3 className="keep-creative-interview__prompt" aria-live="polite">{draft.question}</h3>
+        <button type="button" disabled={!canChangeQuestion} className="keep-creative-interview__alternate" onClick={changeQuestion}>Change question</button>
         <textarea aria-label="Your answer" value={answer} onChange={e=>setAnswer(e.target.value)} className={field} rows={5} maxLength={6000} placeholder="Take your time. Share as much as you like." disabled={busy}/>
         <button type="button" disabled={busy||recorder.status==="requesting"} className={secondary} onClick={()=>void run(recorder.status==="recording"?"transcribing":"microphone",async()=>{if(recorder.status==="recording"){const take=await recorder.stop();if(take){const words=await transcribeAudio(take.blob,take.mimeType);if(!words)throw new Error("No words were detected. Please type your answer.");setAnswer(old=>[old,words].filter(Boolean).join(" "));}}else if(!await recorder.start())throw new Error("Microphone unavailable. You can type instead.");})}>{recorder.status==="recording"?<><Square size={18}/> Stop and transcribe</>:<><Mic size={18}/> Speak your answer</>}</button>
         <button type="button" className={primary} disabled={!answer.trim()||busy||recorder.status==="recording"} onClick={advance}><span>{draft.answers.length===4?"Submit my memories":"Continue"}</span>{actionIcon(<ArrowRight size={18}/>)}</button>

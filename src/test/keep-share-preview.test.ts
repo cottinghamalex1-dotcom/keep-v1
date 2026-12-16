@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   attachSharePreviewMeta, recipientPreviewImage, selectShareCover, sharePreviewMeta, sharePreviewTitle,
@@ -29,7 +30,7 @@ describe("private personalized shared-link previews", () => {
     expect(meta).toContain('property="og:title" content="Hannah · Birthday · Keep"');
     expect(meta).toContain('name="twitter:title" content="Hannah · Birthday · Keep"');
     expect(meta).toContain('property="og:image"');
-    expect(meta).toContain("view=v1.test&amp;thumbnail=1");
+    expect(meta).toContain("view=v1.test&amp;thumbnail=1&amp;cover=2");
     expect(meta).not.toContain("supabase");
     expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({ action: "resolve", token, includeArchive: false });
     const response = await attachSharePreviewMeta(new Response("<html><head><title>A Keep for you</title></head><body>Keep</body></html>", {
@@ -72,18 +73,28 @@ describe("private personalized shared-link previews", () => {
     expect(meta).not.toContain('property="og:image"');
   });
   it("revalidates the grant before serving only the cover image with no-store headers", async () => {
+    const fixture = await sharp({ create: { width: 88, height: 48, channels: 3, background: "#2b5178" } }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
     const fetcher = vi.fn().mockResolvedValueOnce(resolution()).mockResolvedValueOnce(
-      new Response("image pixels", { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } }),
+      new Response(new Uint8Array(fixture), { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=86400" } }),
     ).mockResolvedValueOnce(new Response("expired", { status: 410 }));
     vi.stubGlobal("fetch", fetcher);
     const response = await recipientPreviewImage(imageRequest());
     expect(response?.status).toBe(200);
     expect(response?.headers.get("content-type")).toBe("image/jpeg");
     expect(response?.headers.get("cache-control")).toContain("no-store");
-    expect(await response?.text()).toBe("image pixels");
+    const output = await sharp(new Uint8Array(await response!.arrayBuffer())).metadata();
+    expect([output.width, output.height, output.orientation]).toEqual([48, 88, undefined]);
     expect(fetcher.mock.calls[1]![0]).toBe(cover.url);
     expect((await recipientPreviewImage(imageRequest()))?.status).toBe(404);
     expect(fetcher).toHaveBeenCalledTimes(3);
+  });
+  it("does not return bogus JPEG payloads or forward originals over the size limit", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(resolution()).mockResolvedValueOnce(new Response("not pixels", { headers: { "content-type": "image/jpeg" } }))
+      .mockResolvedValueOnce(resolution()).mockResolvedValueOnce(new Response("too big", { headers: { "content-type": "image/jpeg", "content-length": String(21 * 1024 * 1024) } }));
+    vi.stubGlobal("fetch", fetcher);
+    expect((await recipientPreviewImage(imageRequest()))?.status).toBe(404);
+    expect((await recipientPreviewImage(imageRequest()))?.status).toBe(404);
   });
   it("never exposes active content or exchanges card tokens on the image endpoint", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce(resolution()).mockResolvedValueOnce(

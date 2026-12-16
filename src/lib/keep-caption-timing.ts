@@ -173,3 +173,20 @@ export function normalizeSavedCaptionLength<T extends {
 }
 
 export { captionAtTime } from "../../supabase/functions/keep-render/composition";
+
+/** A final quality gate may re-align missing or unreliable automatic cues, never manual edits. */
+export function needsFinalCaptionAlignment(project: {
+  captionStyle: string; captionCues: CaptionCue[]; captionWords?: CaptionWord[];
+  captionTimingEstimated?: boolean; captionWordsPerCue?: number;
+  finalVoiceRecording: { durationSec: number; demo?: boolean; audioId?: string | undefined; audioUrl?: string } | null;
+}): boolean {
+  const take = project.finalVoiceRecording;
+  if (project.captionStyle === "None" || !take || take.demo || !(take.audioId || take.audioUrl) || !Number.isFinite(take.durationSec) || take.durationSec <= 0) return false;
+  const cues = project.captionCues;
+  const words = project.captionWords ?? [];
+  if (!cues.length) return true;
+  if (!words.length) return false;
+  const grouped = groupTimedWords(words, project.captionWordsPerCue ?? 5);
+  if (grouped.length !== cues.length || grouped.some((c, i) => c.text !== cues[i]?.text || c.start !== cues[i]?.start || c.end !== cues[i]?.end)) return false;
+  return !!project.captionTimingEstimated || captionTimingIsBroken(words, cues, take.durationSec);
+}

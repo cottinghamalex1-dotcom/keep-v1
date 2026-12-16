@@ -1,3 +1,4 @@
+import { normalizeShareJpeg } from "./keep-share-thumbnail";
 import { RECIPIENT_HEADERS } from "./keep-view-access";
 
 const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
@@ -89,6 +90,7 @@ export async function sharePreviewMeta(request: Request): Promise<string> {
   const image = new URL("/recipient", shareOrigin);
   image.searchParams.set("view", token);
   image.searchParams.set("thumbnail", "1");
+  image.searchParams.set("cover", "2");
   const src = escapeAttribute(image.href);
   return metadata + '<meta property="og:image" content="' + src + '" />' +
     '<meta property="og:image:alt" content="Your Keep cover photo" />' +
@@ -115,6 +117,13 @@ export async function recipientPreviewImage(request: Request): Promise<Response 
     if (!upstream.ok || !type || !/^image\/(jpeg|png|webp|gif|avif|heic|heif)$/.test(type)) {
       await upstream.body?.cancel();
       return missing();
+    }
+    if (type === "image/jpeg") {
+      const thumbnail = await normalizeShareJpeg(upstream);
+      if (!thumbnail) return missing();
+      return new Response(request.method === "HEAD" ? null : thumbnail, {
+        headers: { ...RECIPIENT_HEADERS, "Content-Type": "image/jpeg", "X-Content-Type-Options": "nosniff" },
+      });
     }
     if (request.method === "HEAD") await upstream.body?.cancel();
     return new Response(request.method === "HEAD" ? null : upstream.body, {

@@ -65,7 +65,7 @@ type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true
 /** Keep only verified audio-clock sections of the same saved recording.
  * A failed request never replaces the user's existing caption track. */
 export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
-export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number; speakerHandoffs?: number[] };
+export type CaptionSyncOptions = { signal?: AbortSignal; troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number; speakerHandoffs?: number[] };
 
 type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; recognitionScale?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
@@ -350,9 +350,12 @@ function rethrowCaptionServiceFailure(error: unknown) {
 export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt?: string, onProgress?: (completed: number, total: number) => void, options: CaptionSyncOptions = {}) {
   const deadline = Date.now() + (options.troubleshooting ? 300_000 : 180_000);
   const timedRequest = async <T>(form: FormData): Promise<T> => {
+    options.signal?.throwIfAborted();
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new CaptionPreparationStopped("Caption matching took too long. Your recording is safe. Try again to pick up where it stopped.");
     const controller = new AbortController();
+    const abort = () => controller.abort();
+    options.signal?.addEventListener("abort", abort, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
@@ -371,6 +374,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
       throw error;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
+      options.signal?.removeEventListener("abort", abort);
     }
   };
   const decoded = await voiceChunks(blob, options.speakerHandoffs);

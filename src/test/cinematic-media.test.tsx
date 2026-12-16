@@ -134,7 +134,7 @@ it("holds the first live photo at its authored pose, then caps motion when the a
   } finally { vi.useRealTimers(); }
 });
 
-it("holds the actual outgoing camera while the next photo decodes, then continues gently during the dissolve", async () => {
+it("continues the outgoing camera while the next photo decodes without a jump during the dissolve", async () => {
   vi.useFakeTimers();
   try {
     const photo = {url:"/first.jpg",kind:"image" as const,zoom:1.2,motion:"in" as const};
@@ -149,7 +149,8 @@ it("holds the actual outgoing camera while the next photo decodes, then continue
     const incoming=second.style.transform;
     expect(first.style.transform).toBe(outgoing);
     vi.advanceTimersByTime(1500);
-    expect(first.style.transform).toBe(outgoing);
+    expect(first.style.transform).not.toBe(outgoing);
+    const beforeReveal = first.style.transform;
     expect(second.style.transform).toBe(incoming);
     await act(async () => { fireEvent.load(second); });
     await act(async () => { await vi.advanceTimersByTimeAsync(50); });
@@ -157,11 +158,11 @@ it("holds the actual outgoing camera while the next photo decodes, then continue
     await act(async () => { await vi.advanceTimersByTimeAsync(100); });
     expect(first.style.transform).not.toBe(outgoing);
     const zoom = (value: string) => Number(value.match(/scale\(([^)]+)\)/)?.[1]);
-    expect(Math.abs(zoom(first.style.transform)-zoom(outgoing))).toBeLessThan(.003);
+    expect(Math.abs(zoom(first.style.transform)-zoom(beforeReveal))).toBeLessThan(.003);
   } finally { vi.useRealTimers(); }
 });
 
-it.each([4, 8, 16])("keeps both editor and live photo motion advancing for the full %is scene", (duration) => {
+it.each([4, 8, 16, 60])("keeps both editor and live photo motion advancing for the full %is scene", (duration) => {
   vi.useFakeTimers();
   try {
     for (const transition of ["fade", "dissolve"] as const) {
