@@ -57,7 +57,7 @@ type AlignedChunk = { transcript: string; words: TimedWord[]; clipAligned?: true
 /** Keep only verified audio-clock sections of the same saved recording.
  * A failed request never replaces the user's existing caption track. */
 export type CaptionSyncCheckpoint = Map<string, AlignedChunk>;
-export type CaptionSyncOptions = { troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number; speakerHandoffs?: number[] };
+export type CaptionSyncOptions = { signal?: AbortSignal; troubleshooting?: boolean; checkpoint?: CaptionSyncCheckpoint; expectedScript?: string; wordsPerCue?: number; speakerHandoffs?: number[] };
 
 type TimedChunk = { file: Blob; offset: number; duration: number; silent?: boolean; paddingLead?: number; recognitionScale?: number; speechRange?: { start: number; end: number } };
 type DecodedVoice = {
@@ -351,7 +351,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
     if (segmentOnly) fd.append("timing", "segment");
     // Never repeat the full script opening in each later clip.
     if (usePrompt && prompt?.trim()) fd.append("prompt", prompt.trim().slice(0, 1200));
-    const result = await post<TimedResponse>(fd, false);
+    const result = await post<TimedResponse>(fd, false, URL_, options.signal);
     const transcript = typeof result.transcript === "string" ? result.transcript.trim() : "";
     const lead = part.paddingLead ?? 0;
     const scale = part.recognitionScale ?? 1;
@@ -472,7 +472,7 @@ export async function transcribeTimedAudio(blob: Blob, mimeType?: string, prompt
           const fd = new FormData();
           fd.append("action", "transcribe");
           fd.append("file", new File([padded.file], `keep-voice-${name}-verify.wav`, {type:"audio/wav"}));
-          const verification = await post<TimedResponse>(fd, false);
+          const verification = await post<TimedResponse>(fd, false, URL_, options.signal);
           // The text-only endpoint has no timestamp arrays: never accidentally
           // accept another malformed timestamp response as independent proof.
           const text = typeof verification.transcript === "string" && verification.words === undefined && verification.segments === undefined

@@ -76,11 +76,22 @@ export function interviewInspiration(question = "", occasion = "") {
   };
 }
 
-export function alternateHelpQuestion(question: string, occasion = "") {
-  const suggested = interviewInspiration(question, occasion).alternate;
-  return question.trim() === suggested
-    ? "What is something about them you never want them to doubt?"
-    : suggested;
+export function alternateHelpQuestion(question: string, occasion = "", previousQuestions: readonly string[] = []) {
+  const normalize = (text: string) => text.trim().toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, "").replace(/\s+/g, " ").trim();
+  const used = new Set([question, ...previousQuestions].map(normalize));
+  const options = [
+    interviewInspiration(question, occasion).alternate,
+    "What is something about them you never want them to doubt?",
+    "What do you appreciate about who they are?",
+    "What do you most want to thank them for?",
+    "What have they taught you about what matters in life?",
+    "What do you want them to hear from you today?",
+    "What do you admire about how they show up for others?",
+    "How has knowing them changed what matters to you?",
+    "What do you hope they carry with them from these words?",
+    "What would you like to celebrate about them today?",
+  ];
+  return options.find(option => !used.has(normalize(option))) ?? question;
 }
 
 /** Only reversible presentation settings and missing scene defaults change.

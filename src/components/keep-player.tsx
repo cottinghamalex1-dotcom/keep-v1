@@ -154,7 +154,7 @@ export function KeepPlayer({ name, from, year, onExit, onFinish, recipient = fal
   // Hold its exact starting camera through the music-only dedication; the
   // shared live camera eases in only after narration begins. Do not switch
   // between an intro-clock zoom and a narration-clock zoom at the dissolve.
-  const targetSceneSeconds = sceneDuration(items, Math.max(0, scene), audioUrl ? masterDuration : undefined) || 7;
+  const targetSceneSeconds = sceneDuration(items, Math.max(0, scene), audioUrl ? narrationDuration : undefined) || 7;
   const visualSceneElapsed = audioUrl
     ? voiceStarted ? filmSceneElapsed(items, scene, audioTime, masterDuration || audioDuration) : 0
     : filmSceneElapsed(items, scene, elapsedSeconds);

@@ -11,7 +11,7 @@ describe("live camera continuity", () => {
     expect(livePhotoTarget(4, 4, false)).toBe(.5);
   });
 
-  it.each([4, 8, 15, 30])("keeps camera motion advancing until the end of a %is photo, including the closing second", duration => {
+  it.each([4, 8, 15, 30, 60, 120])("keeps camera motion advancing until the end of a %is photo, including the closing second", duration => {
     for (const first of [false, true]) {
       const fractions = [1, 2, duration / 2, duration - 1, duration - .25, duration]
         .filter((time, i, times) => i === 0 || time > times[i-1]!)
