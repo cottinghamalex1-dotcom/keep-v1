@@ -50,11 +50,11 @@ describe("Your Keeps editorial collection", () => {
     rerender(<KeepMyKeepsCollection {...props(cb, { expandedId: "mom" })} />);
     const options = screen.getByRole("button", { name: "Options for Mom" }).closest("article")!;
     expect(within(options).getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/?edit=mom");
-    const open = within(options).getByRole("link", { name: "View Keep" });
+    const open = within(options).getByRole("link", { name: "Preview Keep" });
     expect(open).toHaveAttribute("href", "/recipient?owner="+published.id);
     expect(open).toHaveAttribute("target", "_blank");
-    expect(within(options).getByText("Shared links expire 10 minutes after creation.")).toBeInTheDocument();
-    fireEvent.click(within(options).getByRole("button", { name: "Copy link" }));
+    expect(within(options).getByText("Sharing links expire after 10 minutes. Do not write them to NFC cards.")).toBeInTheDocument();
+    fireEvent.click(within(options).getByRole("button", { name: "Share Keep" }));
     expect(within(options).queryByRole("button", { name: /Delete this Keep/i })).not.toBeInTheDocument();
     expect(within(options).queryByRole("button", { name: "Details" })).not.toBeInTheDocument();
     fireEvent.click(within(options).getByRole("button", { name: "More" }));
@@ -102,8 +102,8 @@ describe("Your Keeps editorial collection", () => {
     expect(screen.getByText("someone special")).toBeInTheDocument();
     expect(screen.getByText("In progress")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Continue editing/i })).toHaveAttribute("href", "/?edit=new");
-    expect(screen.queryByRole("link", { name: "View Keep" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Copy link" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Preview Keep" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Share Keep" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("button", { name: "Preview Keep Card" })).not.toBeInTheDocument();
   });

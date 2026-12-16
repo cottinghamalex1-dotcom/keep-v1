@@ -67,6 +67,7 @@ export type KeepProject = {
   publicationId?: string;
   /** Owner of this device snapshot; never copy it into another account. */
   draftOwnerId?: string | undefined;
+  /** Legacy field name; used only as a client-side publication marker, not a card credential. */
   publicationToken?: string;
   active: boolean;
   /** Transient: some cloud media have not restored; never autosave this partial copy. */

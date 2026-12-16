@@ -45,7 +45,7 @@ function CreationCard({
   onDelete: () => void;
   onCoverChange?: ((choice: KeepCoverChoice) => void) | undefined;
 }) {
-  const published = keep.status === "ready" && !!keep.published_at && !!keep.recipient_token;
+  const published = keep.status === "ready" && !!keep.published_at;
   const recipient = keep.recipient_name?.trim() || "someone special";
   const contributorLabel = keepLibraryContributorLabel(keep);
   const excerpt = keep.published_project?.openingMessage?.trim() ||

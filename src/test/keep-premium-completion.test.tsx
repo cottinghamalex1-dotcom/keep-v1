@@ -19,8 +19,8 @@ describe("premium Keep completion", () => {
     expect(screen.getByRole("heading", { name: "Your Keep is ready." })).toBeInTheDocument();
     expect(screen.getByText("Hannah")).toBeInTheDocument();
     expect(container.querySelector("img")).toHaveAttribute("src", "/personal-cover.jpg");
-    const watch = screen.getByRole("link", { name: "Experience your Keep" });
-    const share = screen.getByRole("button", { name: "Copy 10-minute viewing link" });
+    const watch = screen.getByRole("link", { name: "Preview Keep" });
+    const share = screen.getByRole("button", { name: "Share Keep" });
     expect(watch).toHaveAttribute("href", "/recipient?owner="+keep.id);
     expect(watch.closest("details")).toBeNull();
     expect(share.closest("details")).toBeNull();

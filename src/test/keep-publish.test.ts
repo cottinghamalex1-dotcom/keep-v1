@@ -23,7 +23,7 @@ describe('Publishing a Keep',()=>{
    const requests: {url:string;options:RequestInit}[]=[];
    vi.mocked(fetch).mockImplementation(async(url,options)=>{requests.push({url:String(url),options:options!});return new Response(JSON.stringify({keepId:id,token:'permanent'}));});
    const result=await publishKeep(project(),id,()=>{});
-   expect(result.token).toBe('permanent');expect(requests).toHaveLength(3);
+   expect(result.token).toBe(id);expect(requests).toHaveLength(3);
    expect(requests[0]!.url).toContain(`/keep-media/${owner}/publications/${id}/`);
    expect(requests[1]!.url).toMatch(/\/voice$/);
    const body=JSON.parse(requests[2]!.options.body as string);
@@ -37,7 +37,7 @@ describe('Publishing a Keep',()=>{
    expect(sourceFingerprint).toMatch(/^[0-9a-f]{64}$/);
    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify([{id,recipient_token:'existing-link',published_at:'2026-01-01',published_project:{sourceFingerprint}}])));
    const result=await publishKeep({...p,draftSavedAt:999,memories:p.memories.map(m=>({...m,url:'blob:restored'}))},id,()=>{});
-   expect(result).toEqual({keepId:id,token:'existing-link',unchanged:true});
+   expect(result).toEqual({keepId:id,token:id,unchanged:true});
    expect(fetch).toHaveBeenCalledTimes(1);
    expect(getBlob).not.toHaveBeenCalled();
  });
@@ -128,7 +128,7 @@ describe('Publishing a Keep',()=>{
      vi.mocked(fetch).mockReset();
      vi.mocked(fetch).mockImplementation(async(url)=>new Response(String(url).includes('/rest/v1/')?'[]':JSON.stringify({keepId:id,token:'permanent'})));
      const result=await publishKeep(p,id,()=>{},true);
-     expect(result.token).toBe('permanent');
+     expect(result.token).toBe(id);
      const calls=vi.mocked(fetch).mock.calls;
      expect(calls).toHaveLength(3);
      expect(String(calls[1]![0])).toMatch(/\/voice$/);

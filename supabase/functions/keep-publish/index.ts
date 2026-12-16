@@ -146,7 +146,16 @@ Deno.serve(async(req:Request)=>{
       .eq('keep_id',body.keepId).eq('owner_id',user.id).not('stripe_checkout_session_id','is',null).maybeSingle();
     if(purchaseError)return fail('Could not verify your package. Try again.',503);
     const verified=!!purchase&&['reserved','approved','in_production','shipped'].includes(purchase.status)&&['basic','signature','deluxe'].includes(purchase.package_tier);
-    if((purchase||Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT')==='true')&&!verified)return fail('A verified Stripe purchase is required before publishing.',402);
+    if(!verified){
+      if(purchase)return fail('A verified Stripe purchase is required before publishing.',402);
+      if(Deno.env.get('KEEP_REQUIRE_STRIPE_PAYMENT')==='true'){
+        // No checkout is needed for a verified administrator's own internal Keep.
+        // The authenticated caller's RLS and database launch gate still apply.
+        const {data:internalAdmin,error:adminError}=await client.rpc('keep_is_admin');
+        if(adminError)return fail('Could not verify your internal creation access. Try again.',503);
+        if(internalAdmin!==true)return fail('A verified Stripe purchase is required before publishing.',402);
+      }
+    }
     if(verified){
       project.keepOrder={tier:purchase!.package_tier,extraCards:purchase!.extra_logo_cards+purchase!.extra_engraved_cards,
         extraCardStyle:purchase!.extra_engraved_cards>0?'engraved':'classic',engravingUpgrade:purchase!.package_tier==='basic'&&purchase!.basic_engraving_upgrade,
@@ -177,7 +186,7 @@ Deno.serve(async(req:Request)=>{
     const {data:signed,error:signError}=await client.storage.from('keep-media').createSignedUrls(paths,60);
     if(signError||!signed||signed.some(s=>s.error||!s.signedUrl)) return fail('A memory has not finished uploading. Please try publishing again.',409);
     // RLS checks ownership for both insert and update. Never replace recipient_token.
-    const {data,error}=purchase?.status==='shipped' ? await admin.rpc('keep_publish_recipient_edit',{p_keep:body.keepId,p_owner:user.id,p_project:project}) : await client.from('keeps').upsert({id:body.keepId,owner_id:user.id,recipient_name:project.recipientName,occasion:project.occasion,status:'ready',published_project:project,message_paragraphs:project.messageParagraphs,music_mood:project.musicMood,caption_style:project.captionStyle,visual_style:project.visualStyle,published_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'id'}).select('id,recipient_token').single();
+    const {data,error}=purchase?.status==='shipped' ? await admin.rpc('keep_publish_recipient_edit',{p_keep:body.keepId,p_owner:user.id,p_project:project}) : await client.from('keeps').upsert({id:body.keepId,owner_id:user.id,recipient_name:project.recipientName,occasion:project.occasion,status:'ready',published_project:project,message_paragraphs:project.messageParagraphs,music_mood:project.musicMood,caption_style:project.captionStyle,visual_style:project.visualStyle,published_at:new Date().toISOString(),updated_at:new Date().toISOString()},{onConflict:'id'}).select('id').single();
     if(error) return fail(purchase?.status==='shipped'?'Your recipient’s approval is required and must still be within the 24-hour edit window. Your existing Keep is safe.':'This Keep could not be published to your account. Please try again.',403);
     // The fully verified online Keep is ready. An existing opt-in notification
     // should not depend on an MP4 or block publishing if email is unavailable.
@@ -190,6 +199,7 @@ Deno.serve(async(req:Request)=>{
       const runtime=(globalThis as unknown as {EdgeRuntime?:{waitUntil:(p:Promise<void>)=>void}}).EdgeRuntime;
       if(runtime)runtime.waitUntil(task);else await task;
     }
-    return reply({keepId:data.id,token:data.recipient_token});
+    // token is a legacy UI publication marker, not the NFC credential.
+    return reply({keepId:data.id,token:data.id});
   } catch {return fail('Unable to complete this request. Please try again.',500);}
 });

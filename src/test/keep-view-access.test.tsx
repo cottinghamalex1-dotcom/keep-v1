@@ -118,9 +118,9 @@ describe("signed ten-minute access",()=>{
     vi.stubGlobal("fetch",fetcher);
     Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:vi.fn().mockRejectedValue(new Error("denied"))}});
     render(<ViewingLink keepId={keepId}/>);
-    fireEvent.click(screen.getByRole("button",{name:"Copy 10-minute viewing link"}));
+    fireEvent.click(screen.getByRole("button",{name:"Share Keep"}));
     expect(await screen.findByRole("textbox",{name:"10-minute viewing link"})).toHaveValue("https://open.mykeepcard.com/recipient?view=v1.first");
-    fireEvent.click(screen.getByRole("button",{name:"Copy 10-minute viewing link"}));
+    fireEvent.click(screen.getByRole("button",{name:"Share Keep"}));
     await waitFor(()=>expect(screen.getByRole("textbox",{name:"10-minute viewing link"})).toHaveValue("https://open.mykeepcard.com/recipient?view=v1.second"));
   });
 });

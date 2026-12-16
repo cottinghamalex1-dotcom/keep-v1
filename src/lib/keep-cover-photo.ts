@@ -30,7 +30,7 @@ export function selectedKeepCover(photos: readonly KeepCoverPhoto[], id?: string
 }
 
 export async function loadKeepCoverPhotos(keep: KeepLibraryItem): Promise<KeepCoverPhoto[]> {
-  if (keep.status !== "ready" || !keep.published_at || !keep.recipient_token) return [];
+  if (keep.status !== "ready" || !keep.published_at) return [];
   // The existing resolver signs the private published photos. Never persist signed URLs.
   const result = await ownerPublicationRequest(keep.id);
   return coverPhotos(result?.project?.memories);

@@ -6,12 +6,13 @@ import { keepCheckoutPath, loadCheckoutKeep, type CheckoutKeep } from "@/lib/kee
 
 const keepId = "00000000-1111-2222-3333-444444444444";
 const keep: CheckoutKeep = {
-  id: keepId, recipient_name: "Mom", recipient_token: "private",
+  id: keepId, recipient_name: "Mom",
   published_project: {musicMood:"Intentional", audioMix:{musicMuted:true}, voiceMode:"solo"},
 };
 vi.mock("@/lib/keep-cloud", () => ({
   activeKeepSession: async () => ({access_token:"token",user:{id:"owner"}}),
 }));
+const savedKeep = {...keep,published_at:"2026-12-16T19:00:00Z"};
 const response = (data:unknown, status=200) => new Response(JSON.stringify(data),{status});
 describe("online-first saving and purchase handoff",()=>{
   beforeEach(()=>{ sessionStorage.clear(); });
@@ -38,8 +39,8 @@ describe("online-first saving and purchase handoff",()=>{
     vi.stubGlobal("fetch",fetchMock);
     render(<KeepSaveAndPurchase keep={keep}/>);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
-    expect(screen.getByRole("button",{name:"Copy 10-minute viewing link"})).toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Preview Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
+    expect(screen.getByRole("button",{name:"Share Keep"})).toBeInTheDocument();
     const summary=screen.getByText("Previously saved film");
     const details=summary.closest("details")!;
     details.open=true;
@@ -47,7 +48,7 @@ describe("online-first saving and purchase handoff",()=>{
     expect(await screen.findByRole("link",{name:"Download previously saved film"})).toHaveAttribute("href","https://example.test/private.mp4");
     expect(fetchMock.mock.calls[0]![0]).toContain("/keep-publish");
     expect(JSON.parse(fetchMock.mock.calls[0]![1].body)).toEqual({action:"resolve-owner",keepId});
-    expect(screen.getByRole("link",{name:"Experience your Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
+    expect(screen.getByRole("link",{name:"Preview Keep"})).toHaveAttribute("href","/recipient?owner="+keepId);
   });
   it("does not block checkout if the optional archive lookup fails",async()=>{
     const fetchMock=vi.fn().mockRejectedValue(new Error("offline"));
@@ -66,21 +67,21 @@ describe("online-first saving and purchase handoff",()=>{
     expect(screen.queryByRole("button",{name:/Basic Keep/})).toBeNull();
   });
   it("verifies the saved online sources when reopening checkout, without resolving an MP4",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([savedKeep]))
       .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",memories:[{url:"/moment.jpg"}]}}));
     vi.stubGlobal("fetch",fetchMock);
-    expect(await loadCheckoutKeep(keepId)).toEqual(keep);
+    expect(await loadCheckoutKeep(keepId)).toEqual(savedKeep);
     expect(JSON.parse(fetchMock.mock.calls[1]![1].body)).toEqual({action:"resolve-owner",keepId,includeArchive:false});
     expect(fetchMock.mock.calls.every(([url])=>!String(url).includes("/keep-render"))).toBe(true);
   });
   it("uses the selected verified cover rather than the first photo",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([savedKeep]))
       .mockResolvedValueOnce(response({project:{voiceUrl:"/voice.wav",coverPhotoId:"chosen",memories:[{id:"first",kind:"image",url:"/first.jpg"},{id:"chosen",kind:"image",url:"/chosen.jpg"}]}}));
     vi.stubGlobal("fetch",fetchMock);
     expect((await loadCheckoutKeep(keepId)).completionCoverUrl).toBe("/chosen.jpg");
   });
   it("does not open checkout if the saved voice or source media is missing",async()=>{
-    const fetchMock=vi.fn().mockResolvedValueOnce(response([keep]))
+    const fetchMock=vi.fn().mockResolvedValueOnce(response([savedKeep]))
       .mockResolvedValueOnce(response({project:{memories:[{url:"/moment.jpg"}]}}));
     vi.stubGlobal("fetch",fetchMock);
     await expect(loadCheckoutKeep(keepId)).rejects.toThrow("could not be verified");
@@ -114,7 +115,7 @@ describe("post-save recovery", () => {
     expect(screen.getByRole("heading",{name:"Your Keep is ready."})).toBeInTheDocument();
     expect(await screen.findByRole("button",{name:"Retry card review"})).toBeInTheDocument();
     expect(screen.queryByText("Load failed")).not.toBeInTheDocument();
-    expect(screen.getByRole("link",{name:"Experience your Keep"})).toBeInTheDocument();
+    expect(screen.getByRole("link",{name:"Preview Keep"})).toBeInTheDocument();
     expect(screen.queryByRole("button",{name:/Approve & send/})).toBeNull();
     fireEvent.click(screen.getByRole("button",{name:"Retry card review"}));
     expect(await screen.findByRole("button",{name:"Send to production"})).toBeInTheDocument();

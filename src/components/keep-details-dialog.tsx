@@ -106,7 +106,7 @@ function FilmStatus({ keep }: { keep: KeepLibraryItem }) {
       setArchive(!!result?.project?.renderedVideoUrl);
     }).catch(()=>{if(!cancelled)setStatus("unavailable");});
     return ()=>{cancelled=true;};
-  },[keep.id,keep.recipient_token,attempt]);
+  },[keep.id,keep.published_at,attempt]);
   const Icon=status==="ready"?Check:status==="loading"?Loader2:CircleAlert;
   return <div className="keep-details-film">
     <div className="flex items-center gap-3" role="status">

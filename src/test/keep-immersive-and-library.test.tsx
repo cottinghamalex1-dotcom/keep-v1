@@ -39,14 +39,14 @@ describe("My Keeps illustrated cards",()=>{
     const {rerender}=render(<KeepLibraryCard {...props} expanded={false}/>);
     expect(screen.getByAltText("Cover photo for Andi")).toBeTruthy();
     expect(screen.getByText("Birthday")).toBeTruthy();
-    expect(screen.queryByText("View Keep")).toBeNull();
+    expect(screen.queryByText("Preview Keep")).toBeNull();
     rerender(<KeepLibraryCard {...props} expanded/>);
-    const view=screen.getByRole("link",{name:"View Keep"});
+    const view=screen.getByRole("link",{name:"Preview Keep"});
     expect(view).toHaveAttribute("href","/recipient?owner=keep-1");
     expect(view).toHaveClass("keep-home-create-cta","keep-library-view-button");
-    expect(view.querySelector(".keep-library-view-button__content")?.textContent?.trim()).toBe("View Keep");
+    expect(view.querySelector(".keep-library-view-button__content")?.textContent?.trim()).toBe("Preview Keep");
     expect(view.querySelector(".keep-library-view-button__play svg")).toBeInTheDocument();
-    for(const control of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Copy link"}),screen.getByRole("button",{name:"More"})]){
+    for(const control of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Share Keep"}),screen.getByRole("button",{name:"More"})]){
       expect(control).toHaveClass("keep-library-secondary-action");
     }
     expect(screen.getByRole("link",{name:"Edit"})).toHaveAttribute("href","/?edit=keep-1");
@@ -54,7 +54,7 @@ describe("My Keeps illustrated cards",()=>{
     expect(screen.queryByText("Your gift journey")).toBeNull();
     expect(screen.queryByText("No card shipment yet.")).toBeNull();
     expect(screen.queryByText("Delete this Keep")).toBeNull();
-    fireEvent.click(screen.getByRole("button",{name:"Copy link"}));
+    fireEvent.click(screen.getByRole("button",{name:"Share Keep"}));
     expect(onCopy).toHaveBeenCalledOnce();
     rerender(<KeepLibraryCard {...props} expanded copied/>);
     expect(screen.getByRole("button",{name:"Copied!"})).toBeInTheDocument();
@@ -121,7 +121,7 @@ describe("My Keeps illustrated cards",()=>{
     fireEvent.click(more);
     expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
   });
-  it.each(["home", "my-keeps"])("prioritizes View Keep and discloses collaboration under More on %s", (page)=>{
+  it.each(["home", "my-keeps"])("prioritizes Preview Keep and discloses collaboration under More on %s", (page)=>{
     const collaborative={...keep,collaborative:true,recording_location:"remote"};
     const callbacks={onToggle:vi.fn(),onCopy:vi.fn(),onDelete:vi.fn()};
     if(page==="home"){
@@ -129,11 +129,11 @@ describe("My Keeps illustrated cards",()=>{
     } else {
       render(<KeepMyKeepsCollection keeps={[collaborative]} thumbnails={{}} expandedId={collaborative.id} copiedId={null} deletingId={null} {...callbacks}/>);
     }
-    const view=screen.getByRole("link",{name:"View Keep"});
+    const view=screen.getByRole("link",{name:"Preview Keep"});
     const more=screen.getByRole("button",{name:"More"});
     expect(view).toHaveAttribute("href","/recipient?owner=keep-1");
     expect(screen.queryByRole("button",{name:"Contributor status"})).toBeNull();
-    for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Copy link"}),more]){
+    for(const action of [screen.getByRole("link",{name:"Edit"}),screen.getByRole("button",{name:"Share Keep"}),more]){
       expect(view.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
     fireEvent.click(more);
@@ -153,14 +153,14 @@ describe("My Keeps illustrated cards",()=>{
   });
   it("shows only editing and safe management options for drafts or records without a viewing token",()=>{
     const onDelete=vi.fn();
-    render(<KeepLibraryCard keep={{...keep,recipient_token:""}} expanded copied={false} deleting={false} onToggle={()=>{}} onCopy={()=>{}} onDelete={onDelete}/>);
+    render(<KeepLibraryCard keep={{...keep,published_at:null,recipient_token:""}} expanded copied={false} deleting={false} onToggle={()=>{}} onCopy={()=>{}} onDelete={onDelete}/>);
     const edit=screen.getByRole("link",{name:"Continue editing"});
     expect(edit).toHaveAttribute("href","/?edit=keep-1");
     expect(edit).toHaveClass("keep-home-create-cta","keep-library-view-button","keep-library-edit-button");
     expect(edit.querySelector(".keep-library-edit-button__icon svg")).toBeInTheDocument();
     expect(edit.querySelector(".keep-library-view-button__content")?.textContent?.trim()).toBe("Continue editing");
-    expect(screen.queryByRole("link",{name:"View Keep"})).toBeNull();
-    expect(screen.queryByRole("button",{name:"Copy link"})).toBeNull();
+    expect(screen.queryByRole("link",{name:"Preview Keep"})).toBeNull();
+    expect(screen.queryByRole("button",{name:"Share Keep"})).toBeNull();
     const more=screen.getByRole("button",{name:"More"});
     expect(more).toHaveClass("keep-draft-actions__more");
     expect(more).toHaveAttribute("aria-expanded","false");

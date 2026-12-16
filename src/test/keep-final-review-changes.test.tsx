@@ -19,7 +19,7 @@ describe("Final order review",()=>{
   render(<KeepSaveAndPurchase keep={keep} promptReview/>);
   const original=await screen.findByRole("dialog",{name:"One final look."});
   fireEvent.click(within(original).getByRole("checkbox"));
-  const trigger=within(original).getByRole("button",{name:"View Keep"});
+  const trigger=within(original).getByRole("button",{name:"Preview Keep"});
   trigger.focus();
   fireEvent.click(trigger);
   const preview=await screen.findByRole("dialog",{name:"Production film preview"});
