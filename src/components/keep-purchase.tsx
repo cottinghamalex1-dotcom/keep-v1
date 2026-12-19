@@ -63,7 +63,7 @@ export function KeepPurchase({ keep }: { keep: CheckoutKeep }) {
 
       {quote.extraCards > 0 && <div className="flex justify-between text-muted-foreground"><span>Additional cards</span><span>{keepMoney(quote.extraCardsCents)}</span></div>}
       <div className="flex items-center justify-between font-medium"><span>Subtotal</span><span className="text-xl">{keepMoney(quote.totalCents)}</span></div>
-      <p className="text-xs text-muted-foreground">Standard U.S. shipping included. Applicable tax is additional.</p>
+      <p className="text-xs text-muted-foreground">Shipping may cost extra. Applicable tax is additional.</p>
     </div>
     <button type="button" disabled className="keep-premium-action flex min-h-14 w-full items-center justify-between px-5 text-sm opacity-65"><span>Checkout opening soon</span><ArrowRight className="size-5" /></button>
     <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground"><LockKeyhole className="size-3.5" /> Your Keep is saved. Payments are not yet active.</p>
