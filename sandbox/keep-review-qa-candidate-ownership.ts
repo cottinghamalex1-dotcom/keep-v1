@@ -17,14 +17,16 @@ export async function isolatedCandidateOwnsEvent(event:any,stripe:StripeReader):
     (!object.metadata.keep_action||object.metadata.keep_action===ACTION);
   case "refund.created":
   case "refund.updated":
-   if(object.amount!==497||object.currency!=="usd"||!id(object.metadata?.qa_review_attempt,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i))return false;
+   if(!id(object.id,/^re_[a-zA-Z0-9]+$/)||object.amount!==497||object.currency!=="usd"||!id(object.metadata?.qa_review_attempt,/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i))return false;
    break;
   case "charge.refunded":
   case "charge.dispute.created":
+   if(object.livemode!==false)return false;
    break;
   default:return false;
  }
- if(object.livemode!==false||!id(object.payment_intent,/^pi_[a-zA-Z0-9]+$/))return false;
+ // Refund objects lack a livemode field; the signed event and retrieved PaymentIntent provide that assertion.
+ if(!id(object.payment_intent,/^pi_[a-zA-Z0-9]+$/))return false;
  const payment=await stripe("/payment_intents/"+encodeURIComponent(object.payment_intent));
  return payment?.id===object.payment_intent&&payment.livemode===false&&payment.metadata?.keep_source===SOURCE&&
   (!payment.metadata.keep_action||payment.metadata.keep_action===ACTION);
