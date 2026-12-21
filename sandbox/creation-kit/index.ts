@@ -1,5 +1,5 @@
 const project="https://fypbcagmxsxghsuurpeg.supabase.co";
-const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const origin="https://keep-v1-git-keep-creation-kit-integrated-qa-keep23.vercel.app";
 
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const receipt=/^cs_test_[a-zA-Z0-9]+$/;
