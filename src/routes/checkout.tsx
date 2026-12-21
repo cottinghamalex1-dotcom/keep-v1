@@ -215,7 +215,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
           <button type="button" className="underline" onClick={()=>{void sandboxExpertReviewCheckout(keep.id,"expert-review-status",true).then(refreshProduction).catch(e=>setError(e instanceof Error?e.message:"Couldn't resolve review."));}}>Cancel or verify payment</button>
         </div>}
         {production.expertReview?.state==="refund_pending"&&<div role="status" className="text-sm">Expert review refund pending. Your draft is safe.{" "}<button type="button" className="underline" onClick={()=>{void sandboxExpertReviewCheckout(keep.id,"expert-review-status").then(refreshProduction).catch(e=>setError(e instanceof Error?e.message:"Couldn't confirm refund."));}}>Check refund status</button></div>}
-        {production.expertReview?.state==="paid"&&production.expertReview.source==="production"&&<button type="button" className="self-start text-sm underline disabled:opacity-50"
+        {production.expertReview?.state==="paid"&&(production.expertReview.source==="production"||production.expertReview.source==="cart")&&<button type="button" className="self-start text-sm underline disabled:opacity-50"
           disabled={busy||expertPending} onClick={()=>{
             setExpertPending(true);setError("");
             void sandboxExpertReviewCheckout(keep.id,"expert-review-refund").then(refreshProduction)
