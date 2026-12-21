@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, ChevronRight, Download, Loader2, PackageCheck, PenLine, Play, RotateCcw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { ownerPublicationRequest, ownerViewingPath } from "@/lib/keep-publish";
 import { ViewingLink } from "@/components/keep-publish-panel";
-import { CheckoutLoadError, loadCheckoutKeep, productionRequest, productionCardCheckout, type CheckoutKeep, type ProductionPreview } from "@/lib/keep-checkout";
+import { KeepExpertReviewDialog } from "@/components/keep-expert-review-offer";
+import { CheckoutLoadError, loadCheckoutKeep, productionRequest, productionCardCheckout, sandboxExpertReviewCheckout, type CheckoutKeep, type ProductionPreview } from "@/lib/keep-checkout";
 import { KeepProductionChanges, premiumReviewAction, reviewOutlineAction } from "@/components/keep-production-changes";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { keepFinalTouchesPath } from "@/lib/keep-entry-intent";
@@ -90,6 +91,10 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
   const filmPreviewTrigger=useRef<HTMLButtonElement|null>(null);
   const openFilmPreview=(button:HTMLButtonElement)=>{filmPreviewTrigger.current=button;setFilmPreviewOpen(true);};
   const [consent,setConsent]=useState(false);
+  const [expertConsent,setExpertConsent]=useState(false);
+  const [expertDialog,setExpertDialog]=useState(false);
+  const [expertPending,setExpertPending]=useState(false);
+  const returningReview=useRef(typeof window!=="undefined"?new URLSearchParams(window.location.search).get("expert_review"):null);
   const [busy,setBusy]=useState(false);
   const [changesBusy,setChangesBusy]=useState(false);
   const [changesEditing,setChangesEditing]=useState(false);
@@ -102,6 +107,13 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
     setReviewStatus("loading");
     const timeout=setTimeout(()=>{controller.abort();if(active)setReviewStatus("unavailable");},30000);
     void (async()=>{
+      const reviewReturn=returningReview.current;
+      if(reviewReturn){
+        returningReview.current=null;
+        const url=new URL(window.location.href);url.searchParams.delete("expert_review");window.history.replaceState(window.history.state,"",url);
+        try{await sandboxExpertReviewCheckout(keep.id,"expert-review-status",reviewReturn==="cancelled");}
+        catch{/* The production preview still displays the authoritative outstanding state. */}
+      }
       const returned=returningCards.current;
       if(returned){
         returningCards.current=null;
@@ -117,23 +129,36 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
     return ()=>{active=false;clearTimeout(timeout);controller.abort();};
   },[keep.id,keep.published_at,keep.production,productionAttempt]);
   const refreshProduction=async()=>{
-    setConsent(false);
+    setConsent(false);setExpertConsent(false);
     try{const result=await productionRequest(keep.id,"preview",undefined,AbortSignal.timeout(30000));setProduction(result);setReviewStatus("ready");}
     catch(e){setProduction(undefined);setReviewStatus("unavailable");setReviewOpen(false);setChangesEditing(false);throw e;}
   };
   const eligible=!!production && ["published_customer","simulated_order"].includes(production.classification) && !production.approved;
   const simulated=production?.classification==="simulated_order"||production?.classification==="simulated_approved";
-  const canApprove=eligible&&!production?.pendingAddition&&!changesEditing&&!changesBusy&&!!production?.digest&&!!production.revision&&!!production.artworks?.length&&!!production.shipping?.name&&!!production.shipping.address1&&!!production.shipping.city&&!!production.shipping.region&&!!production.shipping.postalCode&&!!production.shipping.country;
+  const canApprove=eligible&&production?.expertReview?.state!=="pending"&&(production?.expertReview?.state!=="paid"||expertConsent)&&!production?.pendingAddition&&!changesEditing&&!changesBusy&&!!production?.digest&&!!production.revision&&!!production.artworks?.length&&!!production.shipping?.name&&!!production.shipping.address1&&!!production.shipping.city&&!!production.shipping.region&&!!production.shipping.postalCode&&!!production.shipping.country;
   const approve=async()=>{
     if(!consent||!canApprove||!production||busy)return;
     setBusy(true);setError("");
     try{
-      const result=await productionRequest(keep.id,"approve",production,AbortSignal.timeout(45000));
+      const result=await productionRequest(keep.id,"approve",production,AbortSignal.timeout(45000),expertConsent);
       if(!result?.approved)throw new Error("Approval could not be confirmed. Recheck your order before trying again.");
       setProduction(result);setReviewOpen(false);setConsent(false);
     }
     catch(e){setError(e instanceof Error?e.message:"Could not approve production.");}
     finally{setBusy(false);}
+  };
+  const buyExpertReview=async()=>{
+    if(expertPending)return;
+    setExpertPending(true);setError("");
+    try{
+      const r=await sandboxExpertReviewCheckout(keep.id,"expert-review-start");
+      if(!r.sessionId?.startsWith("cs_test_")||!r.url?.startsWith("https://checkout.stripe.com/"))throw Error("A safe sandbox Checkout link was not returned.");
+      window.location.assign(r.url);
+    }catch(e){setError(e instanceof Error?e.message:"Expert review was not opened. Your draft is safe.");setExpertPending(false);setExpertDialog(false);}
+  };
+  const continueApproval=()=>{
+    if(simulated&&production?.expertReview?.available&&production.expertReview.state==="none")setExpertDialog(true);
+    else void approve();
   };
   return <section aria-labelledby="keep-completion-heading" className="space-y-7">
     <header className="mx-auto max-w-md text-center">
@@ -185,14 +210,23 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
         {production.artworks?.map(a=><div key={a.design.variant} className="space-y-2"><img className="w-full rounded-xl bg-[#26231f]" src={"data:image/svg+xml;charset=utf-8,"+encodeURIComponent(a.artwork.svg.replace('fill="#000000"','fill="#e8e2d8"'))} alt={a.design.variant+" exact engraving preview"} /><p className="flex items-center justify-between gap-2 text-sm font-medium">{a.quantity} × {a.design.variant==="basic"?"Classic card":"Personalized card"} <span className="inline-flex items-center gap-1 rounded-full border border-[#e0d6ca] bg-[#f7f3ec] px-2 py-1 text-[10px] text-[#71634e]"><Check className="size-3"/> Purchased</span></p>{a.artwork.warnings.map(w=><p key={w} role="status" className="text-xs text-[#8c443a]">{w}</p>)}</div>)}
         <KeepProductionChanges key={keep.id} keepId={keep.id} production={production} disabled={busy} onRefresh={refreshProduction} onEditing={editing=>{setChangesEditing(editing);setConsent(false);}} onBusy={setChangesBusy} onInvalidate={()=>setConsent(false)}/>
         {production.pendingAddition&&<p role="status" className="text-xs leading-5 text-[#805f3d]">Complete or cancel the additional-card checkout before final approval.</p>}
-        {!canApprove&&!changesEditing&&!changesBusy&&!production.pendingAddition&&<p role="alert" className="text-sm text-[#8c443a]">Your complete card and shipping details are required before approval.</p>}
+        {production.expertReview?.state==="pending"&&<div role="status" className="text-sm">
+          Expert review payment is unresolved.{" "}
+          <button type="button" className="underline" onClick={()=>{void sandboxExpertReviewCheckout(keep.id,"expert-review-status",true).then(refreshProduction).catch(e=>setError(e instanceof Error?e.message:"Couldn't resolve review."));}}>Cancel or verify payment</button>
+        </div>}
+        {production.expertReview?.state==="paid"&&<label className="flex items-start gap-3 text-sm">
+          <input type="checkbox" checked={expertConsent} onChange={event=>setExpertConsent(event.target.checked)}/>
+          I allow a Keep expert to review this approved version of my film and card before delivery.
+        </label>}
+        {!canApprove&&!changesEditing&&!changesBusy&&!production.pendingAddition&&production.expertReview?.state!=="pending"&&production.expertReview?.state!=="paid"&&<p role="alert" className="text-sm text-[#8c443a]">Your complete card and shipping details are required before approval.</p>}
         <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" checked={consent} disabled={!canApprove||busy} onChange={e=>setConsent(e.target.checked)} className="mt-1.5"/>I have reviewed the film, exact card text, quantities and shipping address and approve this Keep for production.</label>
         {error&&<p role="alert" className="text-sm text-[#8c443a]">{error} <button type="button" className="underline" onClick={()=>{setReviewOpen(false);setProduction(undefined);setConsent(false);setProductionAttempt(a=>a+1);}}>Recheck order</button></p>}
-        <button type="button" className={premiumReviewAction} disabled={!canApprove||!consent||busy} onClick={()=>void approve()}><PackageCheck className="size-5 shrink-0" aria-hidden="true"/>{busy?"Saving approval…":"Confirm & send to production"}<ArrowRight className="size-4 shrink-0" aria-hidden="true"/></button>
+        <button type="button" className={premiumReviewAction} disabled={!canApprove||!consent||busy} onClick={continueApproval}><PackageCheck className="size-5 shrink-0" aria-hidden="true"/>{busy?"Saving approval…":"Confirm & send to production"}<ArrowRight className="size-4 shrink-0" aria-hidden="true"/></button>
         <button type="button" disabled={busy||changesBusy} onClick={()=>{setReviewOpen(false);setChangesEditing(false);setConsent(false);setError("");}} className={reviewOutlineAction}>Not yet — save for later</button>
       </DialogContent>
     </Dialog>}
     {filmPreviewOpen && <KeepProductionFilmPreview keepId={keep.id} onClose={()=>setFilmPreviewOpen(false)} restoreFocus={()=>filmPreviewTrigger.current?.focus({preventScroll:true})} />}
+    <KeepExpertReviewDialog open={expertDialog} pending={expertPending} onBuy={()=>void buyExpertReview()} onDecline={()=>{setExpertDialog(false);void approve();}} onDismiss={()=>setExpertDialog(false)}/>
     {production?.classification==="internal_test"&&<p className="rounded-xl border border-border p-3 text-xs">Internal / preview Keep — not a purchased production order.</p>}
     <KeepShareWithContributors keepId={keep.id} recipient={name||""} project={keep.published_project} prompt={promptContributors} />
     <SavedKeepLinks keep={keep} />
