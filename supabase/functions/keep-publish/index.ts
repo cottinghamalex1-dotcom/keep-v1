@@ -179,7 +179,13 @@ Deno.serve(async(req:Request)=>{
       const opening=Math.min(14,Math.max(7.5,5.5+(project.openingMessage??'').trim().length/26));
       if(voices>maxVoices)return fail('Upgrade your Keep before adding more contributors.',402);
       if(project.voiceDuration+opening+6.5>maxSeconds)return fail('Your finished film exceeds the package length. Shorten the narration or upgrade.',402);
-      if(order.tier==='basic')project.engraveOpeningMessage=false;
+      if(order.tier==='basic'){
+        project.engraveOpeningMessage=false;
+        if(purchase?.status!=='shipped'){
+          project.cardEngraving=[];
+          delete project.cardEngravingLayout;
+        }
+      }
     }else if(verified&&voices>(purchase!.package_tier==='basic'?1:purchase!.package_tier==='signature'?Math.max(2,purchase!.voice_count):Infinity))
       return fail('Your Keep includes voices that have not been purchased.',402);
     // Check every file with the owner's credentials before making the snapshot visible.

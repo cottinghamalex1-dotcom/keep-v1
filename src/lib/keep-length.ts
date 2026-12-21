@@ -1,6 +1,8 @@
 /** Keep's preferred spoken length is a flexible guideline, never a limit. */
 // Most creators read their words briskly; a cautious estimate is more useful
 // than promising a longer finished recording. Actual timing comes from the audio.
+import { narrationBudget } from "./keep-tier-limits";
+import type { KeepTier } from "./keep-pricing";
 import { keepOpeningLeadSeconds, KEEP_MUSIC_TAIL_SECONDS } from "../../supabase/functions/keep-render/composition";
 import { keepLengthPolicy, KEEP_WORDS_PER_MINUTE, KEEP_TARGET_LENGTH, KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS } from "../../supabase/functions/keep-ai/length-policy";
 export * from "../../supabase/functions/keep-ai/length-policy";
@@ -10,11 +12,12 @@ export const KEEP_PHOTO_MAX_SECONDS = 10;
 export const KEEP_PHOTO_PACE = `${KEEP_PHOTO_MIN_SECONDS}–${KEEP_PHOTO_MAX_SECONDS} seconds`;
 
 /** Match the guide to actual narration when available; otherwise use the middle of the target. */
-export function keepMomentGuide(seconds?: number, contributorCount = 1) {
+export function keepMomentGuide(seconds?: number, contributorCount = 1, tier: KeepTier | null = null, opening?: string) {
   const policy = keepLengthPolicy(contributorCount);
-  const duration = seconds && Number.isFinite(seconds) && seconds > 0
+  const recommended = seconds && Number.isFinite(seconds) && seconds > 0
     ? seconds
     : (policy.minSeconds + policy.targetSeconds) / 2 - (policy.people === 1 ? KEEP_ESTIMATED_FILM_OVERHEAD_SECONDS : 0);
+  const duration = Math.min(recommended, narrationBudget(tier, opening));
   const min = Math.max(1, Math.ceil(duration / KEEP_PHOTO_MAX_SECONDS));
   const max = Math.max(min, Math.floor(duration / KEEP_PHOTO_MIN_SECONDS));
   const ideal = Math.max(min, Math.min(max, Math.round(duration / ((KEEP_PHOTO_MIN_SECONDS + KEEP_PHOTO_MAX_SECONDS) / 2))));

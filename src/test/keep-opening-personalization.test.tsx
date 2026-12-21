@@ -222,37 +222,36 @@ it("allows manual editing and previews without a transcript but does not request
   expect(fetchClosingSuggestions).not.toHaveBeenCalled();
 });
 
-it("keeps all Basic final touches visible but locked, with the current Signature upgrade", () => {
+it("lets Basic creators edit film lines but locks physical engraving", () => {
   const update = vi.fn();
   const upgrade = vi.fn();
-  const project = { ...newProject(), keepOrder: selectedKeepOrder("basic"), openingMessage: "Stale opening", closingLine: "Stale closing", engraveOpeningMessage: true, cardEngraving: ["MOM", "FROM ALEX", "2026"], messageParagraphs: ["Our memories of making a home together will stay with me."] };
+  const project = { ...newProject(), keepOrder: selectedKeepOrder("basic"), openingMessage: "For Mom", closingLine: "Love always", engraveOpeningMessage: true, cardEngraving: ["MOM", "FROM ALEX", "2026"], messageParagraphs: ["Our memories of making a home together will stay with me."] };
   const { rerender } = render(<KeepOpeningPersonalization project={project} onUpdate={update} onUpgradeToSignature={upgrade} />);
-  expect(screen.getByText("This step is not included in Basic.")).toBeTruthy();
-  for (const name of ["Custom opening message", "Your closing line", "Title", "To", "From", "Date"]) {
+  expect(screen.getByText("Personalized card engraving is not included in Basic.")).toBeTruthy();
+  const opening = screen.getByRole("textbox", { name: "Custom opening message" });
+  const closing = screen.getByRole("textbox", { name: "Your closing line" });
+  expect(opening).toBeEnabled();
+  expect(closing).toBeEnabled();
+  expect(opening).toHaveValue("For Mom");
+  expect(closing).toHaveValue("Love always");
+  fireEvent.change(opening, { target: { value: "My thank you" } });
+  expect(update).toHaveBeenCalledWith({ openingMessage: "My thank you", engraveOpeningMessage: false });
+  fireEvent.change(closing, { target: { value: "All my love" } });
+  expect(update).toHaveBeenCalledWith({ closingLine: "All my love" });
+  for (const name of ["Title", "To", "From", "Date"]) {
     const input = screen.getByRole("textbox", { name });
     expect(input).toBeDisabled();
     expect(input).toHaveValue("");
-    fireEvent.change(input, { target: { value: "Not allowed" } });
-  }
-  for (const name of ["Generate 3 opening options", "Generate 3 closing options", "Preview opening screen", "Preview closing screen", "Move Date up"]) {
-    const button = screen.getByRole("button", { name });
-    expect(button).toBeDisabled();
-    fireEvent.click(button);
   }
   expect(screen.getByRole("checkbox")).toBeDisabled();
-  expect(update).not.toHaveBeenCalled();
-  expect(fetchOpeningSuggestions).not.toHaveBeenCalled();
-  expect(fetchClosingSuggestions).not.toHaveBeenCalled();
   const card = screen.getByLabelText("Preview of the front of your Keep card");
   expect(card).toHaveTextContent("Some things are worth keeping.");
-  expect(card).not.toHaveTextContent("Stale opening");
-  fireEvent.click(screen.getByRole("button", { name: /Upgrade to Signature.*30/ }));
+  expect(card).not.toHaveTextContent("For Mom");
+  fireEvent.click(screen.getByRole("button", { name: "See engraving upgrades" }));
   expect(upgrade).toHaveBeenCalledOnce();
   for (const tier of ["signature", "deluxe"] as const) {
     rerender(<KeepOpeningPersonalization project={{ ...project, keepOrder: selectedKeepOrder(tier) }} onUpdate={update} onUpgradeToSignature={upgrade} />);
-    expect(screen.queryByText("This step is not included in Basic.")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Custom opening message" })).toBeEnabled();
-    expect(screen.getByRole("textbox", { name: "Your closing line" })).toBeEnabled();
+    expect(screen.queryByText("Personalized card engraving is not included in Basic.")).toBeNull();
     expect(screen.getByRole("textbox", { name: "Title" })).toBeEnabled();
   }
 });
