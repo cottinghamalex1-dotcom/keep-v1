@@ -9,6 +9,7 @@ import type { KeepSession } from "@/lib/keep-cloud";
 import { KeepAdminSignIn } from "@/components/keep-admin-sign-in";
 import { KeepAdminLifecycle } from "@/components/keep-admin-lifecycle";
 import { KeepAdminDirectory } from "@/components/keep-admin-directory";
+import { KeepAdminKitMetrics } from "@/components/keep-admin-kit-metrics";
 import { KeepAdminInbox, inboxUnread } from "@/components/keep-admin-inbox";
 import { KeepAdminSampleLeads } from "@/components/keep-admin-sample-leads";
 import { KeepAdminWaitlist } from "@/components/keep-admin-waitlist";
@@ -21,7 +22,8 @@ import "@/components/keep-admin.css";
 
 export const Route = createFileRoute("/admin")({ head: () => ({ meta: [{ title: "Keep — Admin Dashboard" }, { name: "robots", content: "noindex, nofollow" }] }), component: KeepAdmin });
 
-type AdminSection = "testing" | "finance" | "orders" | "support" | "inbox" | "delivery" | "waitlist" | "sample-leads" | AdminDirectorySection;
+const kitMetricsEnabled = import.meta.env.VITE_KEEP_ADMIN_KIT_METRICS === "true";
+type AdminSection = "creation-metrics" | "testing" | "finance" | "orders" | "support" | "inbox" | "delivery" | "waitlist" | "sample-leads" | AdminDirectorySection;
 const navigation: { title: string; items: { key: AdminSection; title: string; icon: LucideIcon }[] }[] = [
   { title: "Operations", items: [
     { key: "orders", title: "Orders", icon: ShoppingBag },
@@ -29,7 +31,7 @@ const navigation: { title: string; items: { key: AdminSection; title: string; ic
     { key: "support", title: "Support", icon: Headphones },
     { key: "delivery", title: "Delivery", icon: Truck },
   ] },
-  { title: "Business", items: [{ key: "finance", title: "Financials", icon: Wallet }, { key: "waitlist", title: "Waitlist", icon: ClipboardList }, { key: "sample-leads", title: "Sample Leads", icon: Users }] },
+  { title: "Business", items: [{ key: "finance", title: "Financials", icon: Wallet }, ...(kitMetricsEnabled ? [{ key: "creation-metrics" as const, title: "Creation metrics", icon: ClipboardList }] : []), { key: "waitlist", title: "Waitlist", icon: ClipboardList }, { key: "sample-leads", title: "Sample Leads", icon: Users }] },
   { title: "People & Keeps", items: [
     { key: "customers", title: "Customers", icon: UserRound },
     { key: "keeps", title: "Keeps", icon: Heart },
@@ -436,7 +438,7 @@ function KeepAdmin() {
                 visibleOrders.map(row => { const {purchase,keep}=contextFor(row); return <OrderCard key={row.purchase_id + ":" + row.updated_at} row={row} purchase={purchase} keep={keep} saving={!!working} onPatch={patchOrder} verifiedSession={verifiedSession} expanded={expandedOrder===row.purchase_id} onToggle={()=>setExpandedOrder(old=>old===row.purchase_id?null:row.purchase_id)} onExport={()=>void exportShippingCsv([row])} lifecycleRefresh={directoryRefresh} onReturn={async()=>{await keepCommerceRequest("/functions/v1/keep-production",await verifiedSession(),{method:"POST",body:JSON.stringify({action:"return",purchaseId:row.purchase_id})});await refresh();}}/>; })}
 
               {purchases.filter(p => !queue.some(q => q.purchase_id === p.id)).map(p => <article key={p.id} className="keep-admin-panel keep-admin-purchase"><button type="button" className="keep-admin-order-toggle" aria-expanded={expandedOrder===p.id} onClick={()=>setExpandedOrder(old=>old===p.id?null:p.id)}><div><strong>{p.purchaser_email}</strong><p>{p.status} · {p.package_tier ?? "Package pending"} · fulfillment not created</p></div>{expandedOrder===p.id?<ChevronDown size={18}/>:<ChevronRight size={18}/>}</button>{expandedOrder===p.id&&<KeepAdminLifecycle kind="order" id={p.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/>}</article>)}
-            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "waitlist" ? <KeepAdminWaitlist verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "sample-leads" ? <KeepAdminSampleLeads key={session?.user.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} {...(section==="keeps"&&initialKeepId?{initialKeepId}:{})} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
+            </section> : section === "testing" ? <section className="keep-admin-section"><h2 className="font-display text-3xl">Testing &amp; equipment</h2><p className="text-sm text-muted-foreground my-3">Internal commissioning only. No purchase or customer fulfillment is created.</p><KeepAdminEngravingTest/></section> : section === "inbox" ? <KeepAdminInbox verifiedSession={verifiedSession} onUnread={setMailUnread} refresh={directoryRefresh}/> : section === "support" ? <KeepAdminSupport initialKeepId={supportKeepId} tickets={tickets} verifiedSession={verifiedSession} onTicket={updated=>setTickets(old=>old.map(t=>t.id===updated.id?updated:t))} onRefresh={refresh}/> : section === "waitlist" ? <KeepAdminWaitlist verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "sample-leads" ? <KeepAdminSampleLeads key={session?.user.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/> : section === "creation-metrics" ? (kitMetricsEnabled ? <KeepAdminKitMetrics key={session?.user.id} verifiedSession={verifiedSession} refresh={directoryRefresh}/> : null) : section === "finance" ? <KeepAdminFinance key={directoryRefresh} purchases={purchases} queue={queue} verifiedSession={verifiedSession}/> : section === "delivery" ? <div className="keep-admin-section">{session && <KeepDeliveryAdmin key={session.user.id + ":" + directoryRefresh} accountId={session.user.id}/>}</div> : <KeepAdminDirectory key={section + ":" + session?.user.id} section={section} {...(section==="keeps"&&initialKeepId?{initialKeepId}:{})} refresh={directoryRefresh} verifiedSession={verifiedSession} accountId={session?.user.id ?? ""} onOpenSupport={id=>{setSupportKeepId(id);setSection("support");}}/>}
           </div>
         </div>
         <footer className="keep-admin-footer">
