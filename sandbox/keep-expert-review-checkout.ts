@@ -1,5 +1,5 @@
 import { exactTestSession, paidExpertReview, EXPERT_REVIEW_CENTS, EXPERT_REVIEW_ACTION } from "./keep-expert-review.ts";
-const qaOrigin = "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const qaOrigin = "https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app";
 const qaProject = "https://fypbcagmxsxghsuurpeg.supabase.co";
 const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 export function sandboxExpertReview(d:{
