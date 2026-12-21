@@ -38,3 +38,31 @@ export function reviewMediaAllowed(args: {
     &&!!args.ownerId&&args.ownerId===args.consentingOwner&&!!args.purchaseId&&args.purchaseId===args.consentingPurchase
     &&!!args.approvedRevision&&args.approvedRevision===args.consentingRevision;
 }
+
+/**
+ * Sandbox cart has no discounts, taxes, or shipping. Auto-refund only when
+ * that is proven from Stripe and every cent maps to settled line items.
+ * An unrelated partial refund makes allocation ambiguous and needs support.
+ */
+export function refundableCartReview(session:any, lines:any[], intent:any, expected:{
+ sessionId:string; intentId:string; priceId:string;
+}) {
+ const charge=intent?.latest_charge;
+ return session?.metadata?.keep_source==="keep-expert-review-testing"
+   &&session.payment_intent===expected.intentId
+   &&session.total_details?.amount_tax===0&&session.total_details?.amount_shipping===0
+   &&session.total_details?.amount_discount===0
+   &&Array.isArray(lines)&&lines.length>=2
+   &&lines.every(line=>Number.isSafeInteger(line.amount_subtotal)&&line.amount_subtotal>0&&line.amount_total===line.amount_subtotal)
+   &&lines.reduce((sum,l)=>sum+l.amount_subtotal,0)===session.amount_subtotal
+   &&session.amount_total===session.amount_subtotal&&session.amount_total>EXPERT_REVIEW_CENTS
+   &&intent?.id===expected.intentId&&intent.amount_received===session.amount_total
+   &&charge?.amount===session.amount_total&&charge?.currency==="usd"
+   &&paidExpertReview(session,lines,intent,{sessionId:expected.sessionId,purchaseId:"",attemptId:"",priceId:expected.priceId,standalone:false});
+}
+
+export function isExactExpertRefund(r:any, id:string, intent:string) {
+ return typeof r?.id==="string"&&/^re_[a-zA-Z0-9]+$/.test(r.id)
+   &&r.payment_intent===intent&&r.amount===EXPERT_REVIEW_CENTS
+   &&r.currency==="usd"&&r.metadata?.qa_review_attempt===id;
+}
