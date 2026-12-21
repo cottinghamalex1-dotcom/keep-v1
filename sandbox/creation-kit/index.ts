@@ -4,6 +4,7 @@ const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const receipt=/^cs_test_[a-zA-Z0-9]+$/;
 const intent=/^pi_[a-zA-Z0-9]+$/;
+const allowedSections=new Set(["memories","ingredients","reveal","review"]);
 type Candidate={purchase_id:string;payment_intent_id:string;claimed:boolean};
 const defaults={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff","Vary":"Origin"};
 Deno.serve(async(req:Request)=>{
@@ -38,9 +39,10 @@ Deno.serve(async(req:Request)=>{
     bytes.set(value,used);used+=value.length;}
   let input;
   try{input=JSON.parse(new TextDecoder().decode(bytes.subarray(0,used)));}catch{return reply({error:"Invalid request."},400);}
-  if(!input||Array.isArray(input)||Object.keys(input).some(k=>!["action","sessionId","eventId"].includes(k))||
+  if(!input||Array.isArray(input)||Object.keys(input).some(k=>!["action","sessionId","eventId","section"].includes(k))||
    !["availability","download"].includes(input.action)||
    (input.sessionId!==undefined&&(typeof input.sessionId!=="string"||!receipt.test(input.sessionId)))||
+   (input.section!==undefined&&(input.action!=="download"||!allowedSections.has(input.section)))||
    (input.action==="download"?!(typeof input.eventId==="string"&&uuid.test(input.eventId)):input.eventId!==undefined))
     return reply({error:"Invalid request."},400);
   const identity=await fetch(project+"/auth/v1/user",{headers:{apikey:anon,Authorization:token},cache:"no-store",redirect:"error",signal:AbortSignal.timeout(5000)});
@@ -78,7 +80,7 @@ Deno.serve(async(req:Request)=>{
   if(digest!==approvedDigest)return reply({error:"Creation Kit unavailable."},503);
   // Never record an open on app landing, and never claim a section of the PDF
   // was read. A metrics delivery error must not interfere with the purchase.
-  try{if(eligible.claimed)await rpc("keep_record_kit_access",{p_owner_id:user.id,p_purchase_id:eligible.purchase_id,p_event_id:input.eventId,p_section:null});}
+  try{if(eligible.claimed)await rpc("keep_record_kit_access",{p_owner_id:user.id,p_purchase_id:eligible.purchase_id,p_event_id:input.eventId,p_section:input.section??null});}
   catch{/* Activity metric is optional. */}
   return new Response(data,{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="The Keep Creation Kit.pdf"'}});
  }catch{return reply({error:"Creation Kit unavailable."},503);}
