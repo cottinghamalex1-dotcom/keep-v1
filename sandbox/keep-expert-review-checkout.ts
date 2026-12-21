@@ -52,22 +52,51 @@ export function sandboxExpertReview(d:{
     disabled();
     if(!/^pi_[a-zA-Z0-9]+$/.test(intent))return;
     const r=await d.db.from("keep_sandbox_expert_reviews").update({state:"reversed",assigned_reviewer:null})
-      .eq("stripe_intent",intent).in("state",["paid","completed"]);
+      .eq("stripe_intent",intent).in("state",["paid","completed","refund_pending"]);
     if(r.error)throw r.error;
+  }
+  async function refund(a:any,create:boolean){
+    // Never send the originating package payment intent to refund.
+    disabled();
+    if(a?.source!=="production"||a.state!=="refund_pending"||!exactTestSession(a.stripe_session)||!/^pi_[a-zA-Z0-9]+$/.test(a.stripe_intent))
+      throw Error("No verified stand-alone sandbox review refund.");
+    const checkout=await d.stripe("/checkout/sessions/"+encodeURIComponent(a.stripe_session));
+    if(checkout.livemode!==false||checkout.payment_intent!==a.stripe_intent||checkout.metadata?.keep_action!==EXPERT_REVIEW_ACTION||
+       checkout.metadata?.attempt_id!==a.id||checkout.metadata?.purchase_id!==a.purchase_id||checkout.amount_total!==EXPERT_REVIEW_CENTS)
+      throw Error("Refund payment identity mismatch.");
+    let r:any;
+    if(a.stripe_refund&&/^re_[a-zA-Z0-9]+$/.test(a.stripe_refund))
+      r=await d.stripe("/refunds/"+encodeURIComponent(a.stripe_refund));
+    else if(create){
+      const form=new URLSearchParams({payment_intent:a.stripe_intent,amount:String(EXPERT_REVIEW_CENTS),"metadata[qa_review_attempt]":a.id});
+      r=await d.stripe("/refunds",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",
+        "Idempotency-Key":"qa-review-refund-"+a.id},body:form.toString()});
+    }else return "refund_pending";
+    if(!/^re_[a-zA-Z0-9]+$/.test(r.id)||r.payment_intent!==a.stripe_intent||r.amount!==EXPERT_REVIEW_CENTS||
+       r.currency!=="usd"||r.metadata?.qa_review_attempt!==a.id)throw Error("Refund response did not match the $4.97 test review.");
+    const state=r.status==="succeeded"?"reversed":"refund_pending";
+    const update=await d.db.from("keep_sandbox_expert_reviews").update({state,stripe_refund:r.id}).eq("id",a.id).eq("state","refund_pending");
+    if(update.error)throw update.error;
+    return state;
   }
   async function handle(req:Request,body:Record<string,unknown>){
     disabled();
     const owner=await d.owner(req);
     if(!owner?.email_confirmed_at||!uuid(body.keepId))return {status:401,body:{error:"Sign in with the verified Keep account."}};
-    if(body.action!=="expert-review-status"&&body.action!=="expert-review-start")return {status:400,body:{error:"Invalid expert-review action."}};
+    if(!["expert-review-status","expert-review-start","expert-review-refund"].includes(String(body.action)))return {status:400,body:{error:"Invalid expert-review action."}};
     const {data:p,error}=await d.db.from("keep_purchases").select("id,status,sandbox_review_offer,stripe_checkout_session_id,stripe_payment_intent_id")
       .eq("keep_id",body.keepId).eq("owner_id",owner.id).maybeSingle();
     if(error)throw error;
     if(!p?.sandbox_review_offer||!exactTestSession(p.stripe_checkout_session_id))return {status:200,body:{available:false,state:"none"}};
     const prior=await d.db.from("keep_sandbox_expert_reviews").select("*").eq("purchase_id",p.id)
-      .in("state",["pending","paid","completed","reversed"]).maybeSingle();
+      .in("state",["pending","paid","completed","reversed","refund_pending"]).maybeSingle();
     if(prior.error)throw prior.error;
     const a=prior.data;
+    if(body.action==="expert-review-refund"){
+      const claim=await d.db.rpc("keep_sandbox_review_request_refund",{p_keep:body.keepId,p_owner:owner.id});
+      if(claim.error||!claim.data)return {status:409,body:{error:"This refund needs review by support."}};
+      return {status:200,body:{state:await refund(claim.data,true)}};
+    }
     if(body.action==="expert-review-status"){
       let state=a?.state??"none";
       if(state==="pending"&&exactTestSession(a.stripe_session)){
@@ -78,6 +107,7 @@ export function sandboxExpertReview(d:{
         }
         state=await reconcile(a.stripe_session);
       }
+      if(state==="refund_pending"&&a.stripe_refund)state=await refund(a,false);
       return {status:200,body:{state,available:state==="none"&&available()&&p.status==="reserved"}};
     }
     if((a&&a.state!=="pending")||p.status!=="reserved"||!(await validPrice()))
