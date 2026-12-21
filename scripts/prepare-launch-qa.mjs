@@ -1,13 +1,16 @@
 // QA-only build. Never merge this branch into main.
 import fs from "node:fs";
 import path from "node:path";
-const qaBranch="keep-launch-qa-app";
-if(process.env.VERCEL_ENV!=="preview" || process.env.VERCEL_GIT_COMMIT_REF!==qaBranch) throw new Error("Launch QA must build only on its assigned preview branch.");
+const qaBranch=process.env.VERCEL_GIT_COMMIT_REF;
+const reviewBranch="keep-expert-review-sandbox";
+const review=qaBranch===reviewBranch;
+if(process.env.VERCEL_ENV!=="preview" || ![reviewBranch,"keep-launch-qa-app"].includes(qaBranch)) throw new Error("Launch QA must build only on its assigned preview branch.");
 const host=process.env.VERCEL_URL;
 if(!host || !/^keep-v1-[a-z0-9-]+-keep23\.vercel\.app$/.test(host) || ["keep-v1-keep23.vercel.app","keep-v1-git-main-keep23.vercel.app"].includes(host)) throw new Error("Missing isolated preview URL.");
 // Vercel deployment URLs are immutable snapshots. Generated customer-facing
 // links must use the branch alias so they resolve to the newest QA build.
-const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const baseline="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const origin=review?"https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app":baseline;
 const prodRef="lwkzhpwugtosbidxvdcr";
 const qaRef="fypbcagmxsxghsuurpeg";
 const prodKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
@@ -28,7 +31,12 @@ function translate(dir){
   for(const h of prodHosts)content=content.replaceAll("https://"+h,origin).replaceAll("http://"+h,origin);
   // Only the isolated preview can be used for product links; don't redirect into live support.
   content=content.replaceAll("@mykeepcard.com","@example.invalid");
-  if(content.includes(prodRef)||content.includes(prodKey))throw new Error("Production backend reference remains in "+f);
+  if(review){
+   content=content.replaceAll(baseline,origin)
+    .replaceAll("/functions/v1/keep-stripe-commerce","/functions/v1/keep-review-qa-commerce")
+    .replaceAll("/functions/v1/keep-production","/functions/v1/keep-review-qa-production");
+  }
+  if(content.includes(prodRef)||content.includes(prodKey)||prodHosts.some(h=>content.includes("https://"+h)||content.includes("http://"+h)))throw new Error("Production backend reference remains in "+f);
   if(before!==content)fs.writeFileSync(f,content);
  }
 }
