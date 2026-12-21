@@ -78,9 +78,10 @@ export function KeepAdminKitMetrics({verifiedSession,refresh}:{verifiedSession:(
   };
   const t=report?.totals;
   const metrics=t ? [
-    ["Paid orders",formatCount(t.paid_orders)],["Creation started",formatCount(t.started_orders)],["Submitted for production",formatCount(t.submitted_orders)],
+    ["Paid orders",formatCount(t.paid_orders)],["Orders paid since tracking began",formatCount(t.instrumented_paid_orders)],["Creation starts recorded",formatCount(t.started_orders)],["Submissions recorded",formatCount(t.submitted_orders)],["Start and submission both recorded",formatCount(t.instrumented_submitted_orders)],
     ["Average purchase to start",showKitMetricDuration(t.avg_purchase_to_start_seconds)],["Average start to submission",showKitMetricDuration(t.avg_start_to_submission_seconds)],
-    ["Kit downloads",formatCount(t.kit_downloads)],["Orders with a Kit download",formatCount(t.orders_with_kit_downloads)],["Kit section links opened",formatCount(t.kit_section_opens)],["Support tickets",formatCount(t.support_tickets)],
+    ["Kit downloads",formatCount(t.kit_downloads)],["Orders with a Kit download",formatCount(t.orders_with_kit_downloads)],["Kit section links opened",formatCount(t.kit_section_opens)],["Order-linked support tickets",formatCount(t.support_tickets)],
+    ...(typeof t.customer_only_support_tickets==="number"&&(!filter||filter.kind==="customer") ? [["Customer-linked support tickets without an order or Keep",formatCount(t.customer_only_support_tickets)]] : []),
   ] : [];
   return <section aria-labelledby="keep-admin-kit-metrics-title" className="keep-admin-section">
     <div className="keep-admin-section-heading">
@@ -103,8 +104,16 @@ export function KeepAdminKitMetrics({verifiedSession,refresh}:{verifiedSession:(
     {failed ? <p role="alert" className="keep-admin-panel p-4">Creation metrics are unavailable. Try Refresh.</p>
       : !report ? <p role="status">Loading creation metrics…</p>
       : <>
-        <p className="text-sm text-muted-foreground my-3">Activity tracking began {formatDate(report.coverage_started_at)}. Older orders may be missing activity. A dash means no verified timestamp or duration. Averages use only orders with both timestamps.</p>
+        <p className="text-sm text-muted-foreground my-3">{report.coverage_started_at ? <>Activity tracking began {formatDate(report.coverage_started_at)}. Older orders may be missing activity.</> : "Activity tracking has not started."} A dash means no verified timestamp or duration. Averages use only orders with both timestamps.</p>
         <dl className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{metrics.map(([label,value])=><div key={label} className="keep-admin-panel p-3"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="text-xl font-semibold">{value}</dd></div>)}</dl>
+        {t && <section className="keep-admin-panel mt-4 p-4" aria-labelledby="kit-metric-comparison">
+          <h3 id="kit-metric-comparison" className="font-semibold">Recorded submissions by Kit use</h3>
+          <p className="text-sm text-muted-foreground mt-1">An observational comparison of orders with a recorded start. It does not show whether the Kit caused a submission or whether the download happened first.</p>
+          <dl className="grid gap-2 mt-3 text-sm sm:grid-cols-2">
+            <div><dt>With a recorded download</dt><dd className="font-semibold">{formatCount(t.instrumented_submitted_with_download)} of {formatCount(t.instrumented_started_with_download)} submitted</dd></div>
+            <div><dt>Without a recorded download</dt><dd className="font-semibold">{formatCount(t.instrumented_submitted_without_download)} of {formatCount(t.instrumented_started_without_download)} submitted</dd></div>
+          </dl>
+        </section>}
         <section className="keep-admin-panel mt-4 p-4" aria-labelledby="kit-metric-sections">
           <h3 id="kit-metric-sections" className="font-semibold">Kit section links</h3>
           <p className="text-sm text-muted-foreground mt-1">Counts reflect explicit section links opened, not pages read inside a downloaded PDF.</p>

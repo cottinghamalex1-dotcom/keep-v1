@@ -29,7 +29,10 @@ export type KitMetricOrder = {
 export type KitMetricsReport = {
   coverage_started_at: string | null; sections: Sections; limit: number; offset: number;
   totals: {
-    paid_orders: number; started_orders: number; submitted_orders: number; kit_downloads: number;
+    paid_orders: number; instrumented_paid_orders: number; started_orders: number; submitted_orders: number; instrumented_submitted_orders: number; kit_downloads: number;
+    instrumented_started_with_download: number; instrumented_started_without_download: number;
+    instrumented_submitted_with_download: number; instrumented_submitted_without_download: number;
+    customer_only_support_tickets?: number;
     orders_with_kit_downloads: number; kit_section_opens: number; support_tickets: number;
     avg_purchase_to_start_seconds: number | null; avg_start_to_submission_seconds: number | null;
   };
