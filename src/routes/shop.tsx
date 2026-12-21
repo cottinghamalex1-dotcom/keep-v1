@@ -2,10 +2,10 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 
 const storefront = "https://mykeepcard.com";
 const creationKit = [
-  "Guided message prompts",
-  "Contributor invitation templates",
+  "Memory prompts",
+  "Questions to help you tell their story",
   "Recipient reveal ideas",
-  "Review-before-finish process",
+  "Final-review checklist",
 ] as const;
 const packages = {
   personal: {
