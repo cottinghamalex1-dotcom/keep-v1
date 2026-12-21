@@ -3,9 +3,9 @@ export type KeepTier = "basic" | "signature" | "deluxe";
 export const KEEP_CATALOG_VERSION = "2026-12-02";
 export const KEEP_PRICING = { basicCents:4900, signatureCents:7900, deluxeCents:12900, extraCardCents:3900 } as const;
 export const KEEP_TIERS = {
-  basic:{name:"Basic",price:4900,contributors:1,seconds:60,engraving:false},
-  signature:{name:"Signature",price:7900,contributors:2,seconds:180,engraving:true},
-  deluxe:{name:"Deluxe",price:12900,contributors:Infinity,seconds:Infinity,engraving:true},
+  basic:{name:"Personal Keep",price:4900,contributors:1,seconds:60,engraving:false},
+  signature:{name:"Signature Keep",price:7900,contributors:2,seconds:180,engraving:true},
+  deluxe:{name:"Family Keep",price:12900,contributors:Infinity,seconds:Infinity,engraving:true},
 } as const;
 export const isKeepTier = (tier:unknown):tier is KeepTier => tier==="basic"||tier==="signature"||tier==="deluxe";
 export type KeepOrderSelection = { tier:KeepTier;extraCards:number;extraCardStyle?:"classic"|"engraved";engravingUpgrade:boolean;engravingOfferSeen?:boolean;pricingVersion?:string };
