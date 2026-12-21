@@ -18,7 +18,7 @@ export type ProductionPreview = {
   revision?: string; digest?: string; approved?: boolean;
   shipping?: ProductionShipping;
   pendingAddition?: {quantity:number;state:"pending"|"review";checkoutCreated:boolean}|null;
-  expertReview?: {available:boolean;state:"none"|"pending"|"paid"|"completed"|"reversed"};
+  expertReview?: {available:boolean;source?:"cart"|"production";state:"none"|"pending"|"paid"|"completed"|"reversed"|"refund_pending"};
   canAddCards?:boolean;cardStyle?:"classic"|"engraved";extraCardUnitCents?:number;maxAdditionalCards?:number;
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
 };
@@ -35,7 +35,7 @@ export async function productionCardCheckout(keepId:string,action:"card-addition
   const session=await activeKeepSession();if(!session)throw new Error("Sign in to update your cards.");
   return keepCommerceRequest<{url?:string;refresh?:boolean;pending?:boolean;state?:string}>("/functions/v1/keep-stripe-commerce",session,{method:"POST",cache:"no-store",body:JSON.stringify({action,keepId,...options})});
 }
-export async function sandboxExpertReviewCheckout(keepId:string,action:"expert-review-start"|"expert-review-status",cancel=false){
+export async function sandboxExpertReviewCheckout(keepId:string,action:"expert-review-start"|"expert-review-status"|"expert-review-refund",cancel=false){
   const sandboxOrigin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
   const sandboxDb="https://fypbcagmxsxghsuurpeg.supabase.co";
   const pk="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
