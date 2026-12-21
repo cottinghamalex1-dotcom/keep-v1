@@ -4,7 +4,7 @@ const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const receipt=/^cs_test_[a-zA-Z0-9]+$/;
 const intent=/^pi_[a-zA-Z0-9]+$/;
-type Candidate={purchase_id:string;payment_intent_id:string};
+type Candidate={purchase_id:string;payment_intent_id:string;claimed:boolean};
 const defaults={"Cache-Control":"private, no-store, max-age=0","X-Content-Type-Options":"nosniff","Vary":"Origin"};
 Deno.serve(async(req:Request)=>{
  const sameOrigin=req.headers.get("Origin")===origin;
@@ -48,7 +48,7 @@ Deno.serve(async(req:Request)=>{
   const user=await identity.json();
   if(typeof user?.id!=="string"||!uuid.test(user.id)||!user.email_confirmed_at||user.is_anonymous===true)
     return reply({error:"Please sign in again."},401);
-  const rows=await rpc("keep_kit_delivery_candidates",{p_owner_id:user.id,p_session_id:input.sessionId??null});
+  const rows=await rpc("keep_kit_delivery_candidates",{p_owner_id:user.id,p_session_id:input.sessionId??null,p_verified_email:input.sessionId&&typeof user.email==="string"?user.email:null});
   if(!rows.ok)return reply({error:"Creation Kit unavailable."},503);
   const candidates=await rows.json();
   if(!Array.isArray(candidates)||candidates.length>12)return reply({error:"Creation Kit unavailable."},503);
@@ -78,7 +78,7 @@ Deno.serve(async(req:Request)=>{
   if(digest!==approvedDigest)return reply({error:"Creation Kit unavailable."},503);
   // Never record an open on app landing, and never claim a section of the PDF
   // was read. A metrics delivery error must not interfere with the purchase.
-  try{await rpc("keep_record_kit_access",{p_owner_id:user.id,p_purchase_id:eligible.purchase_id,p_event_id:input.eventId,p_section:null});}
+  try{if(eligible.claimed)await rpc("keep_record_kit_access",{p_owner_id:user.id,p_purchase_id:eligible.purchase_id,p_event_id:input.eventId,p_section:null});}
   catch{/* Activity metric is optional. */}
   return new Response(data,{headers:{...headers,"Content-Type":"application/pdf","Content-Disposition":'attachment; filename="The Keep Creation Kit.pdf"'}});
  }catch{return reply({error:"Creation Kit unavailable."},503);}
