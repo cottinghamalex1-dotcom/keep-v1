@@ -2,28 +2,27 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 
 const storefront = "https://mykeepcard.com";
 const creationKit = [
-  "Guided message prompts",
-  "Contributor invitation templates",
-  "Recipient reveal ideas",
-  "Review-before-finish process",
+  "Memory prompts to help you find the right words",
+  "Ideas for making the reveal meaningful",
+  "A final checklist before you approve your Keep",
 ] as const;
 const packages = {
   personal: {
     name: "Personal Keep",
     price: 59,
-    includes: [{label: "One physical Keep Card",emphasis: false}, {label: "Standard physical card design",emphasis: true}, {label: "One finished film up to 1 minute",emphasis: true}, {label: "One contributor only",emphasis: true}, {label: "Guided creation tools",emphasis: false}, {label: "Private browser viewing",emphasis: false}, {label: "No app or account required",emphasis: false}, {label: "Made to revisit",emphasis: false}],
+    includes: ["One standard Keep Card","A personal film up to 1 minute","Room for one voice","Standard gift packaging","Private viewing with no app required"],
     personalization: "Choose a recipient and prepare your personal message. The physical card is not personalized.",
   },
   signature: {
     name: "Signature Keep",
     price: 79,
-    includes: [{label: "One physical Keep Card",emphasis: false}, {label: "Personalized engraving",emphasis: true}, {label: "One finished film up to 3 minutes",emphasis: true}, {label: "One or two contributors",emphasis: true}, {label: "Guided creation tools",emphasis: false}, {label: "Private browser viewing",emphasis: false}, {label: "No app or account required",emphasis: false}, {label: "Made to revisit",emphasis: false}, {label: "Premium gift packaging",emphasis: true}, {label: "BONUS: The Keep Creation Kit",emphasis: true}],
+    includes: ["One personalized Keep Card","A personal film up to 3 minutes","Personalized engraving","Room for one or two voices","Premium gift packaging","Private viewing with no app required","The Keep Creation Kit included"],
     personalization: "Choose a recipient, prepare your personal message, and approve the film and engraving before sending it to production.",
   },
   family: {
     name: "Family Keep",
     price: 129,
-    includes: [{label: "One physical Keep Card",emphasis: false}, {label: "Personalized engraving",emphasis: true}, {label: "Unlimited film length",emphasis: true}, {label: "Unlimited contributors",emphasis: true}, {label: "Guided creation tools",emphasis: false}, {label: "Private browser viewing",emphasis: false}, {label: "No app or account required",emphasis: false}, {label: "Made to revisit",emphasis: false}, {label: "Premium gift packaging",emphasis: true}, {label: "BONUS: The Keep Creation Kit",emphasis: true}],
+    includes: ["One personalized Keep Card","A personal film with no time limit","Personalized engraving","Room for unlimited voices","Premium gift packaging","Private viewing with no app required","The Keep Creation Kit included"],
     personalization: "Choose a recipient, invite the people you want to include, and approve the film and engraving before sending it to production.",
   },
 } as const;
@@ -58,12 +57,12 @@ function PackageSummary() {
         <p className="mt-3 text-2xl font-semibold">${plan.price}</p>
         <h2 className="mt-7 text-lg font-semibold">What’s included</h2>
         <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-[#51483e]">
-          {plan.includes.map(({ label, emphasis }) => <li key={label}>{emphasis ? <strong>{label}</strong> : label}</li>)}
+          {plan.includes.map(label => <li key={label}>{label}</li>)}
         </ul>
-        <p className="mt-3 text-xs leading-5 text-[#51483e]">Recipients can watch in their browser without an app or account.</p>
+        <p className="mt-5 text-sm leading-6 text-[#51483e]">A gift they can return to whenever they want to hear your voice again.</p>
         {slug !== "personal" && <section className="mt-7 rounded-xl border border-[#ded5c9] bg-[#f7f4ef] p-4" aria-labelledby="creation-kit">
-          <h2 id="creation-kit" className="text-lg font-semibold">The Keep Creation Kit</h2>
-          <p className="mt-1 text-sm">Included free:</p>
+          <h2 id="creation-kit" className="text-lg font-semibold">Included: The Keep Creation Kit</h2>
+          <p className="mt-1 text-sm">A thoughtful digital guide with:</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-[#51483e]">
             {creationKit.map(item => <li key={item}>{item}</li>)}
           </ul>
