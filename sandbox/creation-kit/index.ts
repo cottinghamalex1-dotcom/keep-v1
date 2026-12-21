@@ -1,7 +1,6 @@
 const project="https://fypbcagmxsxghsuurpeg.supabase.co";
 const origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
-const object="keep-qa-creation-kit/creation-kit-56c1e45d39008191ace4a5046da67132.pdf";
-const expectedBytes=137301;
+
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const receipt=/^cs_test_[a-zA-Z0-9]+$/;
 const intent=/^pi_[a-zA-Z0-9]+$/;
@@ -20,6 +19,11 @@ Deno.serve(async(req:Request)=>{
  if(!anon||!/^Bearer [\w.-]+$/.test(token)||token.length>4096)return reply({error:"Please sign in again."},401);
  const service=Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")??"",key=Deno.env.get("STRIPE_SECRET_KEY")??"";
  const approvedDigest=Deno.env.get("KEEP_QA_CREATION_KIT_PDF_SHA256")??"";
+ const revision=Deno.env.get("KEEP_QA_CREATION_KIT_ASSET_REVISION")??"";
+ const expectedBytes=Number(Deno.env.get("KEEP_QA_CREATION_KIT_PDF_BYTES"));
+ const object="keep-qa-creation-kit/creation-kit-"+revision+".pdf";
+ if(!(/^[a-f0-9]{32}$/.test(revision))||!Number.isInteger(expectedBytes)||expectedBytes<1024||expectedBytes>1024*1024)
+  return reply({error:"Creation Kit unavailable."},503);
  if(!service||!/^(?:sk|rk)_test_[a-zA-Z0-9]+$/.test(key)||!(/^[a-f0-9]{64}$/.test(approvedDigest)))
   return reply({error:"Creation Kit unavailable."},503);
  const dbHeaders={apikey:service,Authorization:"Bearer "+service,"Content-Type":"application/json"};
