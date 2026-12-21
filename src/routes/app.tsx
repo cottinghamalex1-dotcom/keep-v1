@@ -3,6 +3,7 @@ import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { keepCommerceRequest } from "@/lib/keep-commerce-client";
+import { KeepOwnerKitPilot } from "@/components/keep-owner-kit-pilot";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
@@ -250,6 +251,7 @@ function KeepDashboard() {
           </div>
           <div className="min-w-0 space-y-7">
             <KeepAccountCommerce key={session.user.id} accountId={session.user.id} readyKeepIds={keeps.filter(k=>k.status==="ready"&&k.published_at&&productionOrders[k.id]==="awaiting").map(k=>k.id)} />
+            <KeepOwnerKitPilot key={"owner-kit:"+session.user.id} session={session}/>
           </div>
         </div>
         <div className="mt-8 space-y-4">
