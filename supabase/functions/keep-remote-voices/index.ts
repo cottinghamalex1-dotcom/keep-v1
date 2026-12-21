@@ -309,6 +309,15 @@ Deno.serve(async req => {
            (draft.paragraphSpeakers?.[p.index] ?? draft.contributors?.[p.index%draft.contributors.length]?.id)!==contributorId)) {
           return error("The contributor or words have changed. Save your Keep and try again.",409);
         }
+        const {data:purchase,error:purchaseError}=await admin.from("keep_purchases")
+          .select("package_tier,pricing_version").eq("keep_id",keepId).eq("owner_id",user.id)
+          .not("stripe_checkout_session_id","is",null).maybeSingle();
+        if(purchaseError)return error("Could not verify your package. Try again.",503);
+        if(purchase?.pricing_version==="2026-12-02"){
+          if(purchase.package_tier==="basic")return error("Basic includes one contributor. Upgrade to invite someone else.",402);
+          if(purchase.package_tier==="signature" && (draft.contributors?.length??0)>2)
+            return error("Signature includes two contributors, including you. Upgrade for more.",402);
+        }
         const {data:existing}=await admin.from("keep_remote_invites").select("*").eq("keep_id",keepId).eq("contributor_id",contributorId).maybeSingle();
         const prior=existing as Invite|null;
         if(prior?.script_review_required&&!creative){

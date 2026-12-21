@@ -1,4 +1,3 @@
-import { KEEP_TIERS, keepMoney } from "@/lib/keep-pricing";
 import {activeTier} from "@/lib/keep-tier-limits";
 import { useState } from "react";
 import { KeepSignatureUpgrade } from "@/components/keep-signature-upgrade";
@@ -34,11 +33,11 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
   const locked = basic || !!disabled;
   const key = fingerprint(project);
   const [upgradeStatus, setUpgradeStatus] = useState<SignatureUpgradeStatus | null>(null);
-  const selected = !basic && !!project.openingMessage?.trim();
+  const selected = !!project.openingMessage?.trim();
   const engraved = !basic && selected && !!project.engraveOpeningMessage;
-  const choose = (message: string) => !locked && onUpdate({
+  const choose = (message: string) => !disabled && onUpdate({
     openingMessage: message,
-    engraveOpeningMessage: digitalOnly ? !!project.engraveOpeningMessage : !basic && !!message.trim() && (!selected || engraved),
+    engraveOpeningMessage: !basic && (digitalOnly ? !!project.engraveOpeningMessage : !!message.trim() && (!selected || engraved)),
   });
   const layout = engravingLayout(basic ? undefined : project.cardEngravingLayout);
   const values = engravingValues(basic ? [] : project.cardEngraving, layout);
@@ -62,19 +61,12 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
   const hasTranscript = project.messageParagraphs.map(p => p.trim()).filter(Boolean).join("\n\n").length >= 40;
 
   return <>
-    {basic && !digitalOnly && <aside aria-label="Signature upgrade" className="mb-5 rounded-[14px] border border-[#D9D2C9] bg-[#FFFDFC] p-4">
-      <p className="text-sm font-semibold text-[#494038]">This step is not included in Basic.</p>
-      <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Upgrade to Signature to personalize your opening line, closing line, and Keep card.</p>
-      <button type="button" disabled={!!disabled || !onUpgradeToSignature} onClick={onUpgradeToSignature} className="keep-premium-action mt-3 min-h-12 w-full text-sm">Upgrade to Signature · {keepMoney(KEEP_TIERS.signature.price - KEEP_TIERS.basic.price)} more</button>
-    </aside>}
-    <div className={basic ? "grayscale opacity-60" : "contents"}>
-    <KeepFinalLineEditor key={`opening-${key}`} mode="opening" value={basic ? "" : project.openingMessage ?? ""}
-      recipient={recipient} sender={sender} onChange={choose} disabled={locked} hasTranscript={hasTranscript}
+    <KeepFinalLineEditor key={`opening-${key}`} mode="opening" value={project.openingMessage ?? ""}
+      recipient={recipient} sender={sender} onChange={choose} disabled={disabled} hasTranscript={hasTranscript}
       onGenerate={() => fetchOpeningSuggestions(project.recipientName, project.occasion, project.messageParagraphs)} />
-    <KeepFinalLineEditor key={`closing-${key}`} mode="closing" value={basic ? "" : project.closingLine ?? ""}
-      recipient={recipient} sender={sender} onChange={closingLine => { if (!locked) onUpdate({ closingLine }); }} disabled={locked} hasTranscript={hasTranscript}
+    <KeepFinalLineEditor key={`closing-${key}`} mode="closing" value={project.closingLine ?? ""}
+      recipient={recipient} sender={sender} onChange={closingLine => { if (!disabled) onUpdate({ closingLine }); }} disabled={disabled} hasTranscript={hasTranscript}
       onGenerate={() => fetchClosingSuggestions(project.recipientName, project.occasion, project.messageParagraphs)} />
-    </div>
     {digitalOnly ? <p className="mt-6 rounded-xl border border-border p-4 text-sm leading-6 text-muted-foreground">These edits update the digital Keep only. Your recipient’s physical card and engraving will not change.</p> : <section id="keep-final-card" className="keep-final-section scroll-mt-[calc(5.25rem+env(safe-area-inset-top))]" aria-labelledby="keep-engraving-preview">
       <div className="flex items-center gap-3">
         <span className="keep-final-number" aria-hidden="true">03</span>
@@ -95,6 +87,11 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
           {basic?"Classic Keep card":upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Basic" : "Live engraving preview"}
         </figcaption>
       </figure>
+      {basic && <aside aria-label="Signature upgrade" className="mt-4 rounded-[14px] border border-[#D9D2C9] bg-[#FFFDFC] p-4">
+        <p className="text-sm font-semibold text-[#494038]">Personalized card engraving is not included in Basic.</p>
+        <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Your opening and closing lines stay in your film. Upgrade if you’d like to personalize the physical card.</p>
+        <button type="button" disabled={!!disabled || !onUpgradeToSignature} onClick={onUpgradeToSignature} className="keep-premium-action mt-3 min-h-12 w-full text-sm">See engraving upgrades</button>
+      </aside>}
       {!tier && project.publicationId && beforeUpgrade && <KeepSignatureUpgrade key={project.publicationId} keepId={project.publicationId} disabled={!!disabled} beforePayment={beforeUpgrade} onStatus={setUpgradeStatus} />}
       <div className={basic ? "grayscale opacity-60" : "contents"}><label className="mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-[10px] border border-[#D9D2C9] bg-[#FFFDFC] px-3.5 py-3 has-[:disabled]:cursor-default has-[:disabled]:opacity-55">
         <span className="min-w-0 flex-1 text-[13px] font-medium leading-5">Include my opening line on the card</span>

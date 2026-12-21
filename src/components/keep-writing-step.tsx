@@ -1,3 +1,4 @@
+import { KEEP_TIERS } from "@/lib/keep-pricing";
 import { ArrowRight, FileText, FileUp, Mic, PenLine, Square, X } from "lucide-react";
 import {
   countKeepWords,
@@ -30,6 +31,7 @@ type Props = {
   onTextChange: (text: string) => void;
   onClear: () => void;
   onContinue: () => void;
+  onUpgrade?: () => void;
 };
 
 /** A quiet, letter-like workspace for the creator's own words. */
@@ -47,6 +49,7 @@ export function KeepWritingStep({
   onTextChange,
   onClear,
   onContinue,
+  onUpgrade,
 }: Props) {
   const words = countKeepWords(text);
   const seconds = estimateKeepFilmSeconds(words, opening);
@@ -54,6 +57,7 @@ export function KeepWritingStep({
   const basic = tier === "basic";
   const minWords = basic ? KEEP_BASIC_MIN_WORDS : KEEP_TARGET_MIN_WORDS;
   const maxWords = basic ? KEEP_BASIC_MAX_WORDS : KEEP_TARGET_MAX_WORDS;
+  const limit = tier ? KEEP_TIERS[tier].seconds : Infinity;
   const listening = dictating && mode === "speak";
   const imported = uploadedName && mode === "upload";
 
@@ -154,7 +158,7 @@ export function KeepWritingStep({
       >
         <div className="keep-writer__guide-head">
           <span>Make it yours</span>
-          <span>{basic ? "Up to 1:00" : `${KEEP_TARGET_LENGTH} suggested`}</span>
+          <span>{Number.isFinite(limit) ? `Up to ${formatKeepTime(limit)}` : `${KEEP_TARGET_LENGTH} suggested`}</span>
         </div>
         <div className="keep-writer__progress" aria-hidden="true">
           <div style={{ width: `${Math.min(100, (words / maxWords) * 100)}%` }} />
@@ -162,9 +166,10 @@ export function KeepWritingStep({
         <p aria-live="polite">
           {words === 0
             ? `Aim for ${minWords}–${maxWords} words, but there is no required minimum length.`
-            : basic ? (seconds > 60 ? "Your script may exceed the Basic package. Shorten it or upgrade if needed." : "Your final recording must fit the 1-minute package, including opening and ending.") : getKeepLengthFeedback(words)}
+            : seconds > limit ? "Your script may exceed your package’s film length. Shorten it or upgrade if needed." : basic ? "Your final recording must fit the 1-minute package, including opening and ending." : getKeepLengthFeedback(words)}
         </p>
         <p>Actual film length may vary with your speaking pace.</p>
+        {onUpgrade && seconds > limit && <button type="button" className="mt-2 min-h-11 text-sm font-semibold underline" onClick={onUpgrade}>See upgrade options</button>}
       </div>
 
       <button

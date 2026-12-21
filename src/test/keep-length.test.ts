@@ -51,3 +51,11 @@ it("recommends a photo every 5–10 seconds and divides the same range among con
   expect(keepMomentGuide(91)).toMatchObject({min:10,max:18});
   expect(keepMomentGuide(3)).toMatchObject({min:1,max:1,ideal:1});
 });
+
+it("keeps Basic and Signature photo suggestions within the narration budget without imposing a photo limit", () => {
+  const basicDefault = keepMomentGuide(undefined, 1, "basic");
+  expect(basicDefault).toMatchObject({min:5,max:9,ideal:6});
+  expect(keepMomentGuide(500, 1, "basic")).toEqual(basicDefault);
+  expect(keepMomentGuide(500, 2, "signature").max).toBe(33);
+  expect(keepMomentGuide(500, 7, "deluxe").max).toBe(100);
+});
