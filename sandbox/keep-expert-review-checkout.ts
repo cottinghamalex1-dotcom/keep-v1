@@ -1,4 +1,4 @@
-import { exactTestSession, paidExpertReview, EXPERT_REVIEW_CENTS, EXPERT_REVIEW_ACTION } from "./keep-expert-review.ts";
+import { exactTestSession, paidExpertReview, refundableCartReview, isExactExpertRefund, EXPERT_REVIEW_CENTS, EXPERT_REVIEW_ACTION } from "./keep-expert-review.ts";
 const qaOrigin = "https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app";
 const qaProject = "https://fypbcagmxsxghsuurpeg.supabase.co";
 const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
@@ -55,29 +55,76 @@ export function sandboxExpertReview(d:{
       .eq("stripe_intent",intent).in("state",["paid","completed","refund_pending"]);
     if(r.error)throw r.error;
   }
-  async function refund(a:any,create:boolean){
-    // Never send the originating package payment intent to refund.
+  async function checkCartAllocation(a:any){
+    if(!exactTestSession(a.stripe_session)||!/^pi_[a-zA-Z0-9]+$/.test(a.stripe_intent))return false;
+    const sid=encodeURIComponent(a.stripe_session), id=encodeURIComponent(a.stripe_intent);
+    const s=await d.stripe("/checkout/sessions/"+sid);
+    const lines=await d.stripe("/checkout/sessions/"+sid+"/line_items?limit=100");
+    const i=await d.stripe("/payment_intents/"+id+"?expand[]=latest_charge");
+    return lines?.has_more===false&&refundableCartReview(s,lines.data,i,
+      {sessionId:a.stripe_session,intentId:a.stripe_intent,priceId:d.priceId});
+  }
+  async function confirmRefund(r:any,a:any){
+    if(!isExactExpertRefund(r,a.id,a.stripe_intent))throw Error("Refund response did not match the $4.97 test review.");
+    if(a.stripe_refund&&r.id!==a.stripe_refund)throw Error("Refund reference changed.");
+    const state=r.status==="succeeded"?"reversed":"refund_pending";
+    const update=await d.db.from("keep_sandbox_expert_reviews").update({state,stripe_refund:r.id})
+      .eq("id",a.id).eq("state","refund_pending");
+    if(update.error)throw update.error;
+    return state;
+  }
+  async function reconcileRefund(refundId:string){
     disabled();
-    if(a?.source!=="production"||a.state!=="refund_pending"||!exactTestSession(a.stripe_session)||!/^pi_[a-zA-Z0-9]+$/.test(a.stripe_intent))
-      throw Error("No verified stand-alone sandbox review refund.");
+    if(!/^re_[a-zA-Z0-9]+$/.test(refundId))return false;
+    const refund=await d.stripe("/refunds/"+encodeURIComponent(refundId));
+    const id=refund.metadata?.qa_review_attempt;
+    if(!uuid(id))return false;
+    const {data:a,error}=await d.db.from("keep_sandbox_expert_reviews").select("*").eq("id",id).maybeSingle();
+    if(error)throw error;
+    if(!a||!["refund_pending","reversed"].includes(a.state)||!isExactExpertRefund(refund,a.id,a.stripe_intent))return false;
+    if(a.state==="reversed")return a.stripe_refund===refund.id&&refund.status==="succeeded";
+    return await confirmRefund(refund,a)==="reversed";
+  }
+  async function reconcileChargePartial(charge:any){
+    disabled();
+    // Only this exact one-line refund can bypass the ordinary package refund
+    // path. An unrelated or additional refund keeps the existing base holds.
+    if(charge?.livemode!==false||charge.refunded!==false||charge.amount_refunded!==EXPERT_REVIEW_CENTS||
+      !/^ch_[a-zA-Z0-9]+$/.test(charge.id)||!/^pi_[a-zA-Z0-9]+$/.test(charge.payment_intent))return false;
+    const rr=await d.stripe("/refunds?charge="+encodeURIComponent(charge.id)+"&limit=3");
+    const refund=rr?.data?.[0];
+    if(rr.has_more!==false||rr.data?.length!==1||refund?.payment_intent!==charge.payment_intent)return false;
+    return await reconcileRefund(refund.id);
+  }
+  async function refund(a:any,create:boolean){
+    disabled();
+    if(!["production","cart"].includes(a?.source)||a.state!=="refund_pending"||!exactTestSession(a.stripe_session)||!/^pi_[a-zA-Z0-9]+$/.test(a.stripe_intent))
+      throw Error("No verified sandbox review refund.");
     const checkout=await d.stripe("/checkout/sessions/"+encodeURIComponent(a.stripe_session));
-    if(checkout.livemode!==false||checkout.payment_intent!==a.stripe_intent||checkout.metadata?.keep_action!==EXPERT_REVIEW_ACTION||
-       checkout.metadata?.attempt_id!==a.id||checkout.metadata?.purchase_id!==a.purchase_id||checkout.amount_total!==EXPERT_REVIEW_CENTS)
+    if(checkout.livemode!==false||checkout.id!==a.stripe_session||checkout.payment_intent!==a.stripe_intent||
+       (a.source==="production"&&(checkout.metadata?.keep_action!==EXPERT_REVIEW_ACTION||checkout.metadata?.attempt_id!==a.id||
+        checkout.metadata?.purchase_id!==a.purchase_id||checkout.amount_total!==EXPERT_REVIEW_CENTS))||
+       (a.source==="cart"&&(checkout.metadata?.keep_source!=="keep-expert-review-testing"||
+        checkout.metadata?.expert_review_offer!=="true"||checkout.metadata?.expert_review_opt_in!=="true")))
       throw Error("Refund payment identity mismatch.");
     let r:any;
     if(a.stripe_refund&&/^re_[a-zA-Z0-9]+$/.test(a.stripe_refund))
       r=await d.stripe("/refunds/"+encodeURIComponent(a.stripe_refund));
     else if(create){
+      if(a.source==="cart"){
+        // If the connection failed after a successful POST, locate the original
+        // review refund before another create. Never allocate over other refunds.
+        const list=await d.stripe("/refunds?payment_intent="+encodeURIComponent(a.stripe_intent)+"&limit=3");
+        const only=list.has_more===false&&list.data?.length===1&&isExactExpertRefund(list.data[0],a.id,a.stripe_intent);
+        if(only)return confirmRefund(list.data[0],a);
+        if(list.has_more!==false||!Array.isArray(list.data)||list.data.length!==0||!(await checkCartAllocation(a)))
+          throw Error("The bundled review refund needs manual allocation. No new refund was sent.");
+      }
       const form=new URLSearchParams({payment_intent:a.stripe_intent,amount:String(EXPERT_REVIEW_CENTS),"metadata[qa_review_attempt]":a.id});
       r=await d.stripe("/refunds",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded",
         "Idempotency-Key":"qa-review-refund-"+a.id},body:form.toString()});
     }else return "refund_pending";
-    if(!/^re_[a-zA-Z0-9]+$/.test(r.id)||r.payment_intent!==a.stripe_intent||r.amount!==EXPERT_REVIEW_CENTS||
-       r.currency!=="usd"||r.metadata?.qa_review_attempt!==a.id)throw Error("Refund response did not match the $4.97 test review.");
-    const state=r.status==="succeeded"?"reversed":"refund_pending";
-    const update=await d.db.from("keep_sandbox_expert_reviews").update({state,stripe_refund:r.id}).eq("id",a.id).eq("state","refund_pending");
-    if(update.error)throw update.error;
-    return state;
+    return confirmRefund(r,a);
   }
   async function handle(req:Request,body:Record<string,unknown>){
     disabled();
@@ -93,6 +140,7 @@ export function sandboxExpertReview(d:{
     if(prior.error)throw prior.error;
     const a=prior.data;
     if(body.action==="expert-review-refund"){
+      if(a?.state==="paid"&&a.source==="cart"&&!(await checkCartAllocation(a)))return {status:409,body:{error:"This bundled refund needs manual allocation. No payment was changed."}};
       const claim=await d.db.rpc("keep_sandbox_review_request_refund",{p_keep:body.keepId,p_owner:owner.id});
       if(claim.error||!claim.data)return {status:409,body:{error:"This refund needs review by support."}};
       return {status:200,body:{state:await refund(claim.data,true)}};
@@ -145,5 +193,5 @@ export function sandboxExpertReview(d:{
     if(bind.error)throw bind.error;
     return {status:200,body:{url:s.url,sessionId:s.id}};
   }
-  return {available,validPrice,handle,reconcile,revoke,action:EXPERT_REVIEW_ACTION};
+  return {available,validPrice,handle,reconcile,revoke,reconcileRefund,reconcileChargePartial,action:EXPERT_REVIEW_ACTION};
 }
