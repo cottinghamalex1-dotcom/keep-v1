@@ -14,7 +14,7 @@ create table public.keep_sandbox_expert_reviews (
  id uuid primary key default gen_random_uuid(),
  purchase_id uuid not null references public.keep_purchases(id) on delete cascade,
  source text not null check(source in ('cart','production')),
- state text not null default 'pending' check(state in ('pending','paid','expired','reversed','completed')),
+ state text not null default 'pending' check(state in ('pending','paid','expired','reversed','completed','refund_pending')),
  stripe_session text unique check(stripe_session ~ '^cs_test_[a-zA-Z0-9]+$'),
  stripe_intent text unique check(stripe_intent ~ '^pi_[a-zA-Z0-9]+$'),
  amount_cents integer not null default 497 check(amount_cents=497),
@@ -29,7 +29,7 @@ alter table public.keep_sandbox_expert_reviews enable row level security;
 revoke all on public.keep_sandbox_expert_reviews from public,anon,authenticated;
 grant select,insert,update on public.keep_sandbox_expert_reviews to service_role;
 create unique index keep_sandbox_expert_review_unexpired on public.keep_sandbox_expert_reviews(purchase_id)
- where state in ('pending','paid','completed','reversed');
+ where state in ('pending','paid','completed','reversed','refund_pending');
 
 create function public.keep_sandbox_review_cart_capture() returns trigger
 language plpgsql set search_path='' as $$
@@ -53,7 +53,7 @@ begin
   for update;
  if p.id is null or not exists(select from public.keeps k where k.id=p_keep and k.owner_id=p_owner and k.status='ready' and k.published_at is not null)
   then raise exception 'Not eligible for expert review'; end if;
- select * into r from public.keep_sandbox_expert_reviews where purchase_id=p.id and state in ('pending','paid','completed','reversed') for update;
+ select * into r from public.keep_sandbox_expert_reviews where purchase_id=p.id and state in ('pending','paid','completed','reversed','refund_pending') for update;
  if r.state='pending' then return r; end if;
  if r.id is not null then raise exception 'Expert review already purchased or under reconciliation'; end if;
  insert into public.keep_sandbox_expert_reviews(purchase_id,source) values(p.id,'production') returning * into r;
@@ -94,7 +94,7 @@ language plpgsql set search_path='' as $$
 begin
  if old.status is distinct from new.status and new.sandbox_review_offer and exists(
   select from public.keep_sandbox_expert_reviews r where r.purchase_id=new.id and (
-    (r.state='pending' and new.status in ('approved','in_production','shipped')) or
+    (r.state in ('pending','refund_pending') and new.status in ('approved','in_production','shipped')) or
     (r.state='paid' and new.status in ('in_production','shipped'))
   )
  ) then raise exception 'Complete the outstanding expert review step first'; end if;
@@ -119,3 +119,23 @@ revoke all on function public.keep_sandbox_review_cart_capture(), public.keep_sa
 grant execute on function public.keep_sandbox_review_cart_capture(),public.keep_sandbox_review_begin(uuid,uuid),
  public.keep_sandbox_review_settle(uuid,text,text,integer),public.keep_sandbox_review_consent(uuid,uuid,timestamptz),
  public.keep_sandbox_review_hold() to service_role;
+
+-- Keep the sandbox order's media private and prevent a retry from charging
+-- again while an opt-out refund is in flight. Bundled cart payments require
+-- a separately reconciled partial refund and are deliberately not auto-refunded.
+create function public.keep_sandbox_review_request_refund(p_keep uuid,p_owner uuid)
+returns public.keep_sandbox_expert_reviews language plpgsql set search_path='' as $$
+declare p public.keep_purchases; r public.keep_sandbox_expert_reviews;
+begin
+ select * into p from public.keep_purchases where keep_id=p_keep and owner_id=p_owner and status='reserved'
+   and sandbox_review_offer and stripe_checkout_session_id ~ '^cs_test_[a-zA-Z0-9]+$' for update;
+ if p.id is null then raise exception 'This test order is not eligible'; end if;
+ select * into r from public.keep_sandbox_expert_reviews where purchase_id=p.id
+   and source='production' and state in ('paid','refund_pending') and assigned_reviewer is null for update;
+ if r.id is null then raise exception 'Review refunds for this order require support'; end if;
+ update public.keep_sandbox_expert_reviews set state='refund_pending',revision=null,consenting_owner=null
+  where id=r.id returning * into r;
+ return r;
+end; $$;
+revoke all on function public.keep_sandbox_review_request_refund(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.keep_sandbox_review_request_refund(uuid,uuid) to service_role;
