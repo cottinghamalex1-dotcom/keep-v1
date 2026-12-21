@@ -3,6 +3,7 @@ import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { COLLABORATION_SIGN_IN_TOKEN, keepSignInReturn, keepResumePath } from "@/lib/keep-entry-intent";
 import { keepCommerceRequest } from "@/lib/keep-commerce-client";
+import { KeepCreationKit,kitAvailable,kitUiEnabled } from "@/components/keep-creation-kit";
 import { KeepAccountCommerce } from "@/components/keep-account-commerce";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
@@ -46,6 +47,7 @@ function KeepDashboard() {
   const desktop = useKeepDesktopWorkspace();
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
+  const [kitReturn,setKitReturn]=useState<{receipt:string;account:string}|null>(null);
   const [accountLoadedFor, setAccountLoadedFor] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -133,7 +135,17 @@ function KeepDashboard() {
     if (!session || accountLoadedFor !== session.access_token) return;
     const params = new URLSearchParams(window.location.search);
     const checkoutId=params.get("session_id");
-    if(params.get("payment")==="success" && checkoutId && /^cs_(test_|live_)[A-Za-z0-9]+$/.test(checkoutId)){window.location.replace("/?create=1&session_id="+encodeURIComponent(checkoutId));return;}
+    if(params.get("payment")==="success" && checkoutId && /^cs_(test_|live_)[A-Za-z0-9]+$/.test(checkoutId)){
+      const start="/?create=1&session_id="+encodeURIComponent(checkoutId);
+      if(!kitUiEnabled()||!checkoutId.startsWith("cs_test_")){window.location.replace(start);return;}
+      let mounted=true;
+      void kitAvailable(session,checkoutId).then(available=>{
+        if(!mounted)return;
+        if(available)setKitReturn({receipt:checkoutId,account:session.user.id});
+        else window.location.replace(start);
+      });
+      return()=>{mounted=false;};
+    }
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
@@ -197,6 +209,13 @@ function KeepDashboard() {
   };
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
   if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);toast.success("Password updated. Welcome back!");}}/>;
+  if(session && kitReturn?.account===session.user.id && kitUiEnabled())return <main className="mx-auto min-h-dvh max-w-xl space-y-5 px-6 py-12">
+      <a href="/app" className="keep-wordmark">Keep</a>
+      <h1 className="font-display text-4xl">Your Keep is ready to create.</h1>
+      <p className="text-sm leading-6 text-[#6e6256]">Your payment is confirmed. Start when you’re ready. The Creation Kit is here if you’d like a little help finding the words.</p>
+      <a href={"/?create=1&session_id="+encodeURIComponent(kitReturn.receipt)} className="keep-premium-action inline-flex min-h-12 items-center justify-center px-5">Start My Keep</a>
+      <KeepCreationKit session={session} sessionId={kitReturn.receipt} confirmed/>
+    </main>;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
     <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
@@ -250,6 +269,7 @@ function KeepDashboard() {
           </div>
           <div className="min-w-0 space-y-7">
             <KeepAccountCommerce key={session.user.id} accountId={session.user.id} readyKeepIds={keeps.filter(k=>k.status==="ready"&&k.published_at&&productionOrders[k.id]==="awaiting").map(k=>k.id)} />
+            <KeepCreationKit key={session.user.id} session={session}/>
           </div>
         </div>
         <div className="mt-8 space-y-4">
