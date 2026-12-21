@@ -30,11 +30,22 @@ Deno.serve(async (req: Request) => {
     if (bytes.length>512) return send(400,{error:"Unknown queue action."});
     let input;
     try { input = JSON.parse(bytes); } catch { return send(400,{error:"Unknown queue action."}); }
+    const completionArmed=Deno.env.get("KEEP_QA_EXPERT_REVIEW_COMPLETION_ENABLED")==="true";
     if (input===null || typeof input!=="object" || Array.isArray(input) ||
-        Object.keys(input).some(key=>!["action","reviewId"].includes(key)) ||
-        !((input.action==="list" && input.reviewId===undefined) ||
-        (input.action==="claim" && typeof input.reviewId==="string" && uuid.test(input.reviewId)))) {
+        Object.keys(input).some(key=>!["action","reviewId","marker","attest"].includes(key)) ||
+        !((input.action==="list" && input.reviewId===undefined && Object.keys(input).length===1) ||
+        (input.action==="claim" && typeof input.reviewId==="string" && uuid.test(input.reviewId) && Object.keys(input).length===2) ||
+        (input.action==="finish" && completionArmed && typeof input.reviewId==="string" && uuid.test(input.reviewId) &&
+         typeof input.marker==="string" && /^[a-f0-9]{64}$/.test(input.marker) && input.attest===true && Object.keys(input).length===4))) {
       return send(400,{error:"Unknown queue action."});
+    }
+    if(input.action==="finish"){
+      const done=await fetch(sandboxUrl+"/rest/v1/rpc/keep_sandbox_finish_review",{
+        method:"POST",redirect:"error",cache:"no-store",headers:{apikey:serviceKey,Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},
+        body:JSON.stringify({p_reviewer:user.id,p_review:input.reviewId,p_marker:input.marker,p_attest:true}),
+      });
+      if(!done.ok) return send(503,{error:"Could not complete the review."});
+      return await done.json()===true ? send(200,{completed:true}) : send(409,{error:"This exact review is no longer eligible."});
     }
     const result = await fetch(sandboxUrl+"/rest/v1/rpc/keep_sandbox_review_staff_queue",{
       method:"POST", redirect:"error", cache:"no-store", headers:{apikey:serviceKey,Authorization:"Bearer "+serviceKey,"Content-Type":"application/json"},
