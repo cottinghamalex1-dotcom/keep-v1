@@ -24,6 +24,7 @@ import { KeepOpeningScreen } from "@/components/keep-opening-screen";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { getKeepEntryIntent, keepResumePath, keepSignInPath } from "@/lib/keep-entry-intent";
 import { verifiedPurchaseStart, clearPurchaseStart } from "@/lib/keep-purchase-start";
+import { recordPaidCreationStart } from "@/lib/keep-creation-start-metric";
 import type { KeepRestoreProgress } from "@/lib/keep-cloud";
 import { ViewingLink } from "@/components/keep-publish-panel";
 import { publishKeep, markPendingPublication, pendingPublicationFingerprint, publicationFingerprint, clearPendingPublication } from "@/lib/keep-publish";
@@ -549,6 +550,7 @@ function KeepApp() {
             if(access.requirePayment&&!access.internalTest){window.location.replace("/app");return;}
           }
           let created:KeepProject={...newProject(),draftOwnerId:session.user.id,publicationId:crypto.randomUUID(),active:true,stage:"tier"};
+          let freshPaidReservation=false;
           if(checkoutId){
             if(!validCheckoutId(checkoutId))throw new Error("This checkout receipt is invalid.");
             const paid=await tierCommerce<PaidCheckout>(session,{action:"status",sessionId:checkoutId});
@@ -560,6 +562,8 @@ function KeepApp() {
             // Resume an existing order without replacing any creative work. Only an untouched
             // newly reserved Keep can receive this receipt's local pre-confirmation answers.
             const untouched=existing.stage==="recipient"&&!existing.recipientName&&!existing.relationship&&!existing.occasion;
+            freshPaidReservation=!paid.keepId&&reserved.keepId===created.publicationId&&untouched;
+
             if ((paid.keepId||reserved.keepId!==created.publicationId)&&(!start||!untouched)) {
               clearPurchaseStart(checkoutId);
               window.location.replace(keepResumePath(reserved.keepId));return;
@@ -567,11 +571,17 @@ function KeepApp() {
             created={...existing,captionLines:created.captionLines!,captionWordsPerCue:created.captionWordsPerCue!,stage:"recipient",keepOrder:{...selectedKeepOrder(paid.cart.tier),extraCards:paid.cart.extraCards},...(start&&untouched?start:{})};
             setPaidTier(true);
           }
+          const startSearch=window.location.search;
           saveDraft(created);
           if(checkoutId){await saveCloudDraft(created,session);clearPurchaseStart(checkoutId);}
           setProject(created);
           window.history.replaceState(null,"",keepResumePath(created.publicationId!));
           setHistory(created.stage==="voices"?["recipient","occasion"]:created.stage==="occasion"?["recipient"]:["home"]);setScreen(created.stage as Screen);setHydrated(true);
+          if(checkoutId&&created.publicationId&&freshPaidReservation&&!cancelled){
+            void recordPaidCreationStart({search:startSearch,receipt:checkoutId,keepId:created.publicationId,
+              isFreshReservation:freshPaidReservation,draftSaved:true,cancelled},session.access_token,
+              {origin:window.location.origin,enabled:import.meta.env.VITE_KEEP_QA_CREATION_METRICS==="true"});
+          }
           return;
         }
         if (session) {
