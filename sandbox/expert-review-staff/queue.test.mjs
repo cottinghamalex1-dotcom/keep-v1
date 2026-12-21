@@ -42,7 +42,13 @@ anonymous=true;
 assert.equal((await send({action:"list"})).status,401);
 anonymous=false;
 assert.equal(calls.length,2);
-assert.equal((await send({action:"finish",reviewId:review})).status,400);
+// A ready render row is not proof of what the creator saw and approved.
+for (const action of ["play","playback","complete","finish","release","mark-reviewed"]) {
+  const res=await send({action,reviewId:review});
+  assert.equal(res.status,400);
+  assert.deepEqual(await res.json(),{error:"Unknown queue action."});
+}
+assert.equal((await send({action:"claim",reviewId:review,revision:"2026-12-20",renderId:review})).status,400);
 assert.equal((await send({action:"list",reviewerId:reviewer})).status,400);
 assert.equal(calls.filter(r=>r.url.includes("/rpc/")).length,0);
 allowed=false;
@@ -55,4 +61,4 @@ assert.equal(result.status,200);
 assert.equal(result.headers.get("cache-control"),"private, no-store");
 assert.deepEqual(await result.json(),{items:[{reviewId:review,revision:"2026-12-20",assignment:"mine"}]});
 assert.deepEqual(JSON.parse(calls.at(-1).options.body),{p_reviewer:reviewer,p_action:"claim",p_review:review});
-console.log("Staff endpoint: 19 assertions passed with synthetic mocks; no network requests.");
+console.log("Staff endpoint checks passed with synthetic mocks; no network requests.");
