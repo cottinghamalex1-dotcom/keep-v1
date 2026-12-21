@@ -13,14 +13,23 @@ Deno.serve(async req => {
   const {data:authorized,error:authError}=await db.rpc('keep_email_verify_worker',{p_token:token});
   if(authError || authorized!==true) return reply({error:'Unauthorized'},401);
   // QA is entirely simulated, regardless of its email configuration.
-  if(new URL(env('SUPABASE_URL')).hostname==='vhpnckeagwgbyvvzyjla.supabase.co')return reply({configured:false,simulated:true,processed:0});
+  if(new URL(env('SUPABASE_URL')).hostname!=='lwkzhpwugtosbidxvdcr.supabase.co')return reply({configured:false,simulated:true,processed:0});
   if(!configured()) return reply({configured:false,processed:0});
   if(env('KEEP_EMAIL_ENABLED')!=='true') return reply({configured:true,enabled:false,processed:0});
   const {data,error}=await db.rpc('keep_email_claim',{p_limit:10});
   if(error)return reply({error:'Unable to claim email jobs'},503);
   const events=(data||[]) as Event[];
   for(const event of events){
-    const message=compose(event,env('KEEP_EMAIL_FROM'),env('KEEP_SUPPORT_EMAIL'),env('KEEP_EMAIL_STAFF_FROM')||env('KEEP_EMAIL_FROM'),env('KEEP_ORDER_ALERT_EMAIL'));
+    let creationKit=false;
+    if(event.kind==='purchase'&&env('KEEP_CREATION_KIT_RECEIPT_ENABLED')==='true'&&event.recipient&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(event.reference)){
+      // Official production RPC is deliberately not installed by this candidate.
+      // If the protected download or paid tier cannot be verified, use the existing receipt.
+      try{
+        const {data}=await db.rpc('keep_creation_kit_live_receipt_eligible',{p_purchase_id:event.reference,p_recipient:event.recipient});
+        creationKit=data===true;
+      }catch{/* Do not block the existing receipt. */}
+    }
+    const message=compose(event,env('KEEP_EMAIL_FROM'),env('KEEP_SUPPORT_EMAIL'),env('KEEP_EMAIL_STAFF_FROM')||env('KEEP_EMAIL_FROM'),env('KEEP_ORDER_ALERT_EMAIL'),{creationKit});
     let state='skipped';
     if(message){
       try{
