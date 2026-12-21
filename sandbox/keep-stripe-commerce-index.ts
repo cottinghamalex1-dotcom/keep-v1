@@ -1,3 +1,4 @@
+import { isolatedCandidateOwnsEvent } from "./keep-review-qa-candidate-ownership.ts";
 import { sandboxExpertReview } from "./keep-expert-review-checkout.ts";
 import { EXPERT_REVIEW_CENTS, paidExpertReview } from "./keep-expert-review.ts";
 import { createCardAdditionHandlers } from "./card-additions.ts";
@@ -429,6 +430,7 @@ async function receiveWebhook(req: Request) {
     return reply(req, { error: "Invalid webhook signature." }, 400);
   const event = JSON.parse(raw);
   if(event.livemode!==false)return reply(req,{error:"Live events are not accepted in QA."},400);
+  if(!CHECKOUT_ENABLED||!(await isolatedCandidateOwnsEvent(event,stripe)))return reply(req,{received:true,ignored:true});
   // Never acknowledge a genuine sandbox payment event that cannot be reconciled.
   // Stripe must retry it until the live API credentials are repaired.
   if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created","refund.created","refund.updated"].includes(event.type)&&!SANDBOX_KEY)
@@ -481,12 +483,12 @@ Deno.serve(async req => {
     if (origin && !allow.has(origin)) return reply(req, { error: "Invalid checkout origin." }, 403);
     const body = await req.json();
     if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&await webhookSecret()),pricingVersion:CATALOG_VERSION,sandbox:true,taxTestPending:true,expertReviewAvailable:expert.available()});
-    if (["card-addition-start","card-addition-status"].includes(body?.action)) return await cardAdditions.handle(req,body);
+    if (["card-addition-start","card-addition-status"].includes(body?.action)) return reply(req,{error:"Additional-card checkout is disabled on this isolated candidate."},409);
     if (["expert-review-start","expert-review-status","expert-review-refund"].includes(body?.action)&&expert.available()){const x=await expert.handle(req,body);return reply(req,x.body,x.status);}
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
     if (body?.action === "reserve") return await reserveVerifiedKeep(req, body);
-    if (body?.action === "tier-upgrade") return await startTierUpgrade(req,body);
+    if (body?.action === "tier-upgrade") return reply(req,{error:"Tier upgrade checkout is disabled on this isolated candidate."},409);
     if (body?.action === "entitlement") return await keepEntitlement(req,body);
     if (body?.action === "approve") return reply(req,{error:"Review and approve the exact artwork in your finished Keep."},409);
     return reply(req, { error: "Invalid checkout action." }, 400);
