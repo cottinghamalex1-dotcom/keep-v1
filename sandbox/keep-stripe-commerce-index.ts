@@ -17,13 +17,13 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
 const SANDBOX_PROJECT = SUPABASE_URL.replace(/\/$/,"") === "https://fypbcagmxsxghsuurpeg.supabase.co";
 const SANDBOX_KEY = /^rk_test_/.test(STRIPE_SECRET_KEY);
-const LEGACY_STRIPE_WEBHOOK_SECRET = SANDBOX_PROJECT && SANDBOX_KEY ? Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "" : "";
+const LEGACY_STRIPE_WEBHOOK_SECRET = SANDBOX_PROJECT && SANDBOX_KEY ? Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_WEBHOOK_SECRET") ?? "" : "";
 // Fail closed. Test purchases require an explicit opt-in and a Stripe test-mode key.
 // Live customer collection additionally requires a separate production enable flag.
 const CATALOG_VERSION = "2026-12-02";
-const qaOrigin = "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const qaOrigin = "https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app";
 const SITE_URL = qaOrigin;
-const CHECKOUT_ENABLED = SANDBOX_PROJECT && SANDBOX_KEY && Deno.env.get("KEEP_SANDBOX_STRIPE_ENABLED") === "true";
+const CHECKOUT_ENABLED = SANDBOX_PROJECT && SANDBOX_KEY && Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_ENABLED") === "true";
 const MARKETING_URL = SITE_URL + "/shop";
 const allow = new Set([qaOrigin]);
 const allowedOrigin = (req: Request) => {
@@ -188,7 +188,7 @@ async function createCheckout(req: Request, body: Record<string, unknown>) {
     form.set("line_items[" + i + "][quantity]", String(quantity));
   });
   const metadata: Record<string, string> = {
-    keep_source: "keep-launch-testing", pricing_version: CATALOG_VERSION,
+    keep_source: "keep-expert-review-testing", pricing_version: CATALOG_VERSION,
     tier: cart.tier, voice_count: String(cart.voiceCount),
     extra_cards: String(cart.extraCards), extra_card_style: cart.extraCardStyle,
     engraving_upgrade: String(cart.engravingUpgrade),
@@ -218,7 +218,7 @@ async function validatedPaidSession(sessionId: string) {
   const session = await stripe("/checkout/sessions/" + encodeURIComponent(sessionId));
   if(session.livemode!==false || !session.id?.startsWith("cs_test_")) return null;
   if (session.payment_status !== "paid" || session.mode !== "payment" ||
-      session.metadata?.keep_source !== "keep-launch-testing") return null;
+      session.metadata?.keep_source !== "keep-expert-review-testing") return null;
   const metadata = session.metadata ?? {};
   if(metadata.pricing_version!==CATALOG_VERSION || session.payment_link || metadata.checkout_kind==="payment_link") return null;
   const version=metadata.pricing_version===CATALOG_VERSION?CATALOG_VERSION:"2026-11-19";
@@ -400,7 +400,7 @@ async function keepEntitlement(req:Request,body:Record<string,unknown>){
  }
  return reply(req,{purchase:data??null});
 }
-const cardAdditions=createCardAdditionHandlers({admin,stripe,signedInUser,reply,webhookSecret,enabled:()=>SANDBOX_PROJECT&&SANDBOX_KEY&&CHECKOUT_ENABLED,live:false,site:"https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app",priceFor:style=>prices(CATALOG_VERSION)[style==="engraved"?"engravedCard":"logoCard"]});
+const cardAdditions=createCardAdditionHandlers({admin,stripe,signedInUser,reply,webhookSecret,enabled:()=>SANDBOX_PROJECT&&SANDBOX_KEY&&CHECKOUT_ENABLED,live:false,site:"https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app",priceFor:style=>prices(CATALOG_VERSION)[style==="engraved"?"engravedCard":"logoCard"]});
 async function signatureIsValid(raw: string, header: string) {
   const secret=await webhookSecret();
   if (!secret || !header) return false;
@@ -438,7 +438,7 @@ async function receiveWebhook(req: Request) {
     if(event.data?.object?.metadata?.keep_action===expert.action){await expert.reconcile(sessionId);return reply(req,{received:true});}
     if(event.data?.object?.metadata?.keep_action===cardAdditions.action){await cardAdditions.reconcile(sessionId);return reply(req,{received:true});}
     if(event.data?.object?.metadata?.keep_action==="qa_tier_upgrade"){await reconcileTierUpgrade(sessionId);return reply(req,{received:true});}
-    if(event.data?.object?.metadata?.keep_source!=="keep-launch-testing")return reply(req,{received:true,ignored:true});
+    if(event.data?.object?.metadata?.keep_source!=="keep-expert-review-testing")return reply(req,{received:true,ignored:true});
     const paid = await validatedPaidSession(sessionId);
     if (paid) await recordVerifiedPayment(paid);
   } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action===expert.action) {
