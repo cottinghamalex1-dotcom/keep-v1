@@ -72,7 +72,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
         <span className="keep-final-number" aria-hidden="true">03</span>
         <h2 id="keep-engraving-preview" className="keep-final-heading">Your Keep card</h2>
       </div>
-      <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{basic?"Your Basic card includes the Keep logo, tap icon and our signature tagline.":"Personalized engraving is included with Signature and Deluxe."}</p>
+      <p className="mt-2 text-[13px] leading-5 text-muted-foreground">{basic?"Your Personal Keep card includes the Keep logo, tap icon and our signature tagline.":"Personalized engraving is included with Signature Keep and Family Keep."}</p>
       <figure className="mt-5 rounded-[14px] bg-[#EBE6DE] px-4 pb-3 pt-6 sm:px-6 sm:pt-8">
         <div className="mx-auto w-full max-w-[360px]">
           <KeepCardFront
@@ -84,11 +84,11 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
           />
         </div>
         <figcaption className="mt-5 text-center text-[10px] font-medium uppercase tracking-[.15em] text-[#62584E]">
-          {basic?"Classic Keep card":upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Basic" : "Live engraving preview"}
+          {basic?"Classic Keep card":upgradeStatus?.tier === "basic" ? "Signature engraving preview · not included in Personal Keep" : "Live engraving preview"}
         </figcaption>
       </figure>
       {basic && <aside aria-label="Signature upgrade" className="mt-4 rounded-[14px] border border-[#D9D2C9] bg-[#FFFDFC] p-4">
-        <p className="text-sm font-semibold text-[#494038]">Personalized card engraving is not included in Basic.</p>
+        <p className="text-sm font-semibold text-[#494038]">Personalized card engraving is not included in Personal Keep.</p>
         <p className="mt-1 text-[13px] leading-5 text-muted-foreground">Your opening and closing lines stay in your film. Upgrade if you’d like to personalize the physical card.</p>
         <button type="button" disabled={!!disabled || !onUpgradeToSignature} onClick={onUpgradeToSignature} className="keep-premium-action mt-3 min-h-12 w-full text-sm">See engraving upgrades</button>
       </aside>}
@@ -124,7 +124,7 @@ export function KeepOpeningPersonalization({ project, onUpdate, disabled, before
         })}
       </div>
       </div><aside aria-label="Card engraving note" className="keep-final-card-note">
-        <p><strong>Basic cards</strong> feature the Keep logo, tap icon and “Some things are worth keeping.” No personalized engraving.</p>
+        <p><strong>Personal Keep cards</strong> feature the Keep logo, tap icon and “Some things are worth keeping.” No personalized engraving.</p>
         {!basic && <p>Your closing line stays in the film.</p>}
       </aside>
     </section>}
