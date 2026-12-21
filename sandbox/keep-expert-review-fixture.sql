@@ -1,6 +1,6 @@
 do $test$ declare
  a uuid := gen_random_uuid(); k uuid := gen_random_uuid(); p uuid := gen_random_uuid(); p2 uuid := gen_random_uuid();
- r public.keep_sandbox_expert_reviews; again public.keep_sandbox_expert_reviews; rev timestamptz := now();
+ r public.keep_sandbox_expert_reviews; again public.keep_sandbox_expert_reviews; rev timestamptz := now(); p3 uuid:=gen_random_uuid(); k3 uuid:=gen_random_uuid(); u public.keep_sandbox_expert_reviews;
 begin
  if has_table_privilege('authenticated','public.keep_sandbox_expert_reviews','SELECT')
    or has_table_privilege('anon','public.keep_sandbox_expert_review_queue','SELECT')
@@ -35,4 +35,15 @@ begin
  insert into public.keep_purchases(id,shopify_order_id,shopify_line_item_id,shopify_variant_id,unit_index,purchaser_email,paid_at,status,stripe_checkout_session_id,stripe_payment_intent_id,sandbox_review_offer,sandbox_review_cart_paid)
  values(p2,'review-test-'||p2,'base','fixture',0,'cart-fixture@example.invalid',rev,'paid','cs_test_base2','pi_base2',true,true);
  if not exists(select from public.keep_sandbox_expert_reviews where purchase_id=p2 and source='cart' and state='paid') then raise exception 'missing cart entitlement';end if;
+ insert into public.keeps(id,owner_id,recipient_name,status,published_at) values(k3,a,'Synthetic refund fixture','ready',rev);
+ insert into public.keep_purchases(id,owner_id,keep_id,shopify_order_id,shopify_line_item_id,shopify_variant_id,unit_index,purchaser_email,paid_at,status,stripe_checkout_session_id,stripe_payment_intent_id,sandbox_review_offer)
+ values(p3,a,k3,'review-test-'||p3,'base','fixture',0,'review-fixture@example.invalid',rev,'reserved','cs_test_base3','pi_base3',true);
+ select * into u from public.keep_sandbox_review_begin(k3,a);
+ update public.keep_sandbox_expert_reviews set stripe_session='cs_test_refund1' where id=u.id;
+ if not public.keep_sandbox_review_settle(u.id,'cs_test_refund1','pi_refund1',497) then raise exception 'refund fixture not settled';end if;
+ if not public.keep_sandbox_review_consent(p3,a,rev) then raise exception 'refund fixture consent failed';end if;
+ select * into u from public.keep_sandbox_review_request_refund(k3,a);
+ if u.state<>'refund_pending' or u.revision is not null or u.consenting_owner is not null then raise exception 'refund did not immediately revoke permission';end if;
+ if public.keep_sandbox_review_consent(p3,a,rev) then raise exception 'refunding order regained access';end if;
+ begin perform public.keep_sandbox_review_begin(k3,a);raise exception SQLSTATE 'K0023'; exception when raise_exception then null;end;
 end $test$;
