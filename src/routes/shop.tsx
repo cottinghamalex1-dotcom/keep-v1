@@ -11,6 +11,8 @@ function LaunchShop(){
  const [tier,setTier]=useState<KeepTier>("signature"),[extraCards,setExtraCards]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[promo,setPromo]=useState(""),[applied,setApplied]=useState<{code:string;discount:number}|null>(null),[applying,setApplying]=useState(false);
  const [expertAvailable,setExpertAvailable]=useState(false),[expertSelected,setExpertSelected]=useState(false);
  const item=packages.find(x=>x.id===tier)!;
+ const addReview=expertSelected&&expertAvailable;
+ const subtotalCents=item.amount*100+extraCards*3900+(addReview?497:0);
  const requestIntent=useRef<{cart:string;id:string}|null>(null);
  useEffect(()=>{
   const controller=new AbortController();
@@ -41,7 +43,7 @@ function LaunchShop(){
   setApplied({code:result.promoCode||code,discount:result.discountCents});
  }catch(e){setError(e instanceof Error?e.message:"Could not apply this code.")}finally{setApplying(false)}}
  async function checkout(){if(busy||applying)return;setBusy(true);setError("");try{
-  const result=await requestCheckout(applied?.code||promo.trim()||undefined);
+  const result=await requestCheckout(addReview?undefined:applied?.code||promo.trim()||undefined);
   try{window.sessionStorage.setItem(QA_CART_KEY,JSON.stringify({tier,extraCards}));}catch{/* Checkout still works without storage. */}
   requestIntent.current=null; // A later intentional purchase must not reuse a completed Checkout Session.
   window.location.assign(result.url);
@@ -58,16 +60,18 @@ function LaunchShop(){
       <button type="button" aria-label="Add one additional card" disabled={extraCards===10||busy||applying} onClick={()=>{setExtraCards(n=>Math.min(10,n+1));clearApplied()}} className="flex h-11 w-11 items-center justify-center text-xl hover:bg-[#45413d] focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-[#e8e1d7] disabled:opacity-40">+</button>
     </div>
   </div>
-  <div className="rounded-xl border border-[#4b4844] bg-[#373532] p-4 space-y-3 text-[#f6f3ed]">
+  {!addReview&&<div className="rounded-xl border border-[#4b4844] bg-[#373532] p-4 space-y-3 text-[#f6f3ed]">
     <label htmlFor="keep-promo" className="block text-sm font-semibold">Have a promo code?</label>
     <div className="flex gap-2"><input id="keep-promo" placeholder="Enter promo code" value={promo} maxLength={80} autoCapitalize="characters" autoComplete="off" spellCheck={false} disabled={busy||applying} className="min-w-0 flex-1 rounded-lg border border-[#bcb4a9] bg-[#f6f3ed] px-3 py-3 text-sm text-[#242322] placeholder:text-[#6b665f] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e8e1d7]" onChange={e=>{setPromo(e.target.value);clearApplied()}} onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();void apply()}}}/><button className="shrink-0 rounded-lg border border-[#bcb4a9] bg-[#e8e1d7] px-4 text-sm font-medium text-[#242322] hover:bg-[#f6f3ed] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#e8e1d7] disabled:opacity-60" type="button" disabled={!promo.trim()||busy||applying} onClick={()=>void apply()}>{applying?"Checking…":"Apply"}</button></div>
     {applied?<div className="flex items-center justify-between gap-3 text-sm"><p role="status" className="font-medium text-[#b9e2b9]">{applied.code} applied</p><button className="underline" type="button" disabled={busy||applying} onClick={()=>{setPromo("");clearApplied()}}>Remove</button></div>:<p className="text-xs text-[#d7d1c8]">You can also enter your code at Stripe checkout. One promo per order.</p>}
     {!applied&&promo.trim()&&error&&<button type="button" className="text-sm underline" onClick={()=>{setPromo("");clearApplied()}}>Clear code and enter it at checkout</button>}
-  </div>
+  </div>}
+  {addReview&&<p className="text-sm text-muted-foreground">This sandbox test does not combine promo codes with expert review.</p>}
   <div className="space-y-2 border-t pt-4">
-    <div className="flex justify-between text-base"><span>Subtotal</span><span>${(item.amount+extraCards*39).toFixed(2)}</span></div>
+    {addReview&&<div className="flex justify-between text-sm"><span>Expert review</span><span>$4.97</span></div>}
+    <div className="flex justify-between text-base"><span>Subtotal</span><span>${(subtotalCents/100).toFixed(2)}</span></div>
     {applied&&<div className="flex justify-between text-green-700 text-sm"><span>Promotion</span><span>−${(applied.discount/100).toFixed(2)}</span></div>}
-    <div className="flex justify-between pt-2 text-xl"><span>Estimated total</span><strong>${((item.amount+extraCards*39)-(applied?.discount??0)/100).toFixed(2)}</strong></div>
+    <div className="flex justify-between pt-2 text-xl"><span>Estimated total</span><strong>${((subtotalCents-(addReview?0:applied?.discount??0))/100).toFixed(2)}</strong></div>
   </div>
   <p className="text-sm text-muted-foreground">Standard U.S. shipping included. Tax not enabled in this test yet.</p>
   {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
