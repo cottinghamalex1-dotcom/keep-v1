@@ -22,10 +22,10 @@ export type ProductionPreview = {
   canAddCards?:boolean;cardStyle?:"classic"|"engraved";extraCardUnitCents?:number;maxAdditionalCards?:number;
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
 };
-export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal, expertReviewConsent=false) {
+export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal, expertReviewConsent=false, expertProofId?:string) {
   const session=await activeKeepSession();
   if(!session)throw new Error("Sign in to review your Keep.");
-  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",...(signal?{signal}:{}),cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest,...(expertReviewConsent?{expertReviewConsent:true}:{})})});
+  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",...(signal?{signal}:{}),cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest,...(expertReviewConsent&&expertProofId?{expertReviewConsent:true,expertProofId}:{})})});
 }
 export async function updateProductionShipping(keepId:string,shipping:ProductionShipping,expectedShipping:ProductionShipping){
   const session=await activeKeepSession();if(!session)throw new Error("Sign in to update delivery.");
