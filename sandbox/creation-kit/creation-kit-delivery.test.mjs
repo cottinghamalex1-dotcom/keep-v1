@@ -34,7 +34,7 @@ runInNewContext(stripTypeScriptTypes(code),{
    throw Error("unexpected request");
  }
 });
-function call(body,origin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app",token="Bearer synthetic.fixture"){
+function call(body,origin="https://keep-v1-git-keep-creation-kit-integrated-qa-keep23.vercel.app",token="Bearer synthetic.fixture"){
  return server(new Request(env.SUPABASE_URL,{method:"POST",headers:{Origin:origin,Authorization:token},body:JSON.stringify(body)}));
 }
 assert.equal((await call({action:"availability"},"https://app.mykeepcard.com")).status,404);
