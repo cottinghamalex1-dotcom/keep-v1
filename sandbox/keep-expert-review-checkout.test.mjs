@@ -21,6 +21,7 @@ const deps={endpoint:sandbox,stripeKeyIsRestrictedTest:true,enabled:true,priceId
   db:{from:makeTable,async rpc(name,args){
     calls.push({name,args});
     if(name==="keep_sandbox_review_begin"){currentReview??={...review};return {data:currentReview,error:null};}
+    if(name==="keep_sandbox_review_request_refund"){assert.equal(args.p_keep,keepId);currentReview.state="refund_pending";return {data:currentReview,error:null};}
     if(name==="keep_sandbox_review_settle"){assert.equal(args.p_subtotal,497);currentReview.state="paid";return {data:true,error:null};}
     throw Error(name);
   }},
@@ -38,7 +39,15 @@ const deps={endpoint:sandbox,stripeKeyIsRestrictedTest:true,enabled:true,priceId
       assert(data.get("success_url").includes("expert_review=success"));
       return {livemode:false,id:"cs_test_review1",url:"https://checkout.stripe.com/test",status:"open"};
     }
-    if(url==="/checkout/sessions/cs_test_review1")return {livemode:false,id:"cs_test_review1",url:"https://checkout.stripe.com/test",status:"open"};
+    if(url==="/checkout/sessions/cs_test_review1")return {livemode:false,id:"cs_test_review1",url:"https://checkout.stripe.com/test",status:"open",amount_total:497,payment_intent:"pi_review1",metadata:{keep_action:"qa_expert_review",attempt_id:attemptId,purchase_id:purchaseId}};
+    if(url==="/refunds"){
+      const data=new URLSearchParams(init.body);
+      assert.equal(data.get("payment_intent"),"pi_review1");
+      assert.notEqual(data.get("payment_intent"),purchase.stripe_payment_intent_id);
+      assert.equal(data.get("amount"),"497");
+      assert.equal(init.headers["Idempotency-Key"],"qa-review-refund-"+attemptId);
+      return {id:"re_review1",payment_intent:"pi_review1",amount:497,currency:"usd",status:"succeeded",metadata:{qa_review_attempt:attemptId}};
+    }
     throw Error(url);
   },
   async owner(){return {id:ownerId,email_confirmed_at:new Date().toISOString()};}
@@ -63,3 +72,8 @@ const postCount=calls.length;
 assert.equal((await handler.handle(req,{action:"expert-review-start",keepId})).status,409);
 assert.equal(calls.length,postCount);
 console.log("Mock checkout: production target blocked, no charge on status, one test session despite repeated attempts, paid order blocked.");
+currentReview.stripe_intent="pi_review1";
+assert.equal((await handler.handle(req,{action:"expert-review-refund",keepId})).body.state,"reversed");
+assert.equal(currentReview.stripe_refund,"re_review1");
+assert.equal(calls.filter(c=>c.url==="/refunds").length,1);
+console.log("Mock refund: exactly 497 cents to stand-alone review intent; base intent untouched.");
