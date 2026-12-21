@@ -121,8 +121,8 @@ grant execute on function public.keep_sandbox_review_cart_capture(),public.keep_
  public.keep_sandbox_review_hold() to service_role;
 
 -- Keep the sandbox order's media private and prevent a retry from charging
--- again while an opt-out refund is in flight. Bundled cart payments require
--- a separately reconciled partial refund and are deliberately not auto-refunded.
+-- again while a refund is in flight. The caller must separately prove exact
+-- zero-tax/zero-shipping allocation for a bundled cart payment.
 create function public.keep_sandbox_review_request_refund(p_keep uuid,p_owner uuid)
 returns public.keep_sandbox_expert_reviews language plpgsql set search_path='' as $$
 declare p public.keep_purchases; r public.keep_sandbox_expert_reviews;
@@ -131,7 +131,7 @@ begin
    and sandbox_review_offer and stripe_checkout_session_id ~ '^cs_test_[a-zA-Z0-9]+$' for update;
  if p.id is null then raise exception 'This test order is not eligible'; end if;
  select * into r from public.keep_sandbox_expert_reviews where purchase_id=p.id
-   and source='production' and state in ('paid','refund_pending') and assigned_reviewer is null for update;
+   and source in ('production','cart') and state in ('paid','refund_pending') and assigned_reviewer is null for update;
  if r.id is null then raise exception 'Review refunds for this order require support'; end if;
  update public.keep_sandbox_expert_reviews set state='refund_pending',revision=null,consenting_owner=null
   where id=r.id returning * into r;
