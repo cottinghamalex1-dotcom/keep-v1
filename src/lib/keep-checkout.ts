@@ -1,5 +1,5 @@
 import type { CardEngravingLayout } from "./keep-card-engraving";
-import { activeKeepSession } from "@/lib/keep-cloud";
+import { activeKeepSession, readKeepSession } from "@/lib/keep-cloud";
 import { keepCommerceRequest } from "@/lib/keep-commerce-client";
 import type { Artwork, EngravingDesign } from "@/lib/keep-engraving-svg";
 import { publicationRequest } from "@/lib/keep-publish";
@@ -18,13 +18,14 @@ export type ProductionPreview = {
   revision?: string; digest?: string; approved?: boolean;
   shipping?: ProductionShipping;
   pendingAddition?: {quantity:number;state:"pending"|"review";checkoutCreated:boolean}|null;
+  expertReview?: {available:boolean;state:"none"|"pending"|"paid"|"completed"|"reversed"};
   canAddCards?:boolean;cardStyle?:"classic"|"engraved";extraCardUnitCents?:number;maxAdditionalCards?:number;
   artworks?: {design:EngravingDesign;quantity:number;artwork:Artwork}[];
 };
-export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal) {
+export async function productionRequest(keepId:string, action:"preview"|"approve", preview?:ProductionPreview, signal?:AbortSignal, expertReviewConsent=false) {
   const session=await activeKeepSession();
   if(!session)throw new Error("Sign in to review your Keep.");
-  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",...(signal?{signal}:{}),cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest})});
+  return keepCommerceRequest<ProductionPreview>("/functions/v1/keep-production",session,{method:"POST",...(signal?{signal}:{}),cache:"no-store",body:JSON.stringify({action,keepId,revision:preview?.revision,digest:preview?.digest,...(expertReviewConsent?{expertReviewConsent:true}:{})})});
 }
 export async function updateProductionShipping(keepId:string,shipping:ProductionShipping,expectedShipping:ProductionShipping){
   const session=await activeKeepSession();if(!session)throw new Error("Sign in to update delivery.");
@@ -33,6 +34,21 @@ export async function updateProductionShipping(keepId:string,shipping:Production
 export async function productionCardCheckout(keepId:string,action:"card-addition-start"|"card-addition-status",options:{quantity?:number;cancel?:boolean}={}){
   const session=await activeKeepSession();if(!session)throw new Error("Sign in to update your cards.");
   return keepCommerceRequest<{url?:string;refresh?:boolean;pending?:boolean;state?:string}>("/functions/v1/keep-stripe-commerce",session,{method:"POST",cache:"no-store",body:JSON.stringify({action,keepId,...options})});
+}
+export async function sandboxExpertReviewCheckout(keepId:string,action:"expert-review-start"|"expert-review-status",cancel=false){
+  const sandboxOrigin="https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+  const sandboxDb="https://fypbcagmxsxghsuurpeg.supabase.co";
+  const pk="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
+  if(typeof window==="undefined"||window.location.origin!==sandboxOrigin)throw Error("Expert review payments are disabled outside the isolated sandbox.");
+  const session=readKeepSession();
+  let issuer="";
+  try {const b64=session?.access_token.split(".")[1];if(b64)issuer=JSON.parse(atob(b64.replace(/-/g,"+").replace(/_/g,"/"))).iss;}catch{/* Do not send an unrecognized token. */}
+  if(!session||issuer!==sandboxDb+"/auth/v1")throw Error("Sign back into the sandbox before continuing.");
+  const response=await fetch(sandboxDb+"/functions/v1/keep-stripe-commerce",{method:"POST",cache:"no-store",signal:AbortSignal.timeout(30000),
+    headers:{apikey:pk,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:JSON.stringify({action,keepId,cancel})});
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error??"Expert review couldn't connect. Your draft is safe.");
+  return result as {url?:string;sessionId?:string;state?:string;available?:boolean};
 }
 export type CheckoutKeep = {
   id: string;
