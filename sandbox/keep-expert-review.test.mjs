@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { paidExpertReview, reviewMediaAllowed } from "./keep-expert-review.ts";
+import { paidExpertReview, reviewMediaAllowed, refundableCartReview, isExactExpertRefund } from "./keep-expert-review.ts";
 const x={sessionId:"cs_test_review1",purchaseId:"purchase",attemptId:"attempt",priceId:"price_review",standalone:true};
 const s={id:x.sessionId,livemode:false,mode:"payment",payment_status:"paid",currency:"usd",payment_intent:"pi_review1",amount_subtotal:497,amount_total:497,metadata:{keep_action:"qa_expert_review",purchase_id:x.purchaseId,attempt_id:x.attemptId}};
 const i={id:s.payment_intent,livemode:false,status:"succeeded",amount_received:497,latest_charge:{livemode:false,amount_refunded:0,disputed:false}};
@@ -18,3 +18,23 @@ const args={paid:true,reversed:false,caseActive:true,reviewerId:"r",assignedRevi
 assert(reviewMediaAllowed(args));
 for(const override of [{paid:false},{reversed:true},{caseActive:false},{assignedReviewer:"other"},{consentingOwner:"other"},{consentingPurchase:"other"},{approvedRevision:"v2"}])assert(!reviewMediaAllowed({...args,...override}));
 console.log("22 exact payment and revision-access assertions passed.");
+const bundle={...cart,metadata:{...cart.metadata,keep_source:"keep-expert-review-testing"},total_details:{amount_tax:0,amount_shipping:0,amount_discount:0}};
+const bundleItems=cartLines.map(r=>({...r,amount_total:r.amount_subtotal}));
+const bundleIntent={...i,amount_received:6397,latest_charge:{...i.latest_charge,amount:6397,currency:"usd"}};
+const source={sessionId:s.id,intentId:i.id,priceId:x.priceId};
+assert(refundableCartReview(bundle,bundleItems,bundleIntent,source));
+for(const field of ["amount_tax","amount_shipping","amount_discount"]){
+ assert(!refundableCartReview({...bundle,total_details:{...bundle.total_details,[field]:1}},bundleItems,bundleIntent,source));
+}
+assert(!refundableCartReview({...bundle,total_details:{}},bundleItems,bundleIntent,source));
+assert(!refundableCartReview(bundle,bundleItems,{...bundleIntent,latest_charge:{...bundleIntent.latest_charge,amount_refunded:100}},source));
+assert(!refundableCartReview(bundle,bundleItems,{...bundleIntent,latest_charge:{...bundleIntent.latest_charge,amount_refunded:497}},source));
+assert(!refundableCartReview({...bundle,amount_total:6500},bundleItems,bundleIntent,source));
+assert(!refundableCartReview(bundle,[...bundleItems,bundleItems[1]],bundleIntent,source));
+assert(!refundableCartReview(bundle,bundleItems,bundleIntent,{...source,intentId:"pi_unrelated"}));
+assert(!refundableCartReview(bundle,[{...bundleItems[0],amount_total:5899},bundleItems[1]],bundleIntent,source));
+const refunded={id:"re_review1",currency:"usd",amount:497,payment_intent:i.id,metadata:{qa_review_attempt:x.attemptId}};
+assert(isExactExpertRefund(refunded,x.attemptId,i.id));
+assert(!isExactExpertRefund({...refunded,amount:496},x.attemptId,i.id));
+assert(!isExactExpertRefund({...refunded,metadata:{}},x.attemptId,i.id));
+console.log("14 bundled allocation assertions passed; tax, shipping, discounts, existing partial and wrong target fail closed.");
