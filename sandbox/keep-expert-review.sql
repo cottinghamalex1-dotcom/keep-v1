@@ -109,7 +109,7 @@ create view public.keep_sandbox_expert_review_queue with (security_invoker=true)
  join public.keep_purchases p on p.id=r.purchase_id and p.owner_id=r.consenting_owner
  join public.keep_fulfillment f on f.purchase_id=r.purchase_id and f.approved_revision=r.revision
  join public.keeps k on k.id=p.keep_id and k.owner_id=p.owner_id and k.published_at=r.revision
- where r.state='paid' and p.status='approved';
+ where r.state='paid' and p.status='approved' and not f.issue_flag;
 revoke all on public.keep_sandbox_expert_review_queue from public,anon,authenticated;
 grant select on public.keep_sandbox_expert_review_queue to service_role;
 
