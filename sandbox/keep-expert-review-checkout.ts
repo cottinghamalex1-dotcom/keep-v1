@@ -182,7 +182,7 @@ export function sandboxExpertReview(d:{
     const back=qaOrigin+"/checkout?keep="+encodeURIComponent(body.keepId)+"&production=1";
     const form=new URLSearchParams({mode:"payment",customer:original.customer,success_url:back+"&expert_review=success",cancel_url:back+"&expert_review=cancelled",
       "line_items[0][price]":d.priceId,"line_items[0][quantity]":"1","automatic_tax[enabled]":"false",integration_identifier:"keep-review-qa-wgfmqcbw"});
-    for(const [key,v] of Object.entries({keep_action:EXPERT_REVIEW_ACTION,attempt_id:order.id,purchase_id:p.id})){
+    for(const [key,v] of Object.entries({keep_source:"keep-expert-review-testing",keep_action:EXPERT_REVIEW_ACTION,attempt_id:order.id,purchase_id:p.id})){
       form.set("metadata["+key+"]",v);
       form.set("payment_intent_data[metadata]["+key+"]",v);
     }
