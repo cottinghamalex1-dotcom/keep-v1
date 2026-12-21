@@ -101,7 +101,7 @@ Deno.serve(async(req)=>{
   const variants=[{variant:"basic" as const,quantity:(main?0:1)+extraLogo},{variant:"signature" as const,quantity:(main?1:0)+extraEngraved}];
   const artworks=variants.filter(v=>v.quantity>0).map(v=>{const design=savedEngravingDesign(project,v.variant);return {design,quantity:v.quantity,artwork:buildEngravingSvg(design,a)};});
   const digest=await sha(new TextEncoder().encode(JSON.stringify({revision:k.published_at,artworks,shipping})));
-  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false,pendingAddition,expertReview,canAddCards:p.pricing_version==="2026-12-02"&&f.card_count<10001,cardStyle:main?"engraved":"classic",extraCardUnitCents:3900,maxAdditionalCards:Math.min(10,10001-f.card_count)});
+  if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false,pendingAddition,expertReview,canAddCards:false,cardStyle:main?"engraved":"classic",extraCardUnitCents:3900,maxAdditionalCards:Math.min(10,10001-f.card_count)});
   if(pendingAddition)return reply({error:"Resolve the additional card checkout before approval."},409);
   if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
   if(["pending","refund_pending"].includes(expertReview?.state??""))return reply({error:"Complete or cancel the expert review checkout before approval."},409);
