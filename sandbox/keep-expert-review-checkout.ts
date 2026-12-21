@@ -1,0 +1,119 @@
+import { exactTestSession, paidExpertReview, EXPERT_REVIEW_CENTS, EXPERT_REVIEW_ACTION } from "./keep-expert-review.ts";
+const qaOrigin = "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app";
+const qaProject = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+export function sandboxExpertReview(d:{
+  endpoint:string;stripeKeyIsRestrictedTest:boolean;enabled:boolean;priceId:string;
+  db:any;stripe:(url:string,init?:RequestInit)=>Promise<any>;
+  owner:(req:Request)=>Promise<{id:string;email_confirmed_at?:string}|null>;
+}){
+  const correctTarget=d.endpoint.replace(/\/$/,"")===qaProject&&d.stripeKeyIsRestrictedTest;
+  const available=()=>correctTarget&&d.enabled&&d.priceId.startsWith("price_");
+  const disabled=()=>{if(!correctTarget)throw Error("Only the isolated Keep sandbox can process an expert review.");};
+  async function validPrice(){
+    if(!available())return false;
+    const p=await d.stripe("/prices/"+encodeURIComponent(d.priceId));
+    return p.active===true&&p.livemode===false&&p.currency==="usd"&&p.unit_amount===EXPERT_REVIEW_CENTS
+      &&p.type==="one_time"&&p.tax_behavior==="exclusive";
+  }
+  async function reconcile(sessionId:string,failed=false){
+    disabled();
+    if(!exactTestSession(sessionId))throw Error("Not a sandbox checkout.");
+    const s=await d.stripe("/checkout/sessions/"+encodeURIComponent(sessionId));
+    const m=s?.metadata??{};
+    if(s.id!==sessionId||s.livemode!==false||m.keep_action!==EXPERT_REVIEW_ACTION||!uuid(m.attempt_id))
+      throw Error("Invalid expert review checkout.");
+    const {data:a,error}=await d.db.from("keep_sandbox_expert_reviews").select("*").eq("id",m.attempt_id).maybeSingle();
+    if(error||!a||a.source!=="production"||a.purchase_id!==m.purchase_id||(a.stripe_session&&a.stripe_session!==sessionId))
+      throw Error("Expert review attempt mismatch.");
+    if(a.state==="reversed")return "reversed";
+    if(!a.stripe_session){
+      const result=await d.db.from("keep_sandbox_expert_reviews").update({stripe_session:sessionId})
+        .eq("id",a.id).eq("state","pending").is("stripe_session",null);
+      if(result.error)throw result.error;
+    }
+    if(s.payment_status!=="paid"){
+      if(!failed&&s.status!=="expired")return "pending";
+      const expired=await d.db.from("keep_sandbox_expert_reviews").update({state:"expired"})
+        .eq("id",a.id).eq("stripe_session",sessionId).eq("state","pending");
+      if(expired.error)throw expired.error;
+      return "expired";
+    }
+    if(typeof s.payment_intent!=="string")throw Error("No expert review payment reference.");
+    const li=await d.stripe("/checkout/sessions/"+encodeURIComponent(sessionId)+"/line_items?limit=2");
+    const pi=await d.stripe("/payment_intents/"+encodeURIComponent(s.payment_intent)+"?expand[]=latest_charge");
+    if(li.has_more||!Array.isArray(li.data)||!paidExpertReview(s,li.data,pi,{sessionId,purchaseId:a.purchase_id,attemptId:a.id,priceId:d.priceId,standalone:true}))
+      throw Error("Expert review payment did not reconcile.");
+    const r=await d.db.rpc("keep_sandbox_review_settle",{p_attempt:a.id,p_session:sessionId,p_intent:pi.id,p_subtotal:EXPERT_REVIEW_CENTS});
+    if(r.error||r.data!==true)throw Error("Could not record the expert review payment.");
+    return "paid";
+  }
+  async function revoke(intent:string){
+    disabled();
+    if(!/^pi_[a-zA-Z0-9]+$/.test(intent))return;
+    const r=await d.db.from("keep_sandbox_expert_reviews").update({state:"reversed",assigned_reviewer:null})
+      .eq("stripe_intent",intent).in("state",["paid","completed"]);
+    if(r.error)throw r.error;
+  }
+  async function handle(req:Request,body:Record<string,unknown>){
+    disabled();
+    const owner=await d.owner(req);
+    if(!owner?.email_confirmed_at||!uuid(body.keepId))return {status:401,body:{error:"Sign in with the verified Keep account."}};
+    if(body.action!=="expert-review-status"&&body.action!=="expert-review-start")return {status:400,body:{error:"Invalid expert-review action."}};
+    const {data:p,error}=await d.db.from("keep_purchases").select("id,status,sandbox_review_offer,stripe_checkout_session_id,stripe_payment_intent_id")
+      .eq("keep_id",body.keepId).eq("owner_id",owner.id).maybeSingle();
+    if(error)throw error;
+    if(!p?.sandbox_review_offer||!exactTestSession(p.stripe_checkout_session_id))return {status:200,body:{available:false,state:"none"}};
+    const prior=await d.db.from("keep_sandbox_expert_reviews").select("*").eq("purchase_id",p.id)
+      .in("state",["pending","paid","completed","reversed"]).maybeSingle();
+    if(prior.error)throw prior.error;
+    const a=prior.data;
+    if(body.action==="expert-review-status"){
+      let state=a?.state??"none";
+      if(state==="pending"&&exactTestSession(a.stripe_session)){
+        if(body.cancel===true){
+          const current=await d.stripe("/checkout/sessions/"+encodeURIComponent(a.stripe_session));
+          if(current.livemode===false&&current.status==="open")
+            try{await d.stripe("/checkout/sessions/"+encodeURIComponent(a.stripe_session)+"/expire",{method:"POST"});}catch{/* Stripe may have settled in parallel. */}
+        }
+        state=await reconcile(a.stripe_session);
+      }
+      return {status:200,body:{state,available:state==="none"&&available()&&p.status==="reserved"}};
+    }
+    if((a&&a.state!=="pending")||p.status!=="reserved"||!(await validPrice()))
+      return {status:409,body:{error:"An expert review is not available for this order."}};
+    const original=await d.stripe("/checkout/sessions/"+encodeURIComponent(p.stripe_checkout_session_id));
+    if(original.livemode!==false||original.payment_status!=="paid"||typeof original.customer!=="string"||
+       original.payment_intent!==p.stripe_payment_intent_id||typeof original.payment_intent!=="string")
+      return {status:409,body:{error:"The original test payment could not be verified."}};
+    const pi=await d.stripe("/payment_intents/"+encodeURIComponent(original.payment_intent)+"?expand[]=latest_charge");
+    if(pi.livemode!==false||pi.status!=="succeeded"||pi.latest_charge?.amount_refunded!==0||pi.latest_charge?.disputed!==false)
+      return {status:409,body:{error:"The original test payment is no longer eligible."}};
+    const begin=await d.db.rpc("keep_sandbox_review_begin",{p_keep:body.keepId,p_owner:owner.id});
+    const order=begin.data;
+    if(begin.error||!order?.id||order.purchase_id!==p.id)throw Error("The review attempt could not be started.");
+    if(order.stripe_session){
+      if(!exactTestSession(order.stripe_session))throw Error("Could not verify the previous checkout.");
+      const s=await d.stripe("/checkout/sessions/"+encodeURIComponent(order.stripe_session));
+      if(s.livemode===false&&s.status==="open"&&String(s.url).startsWith("https://checkout.stripe.com/"))return {status:200,body:{url:s.url,sessionId:s.id}};
+      await reconcile(order.stripe_session);
+      return {status:409,body:{error:"The previous checkout has been reconciled. Reopen your order before retrying."}};
+    }
+    if(Date.now()-Date.parse(order.created_at)>23*3600000)
+      return {status:409,body:{error:"This pending order needs support before another payment attempt."}};
+    const back=qaOrigin+"/checkout?keep="+encodeURIComponent(body.keepId)+"&production=1";
+    const form=new URLSearchParams({mode:"payment",customer:original.customer,success_url:back+"&expert_review=success",cancel_url:back+"&expert_review=cancelled",
+      "line_items[0][price]":d.priceId,"line_items[0][quantity]":"1","automatic_tax[enabled]":"false",integration_identifier:"keep-review-qa-wgfmqcbw"});
+    for(const [key,v] of Object.entries({keep_action:EXPERT_REVIEW_ACTION,attempt_id:order.id,purchase_id:p.id})){
+      form.set("metadata["+key+"]",v);
+      form.set("payment_intent_data[metadata]["+key+"]",v);
+    }
+    const s=await d.stripe("/checkout/sessions",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded","Idempotency-Key":"qa-review-"+order.id},body:form.toString()});
+    if(s.livemode!==false||!exactTestSession(s.id)||!String(s.url).startsWith("https://checkout.stripe.com/"))
+      throw Error("Checkout did not return an isolated test session.");
+    const bind=await d.db.from("keep_sandbox_expert_reviews").update({stripe_session:s.id}).eq("id",order.id).eq("state","pending").is("stripe_session",null);
+    if(bind.error)throw bind.error;
+    return {status:200,body:{url:s.url,sessionId:s.id}};
+  }
+  return {available,validPrice,handle,reconcile,revoke,action:EXPERT_REVIEW_ACTION};
+}
