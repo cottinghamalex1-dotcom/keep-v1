@@ -1,6 +1,6 @@
 # Expert review QA candidate
 
-**Not deployed.** No paid live path and no effect on production. Existing
+**Hosted QA frontend and candidate Edge slugs deployed, checkout disabled.** No paid live path and no effect on production. Existing
 Kit/self-review, Made Right Guarantee, and standard production checks remain
 included with or without this add-on.
 
@@ -27,13 +27,12 @@ included with or without this add-on.
 1. Use a separate QA release artifact with an exact Supabase URL and publishable
    key for **fypbcagmxsxghsuurpeg**. Fail the bundle check on production ref
    **lwkzhpwugtosbidxvdcr** or any live payment route in the browser bundle.
-   The baseline Git branch still contains production defaults in shared auth,
-   browser checkout, and commerce modules; do not deploy it as-is.
-2. Preserve and checksum the existing QA function bundles before creating
-   separate QA candidate functions or a separately routed artifact. Confirm
+   The preview build rewrites those defaults only on the exact expert-review QA branch. Do not deploy any unstaged source or preview artifact to production.
+2. Use the separate v1 candidate functions deployed to the exact sandbox project: `keep-review-qa-commerce` and `keep-review-qa-production`. Existing `keep-stripe-commerce` v29 and `keep-production` v9 were unchanged. Confirm
    restricted key can read the sandbox test Price and that signed Stripe
    webhooks reach test candidate routing. Pin the exact sandbox-only config;
    keep expert checkout flag false until synthetic setup is complete.
+   Keep dedicated `KEEP_SANDBOX_EXPERT_REVIEW_WEBHOOK_SECRET` only in sandbox secrets; the baseline webhook secret must never be reused. Arm with `KEEP_SANDBOX_EXPERT_REVIEW_ENABLED` only after staff and isolation are validated.
 3. Give only specifically assigned, verified reviewer identities a staff-facing
    entry point and completion action. The candidate database view provides
    a service-role-only queue of eligible order IDs; it is not an authenticated
@@ -57,5 +56,4 @@ included with or without this add-on.
   Explicit database check confirmed the feature table did not remain.
 - The 22 receipt and revision-access assertions and the mocked checkout
   scenarios ran under Node. No provider session was created by those tests.
-  Syntax parsing passed for the three server TypeScript files. Browser build,
-  reviewer-facing UI, and hosted test settlement have not passed yet.
+  Syntax parsing passed for the three server TypeScript files. Browser verified the candidate Shop loads, hides expert review, and refuses sandbox checkout with all feature gates dark. Reviewer-facing immutable playback, bundled refunds, and hosted settlement have not passed yet. The mock stand-alone refund verifies exactly 497 cents to its own intent and never touches the package.
