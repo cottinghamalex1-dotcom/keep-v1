@@ -135,7 +135,7 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
   };
   const eligible=!!production && ["published_customer","simulated_order"].includes(production.classification) && !production.approved;
   const simulated=production?.classification==="simulated_order"||production?.classification==="simulated_approved";
-  const canApprove=eligible&&production?.expertReview?.state!=="pending"&&(production?.expertReview?.state!=="paid"||expertConsent)&&!production?.pendingAddition&&!changesEditing&&!changesBusy&&!!production?.digest&&!!production.revision&&!!production.artworks?.length&&!!production.shipping?.name&&!!production.shipping.address1&&!!production.shipping.city&&!!production.shipping.region&&!!production.shipping.postalCode&&!!production.shipping.country;
+  const canApprove=eligible&&!["pending","refund_pending"].includes(production?.expertReview?.state??"")&&(production?.expertReview?.state!=="paid"||expertConsent)&&!production?.pendingAddition&&!changesEditing&&!changesBusy&&!!production?.digest&&!!production.revision&&!!production.artworks?.length&&!!production.shipping?.name&&!!production.shipping.address1&&!!production.shipping.city&&!!production.shipping.region&&!!production.shipping.postalCode&&!!production.shipping.country;
   const approve=async()=>{
     if(!consent||!canApprove||!production||busy)return;
     setBusy(true);setError("");
@@ -214,6 +214,14 @@ export function KeepSaveAndPurchase({ keep, promptContributors=false, promptRevi
           Expert review payment is unresolved.{" "}
           <button type="button" className="underline" onClick={()=>{void sandboxExpertReviewCheckout(keep.id,"expert-review-status",true).then(refreshProduction).catch(e=>setError(e instanceof Error?e.message:"Couldn't resolve review."));}}>Cancel or verify payment</button>
         </div>}
+        {production.expertReview?.state==="refund_pending"&&<div role="status" className="text-sm">Expert review refund pending. Your draft is safe.{" "}<button type="button" className="underline" onClick={()=>{void sandboxExpertReviewCheckout(keep.id,"expert-review-status").then(refreshProduction).catch(e=>setError(e instanceof Error?e.message:"Couldn't confirm refund."));}}>Check refund status</button></div>}
+        {production.expertReview?.state==="paid"&&production.expertReview.source==="production"&&<button type="button" className="self-start text-sm underline disabled:opacity-50"
+          disabled={busy||expertPending} onClick={()=>{
+            setExpertPending(true);setError("");
+            void sandboxExpertReviewCheckout(keep.id,"expert-review-refund").then(refreshProduction)
+              .catch(e=>setError(e instanceof Error?e.message:"Couldn't request refund."))
+              .finally(()=>setExpertPending(false));
+          }}>Remove expert review and refund $4.97 (sandbox)</button>}
         {production.expertReview?.state==="paid"&&<label className="flex items-start gap-3 text-sm">
           <input type="checkbox" checked={expertConsent} onChange={event=>setExpertConsent(event.target.checked)}/>
           I allow a Keep expert to review this approved version of my film and card before delivery.
