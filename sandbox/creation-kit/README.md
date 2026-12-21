@@ -2,10 +2,10 @@
 
 Alex's Kit is optional for a paid Signature/Family Keep. This branch does not
 enable checkout, change pricing/creation permissions, deploy an Edge Function,
-or send a new/duplicate email. For an already claimed and verified eligible
-sandbox receipt, the app can show a lightweight confirmation with **Start My
+or send a new/duplicate email. For a verified eligible sandbox receipt (owned, or matching the verified
+checkout email plus exact receipt while still unclaimed), the app can show a lightweight confirmation with **Start My
 Keep** first, then the download. If the kit is disabled, purchase is Personal,
-receipt is unclaimed, or optional validation is unavailable, the original
+receipt cannot be matched, or optional validation is unavailable, the original
 post-payment create destination is unchanged. The same kit resource can appear
 on app Home only after protected eligibility checks.
 
@@ -56,9 +56,12 @@ Family, Personal, other account, refund/dispute, a live-mode object, bad PDF byt
 unchanged non-qualifying email, and a single hosted secondary CTA after
 Start My Keep. No hosted buyer, Stripe payment, or email was created by tests.
 
-Call the staged metrics RPC only on authorized download request, with section
-null and a stable retry event UUID. This is a protected PDF delivery attempt,
-not an assertion that the PDF or a section was read. Do not add view pixels
-or links inside the PDF. No duplicated purchase event or automatic
+Call the staged metrics RPC only on authorized explicit download or section
+selection for an already claimed order, with a stable retry event UUID. Whole
+download = section null. Optional collapsed section links map to PDF pages
+2, 3, 4 and 5 for the five-page approved revision and preview the original
+protected PDF inline; PDF viewer support for starting on a selected page varies.
+These metrics are delivery attempts/explicit page target selections, not proof
+that the PDF was read. Do not add view pixels or links inside the PDF. No duplicated purchase event or automatic
 creative-start tracking set by this branch. An app click alone is not receipt
 or draft proof.
