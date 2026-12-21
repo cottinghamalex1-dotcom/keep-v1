@@ -168,3 +168,21 @@ end $$;
 revoke all on function public.keep_record_creation_started(uuid,uuid,uuid),public.keep_record_kit_access(uuid,uuid,uuid,text),public.keep_admin_creation_kit_metrics(integer,integer,uuid,uuid,uuid) from public,anon,authenticated,service_role;
 grant execute on function public.keep_record_creation_started(uuid,uuid,uuid),public.keep_record_kit_access(uuid,uuid,uuid,text) to service_role;
 grant execute on function public.keep_admin_creation_kit_metrics(integer,integer,uuid,uuid,uuid) to authenticated;
+
+-- External entry is restricted to the authenticated owner of a fresh sandbox draft.
+-- Only the deliberate, newly-created editor path calls this function; the inner
+-- function checks verified checkout, coverage, status and exact ownership again.
+create function public.keep_record_own_creation_started(p_keep_id uuid)
+returns boolean language plpgsql security definer set search_path='' as $$
+declare v_owner uuid := (select auth.uid()); v_purchase uuid;
+begin
+ if v_owner is null then return false; end if;
+ select p.id into v_purchase
+ from public.keep_purchases p join public.keeps k on k.id=p.keep_id and k.owner_id=p.owner_id
+ where p.keep_id=p_keep_id and p.owner_id=v_owner and k.status='draft'
+   and k.created_at >= clock_timestamp() - interval '15 minutes';
+ if v_purchase is null then return false; end if;
+ return public.keep_record_creation_started(v_owner,v_purchase,p_keep_id);
+end $$;
+revoke all on function public.keep_record_own_creation_started(uuid) from public,anon,authenticated,service_role;
+grant execute on function public.keep_record_own_creation_started(uuid) to authenticated;
