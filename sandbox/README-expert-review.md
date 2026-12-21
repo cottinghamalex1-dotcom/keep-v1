@@ -56,4 +56,28 @@ included with or without this add-on.
   Explicit database check confirmed the feature table did not remain.
 - The 22 receipt and revision-access assertions and the mocked checkout
   scenarios ran under Node. No provider session was created by those tests.
-  Syntax parsing passed for the three server TypeScript files. Browser verified the candidate Shop loads, hides expert review, and refuses sandbox checkout with all feature gates dark. Reviewer-facing immutable playback, bundled refunds, and hosted settlement have not passed yet. The mock stand-alone refund verifies exactly 497 cents to its own intent and never touches the package.
+  Syntax parsing passed for the three server TypeScript files. Browser verified the candidate Shop loads, hides expert review, and refuses sandbox checkout with all feature gates dark. Reviewer-facing immutable playback and hosted checkout/refunds have not passed yet. The bundled refund controller is implemented for sandbox carts with exact zero tax, shipping, and discount; a taxed, discounted, shipping-bearing, or previously partially refunded order fails closed and needs staff allocation. The mock stand-alone refund verifies exactly 497 cents to its own intent and never touches the package.
+
+### Shared sandbox webhook gate
+
+The legacy sandbox commerce webhook currently shares the Stripe test account
+and joins charge/refund events to a purchase by PaymentIntent. A candidate
+cart refund therefore can hit legacy handling first and mark the shared
+sandbox purchase for operator review, even when the candidate independently
+proves that the only refund was the $4.97 review. No automatic code or SQL
+override clears that hold: doing so could clear an unrelated manual refund
+or dispute. Before enabling hosted tests, prove delivery ownership by routing
+only candidate-tagged test PaymentIntents to the candidate handler (and no
+legacy handling of those intents), or use fully separate Stripe test account
+and Supabase staging DB. Any shared-handler filter must preserve existing events
+and be separately approved and verified test-only. The candidate recognizes
+its own exact, sole refund without suppressing full base refunds, disputes,
+or unrelated partial refunds. Full base reversal revokes the review and clears
+assignment; an unresolved base hold keeps the order out of the review queue.
+
+For live taxed checkout, exact line-level tax/discount allocation and any
+standalone tax paid must be journaled when the Price line settles. Do not infer
+a refund from `$4.97 + estimated tax`, from total order discount allocation,
+or from the dashboard's order total. This candidate's automatic path proves
+all three charges are explicitly zero and handles a single exact Stripe refund
+with an attempt-specific metadata marker. Ambiguous refunds remain manual.
