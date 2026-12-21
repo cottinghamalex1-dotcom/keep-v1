@@ -431,7 +431,7 @@ async function receiveWebhook(req: Request) {
   if(event.livemode!==false)return reply(req,{error:"Live events are not accepted in QA."},400);
   // Never acknowledge a genuine sandbox payment event that cannot be reconciled.
   // Stripe must retry it until the live API credentials are repaired.
-  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created"].includes(event.type)&&!SANDBOX_KEY)
+  if(["checkout.session.completed","checkout.session.async_payment_succeeded","checkout.session.async_payment_failed","checkout.session.expired","charge.refunded","charge.dispute.created","refund.created","refund.updated"].includes(event.type)&&!SANDBOX_KEY)
     return reply(req,{error:"Sandbox Stripe verification is unavailable."},503);
   if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
     const sessionId = event.data?.object?.id;
@@ -447,10 +447,15 @@ async function receiveWebhook(req: Request) {
     await cardAdditions.reconcile(event.data.object.id,event.type==="checkout.session.async_payment_failed");
   } else if (["checkout.session.expired","checkout.session.async_payment_failed"].includes(event.type)&&event.data?.object?.metadata?.keep_action==="qa_tier_upgrade") {
     await reconcileTierUpgrade(event.data.object.id,event.type==="checkout.session.async_payment_failed");
+  } else if (["refund.created","refund.updated"].includes(event.type)&&Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_PRICE")) {
+    await expert.reconcileRefund(event.data?.object?.id);
   } else if (["charge.refunded","charge.dispute.created"].includes(event.type)) {
     const paymentIntent = event.data?.object?.payment_intent;
     if (typeof paymentIntent === "string") {
-      if(Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_PRICE"))await expert.revoke(paymentIntent);
+      if(Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_PRICE")){
+        if(event.type==="charge.dispute.created"||event.data?.object?.refunded===true)await expert.revoke(paymentIntent);
+        else if(await expert.reconcileChargePartial(event.data?.object))return reply(req,{received:true,expertReviewOnly:true});
+      }
       await cardAdditions.refund(paymentIntent);
       const {data:base,error:findError}=await admin.from("keep_purchases").select("id").eq("stripe_payment_intent_id",paymentIntent).maybeSingle();
       if(findError)throw findError;
