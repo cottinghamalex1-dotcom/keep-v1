@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
+import { KeepExpertReviewCartOption } from "@/components/keep-expert-review-offer";
 import { type KeepTier } from "@/lib/keep-pricing";
 const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_G8YT9GP-7dNJ_md8WVwTKg_QJwJqOPF";
@@ -8,9 +9,12 @@ const packages=[{id:"basic",name:"Basic",amount:49,voices:1,description:"Logo-on
 export const Route=createFileRoute("/shop")({component:LaunchShop});
 function LaunchShop(){
  const [tier,setTier]=useState<KeepTier>("signature"),[extraCards,setExtraCards]=useState(0),[busy,setBusy]=useState(false),[error,setError]=useState(""),[promo,setPromo]=useState(""),[applied,setApplied]=useState<{code:string;discount:number}|null>(null),[applying,setApplying]=useState(false);
+ const [expertAvailable,setExpertAvailable]=useState(false),[expertSelected,setExpertSelected]=useState(false);
  const item=packages.find(x=>x.id===tier)!;
  const requestIntent=useRef<{cart:string;id:string}|null>(null);
  useEffect(()=>{
+  const controller=new AbortController();
+  void fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"availability"})}).then(r=>r.json()).then(r=>setExpertAvailable(r.sandbox===true&&r.open===true&&r.expertReviewAvailable===true)).catch(()=>{});
   try{
    const query=new URLSearchParams(window.location.search);
    const saved=query.get("resumeCart")==="1"
@@ -21,12 +25,13 @@ function LaunchShop(){
     setTier(restored.id);setExtraCards(saved.extraCards);
    }
   }catch{/* Private browsing or corrupt temporary cart must not block checkout. */}
+  return ()=>controller.abort();
  },[]);
  function clearApplied(){setApplied(null);setError("");}
  async function requestCheckout(code?:string){
-  const cart=JSON.stringify([tier,extraCards,code??""]);
+  const cart=JSON.stringify([tier,extraCards,code??"",expertSelected]);
   if(requestIntent.current?.cart!==cart)requestIntent.current={cart,id:crypto.randomUUID()};
-  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",checkoutIntentId:requestIntent.current.id,...(code?{promoCode:code}:{})})});
+  const resp=await fetch(endpoint+"/functions/v1/keep-stripe-commerce",{method:"POST",headers:{"Content-Type":"application/json",apikey:publicKey},body:JSON.stringify({action:"checkout",tier,voiceCount:item.voices,extraCards,extraCardStyle:tier==="basic"?"classic":"engraved",engravingUpgrade:false,source:"website",expertReview:expertAvailable&&expertSelected,checkoutIntentId:requestIntent.current.id,...(code?{promoCode:code}:{})})});
   const result=await resp.json();if(!resp.ok||!result.sessionId?.startsWith("cs_test_")||!result.url?.startsWith("https://checkout.stripe.com/"))throw Error(result.error||"Sandbox checkout unavailable.");
   return result;
  }
@@ -66,6 +71,7 @@ function LaunchShop(){
   </div>
   <p className="text-sm text-muted-foreground">Standard U.S. shipping included. Tax not enabled in this test yet.</p>
   {error&&<p role="alert" className="text-sm text-red-600">{error}</p>}
+  <KeepExpertReviewCartOption available={expertAvailable} selected={expertSelected} onChange={selected=>{if(!busy&&!applying){clearApplied();setExpertSelected(selected);}}}/>
   <button type="button" disabled={busy||applying} onClick={checkout} className="w-full rounded-full bg-foreground py-4 text-background">{busy?"Opening test checkout…":"Open sandbox checkout"}</button>
  </div></main>
 }
