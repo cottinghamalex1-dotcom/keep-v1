@@ -1,6 +1,6 @@
 do $test$ declare
  a uuid := gen_random_uuid(); k uuid := gen_random_uuid(); p uuid := gen_random_uuid(); p2 uuid := gen_random_uuid();
- r public.keep_sandbox_expert_reviews; again public.keep_sandbox_expert_reviews; rev timestamptz := now(); p3 uuid:=gen_random_uuid(); k3 uuid:=gen_random_uuid(); u public.keep_sandbox_expert_reviews;
+ r public.keep_sandbox_expert_reviews; again public.keep_sandbox_expert_reviews; rev timestamptz := now(); p3 uuid:=gen_random_uuid(); k3 uuid:=gen_random_uuid(); k2 uuid:=gen_random_uuid(); u public.keep_sandbox_expert_reviews;
 begin
  if has_table_privilege('authenticated','public.keep_sandbox_expert_reviews','SELECT')
    or has_table_privilege('anon','public.keep_sandbox_expert_review_queue','SELECT')
@@ -29,12 +29,21 @@ begin
  update public.keep_fulfillment set engraving_approved=true where purchase_id=p;
  update public.keep_purchases set status='approved' where id=p;
  if not exists(select from public.keep_sandbox_expert_review_queue where purchase_id=p) then raise exception 'missing queue row'; end if;
+ update public.keep_fulfillment set issue_flag=true where purchase_id=p;
+ if exists(select from public.keep_sandbox_expert_review_queue where purchase_id=p) then raise exception 'unallocated refund hold leaked review metadata';end if;
+ update public.keep_fulfillment set issue_flag=false where purchase_id=p;
  begin update public.keep_purchases set status='in_production' where id=p;raise exception SQLSTATE 'K0022'; exception when raise_exception then null;end;
  update public.keep_sandbox_expert_reviews set state='completed' where id=r.id;
  update public.keep_purchases set status='in_production' where id=p;
  insert into public.keep_purchases(id,shopify_order_id,shopify_line_item_id,shopify_variant_id,unit_index,purchaser_email,paid_at,status,stripe_checkout_session_id,stripe_payment_intent_id,sandbox_review_offer,sandbox_review_cart_paid)
  values(p2,'review-test-'||p2,'base','fixture',0,'cart-fixture@example.invalid',rev,'paid','cs_test_base2','pi_base2',true,true);
  if not exists(select from public.keep_sandbox_expert_reviews where purchase_id=p2 and source='cart' and state='paid') then raise exception 'missing cart entitlement';end if;
+ insert into public.keeps(id,owner_id,recipient_name,status,published_at) values(k2,a,'Synthetic bundled recipient','ready',rev);
+ update public.keep_purchases set owner_id=a,keep_id=k2,status='reserved' where id=p2;
+ select * into u from public.keep_sandbox_review_request_refund(k2,a);
+ if u.state<>'refund_pending' or u.source<>'cart' or u.stripe_intent<>'pi_base2' then raise exception 'bundled refund claim changed its payment target';end if;
+ select * into again from public.keep_sandbox_review_request_refund(k2,a);
+ if again.id<>u.id then raise exception 'bundled refund claim is not idempotent';end if;
  insert into public.keeps(id,owner_id,recipient_name,status,published_at) values(k3,a,'Synthetic refund fixture','ready',rev);
  insert into public.keep_purchases(id,owner_id,keep_id,shopify_order_id,shopify_line_item_id,shopify_variant_id,unit_index,purchaser_email,paid_at,status,stripe_checkout_session_id,stripe_payment_intent_id,sandbox_review_offer)
  values(p3,a,k3,'review-test-'||p3,'base','fixture',0,'review-fixture@example.invalid',rev,'reserved','cs_test_base3','pi_base3',true);
