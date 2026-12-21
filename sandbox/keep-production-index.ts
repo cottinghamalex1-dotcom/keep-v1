@@ -83,9 +83,9 @@ Deno.serve(async(req)=>{
   if(additionsError)throw additionsError;
   const enabled=launchQA&&Deno.env.get("KEEP_SANDBOX_EXPERT_REVIEW_ENABLED")==="true";
   const row=enabled&&p.sandbox_review_offer?await admin.from("keep_sandbox_expert_reviews")
-    .select("state").eq("purchase_id",p.id).in("state",["pending","paid","completed","reversed"]).maybeSingle():null;
+    .select("state,source").eq("purchase_id",p.id).in("state",["pending","paid","completed","reversed","refund_pending"]).maybeSingle():null;
   if(row?.error)throw row.error;
-  const expertReview=enabled&&p.sandbox_review_offer?{state:row?.data?.state??"none",available:true}:undefined;
+  const expertReview=enabled&&p.sandbox_review_offer?{state:row?.data?.state??"none",source:row?.data?.source,available:true}:undefined;
   const pendingAddition=additions?.[0]?{quantity:additions[0].quantity,state:additions[0].state,checkoutCreated:!!additions[0].stripe_session_id}:null;
   const parsed=manifestSchema.safeParse(k.published_project);
   if(!parsed.success)return reply({error:"The saved film needs review. Save it again from the editor."},409);
@@ -104,7 +104,7 @@ Deno.serve(async(req)=>{
   if(body.action==="preview")return reply({classification:launchQA?"simulated_order":"published_customer",revision:k.published_at,artworks,shipping,digest,approved:false,pendingAddition,expertReview,canAddCards:p.pricing_version==="2026-12-02"&&f.card_count<10001,cardStyle:main?"engraved":"classic",extraCardUnitCents:3900,maxAdditionalCards:Math.min(10,10001-f.card_count)});
   if(pendingAddition)return reply({error:"Resolve the additional card checkout before approval."},409);
   if(body.revision!==k.published_at||body.digest!==digest)return reply({error:"Your preview changed. Reload it before approving."},409);
-  if(expertReview?.state==="pending")return reply({error:"Complete or cancel the expert review checkout before approval."},409);
+  if(["pending","refund_pending"].includes(expertReview?.state??""))return reply({error:"Complete or cancel the expert review checkout before approval."},409);
   if(expertReview?.state==="paid"){
    if(body.expertReviewConsent!==true)return reply({error:"Confirm that a Keep expert may see this version before sending it."},409);
    const consent=await admin.rpc("keep_sandbox_review_consent",{p_purchase:p.id,p_owner:user.id,p_revision:k.published_at});
