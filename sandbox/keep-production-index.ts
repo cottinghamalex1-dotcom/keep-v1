@@ -8,10 +8,8 @@ const endpoint=Deno.env.get("SUPABASE_URL")!;
 const admin=createClient(endpoint,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false}});
 // The isolated QA database accepts only the Keep preview host, never a live purchase.
 const launchQA = new URL(endpoint).hostname === "fypbcagmxsxghsuurpeg.supabase.co";
-const qaOrigin = (origin:string) => origin === "https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app" ||
- /^https:\/\/keep-v1-[a-z0-9]+-keep23\.vercel\.app$/.test(origin);
-const origins=new Set(["https://app.mykeepcard.com","https://admin.mykeepcard.com","https://keep-v1.vercel.app","http://localhost:3000","http://localhost:5173"]);
-const allowedOrigin=(origin:string)=>launchQA?qaOrigin(origin):origins.has(origin);
+const originQA="https://keep-v1-git-keep-expert-review-sandbox-keep23.vercel.app";
+const allowedOrigin=(origin:string)=>launchQA&&origin===originQA;
 const uuid=(v:unknown)=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const sha=async (data:BufferSource)=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",data)),n=>n.toString(16).padStart(2,"0")).join("");
 let cached:Promise<EngravingAssets>|undefined;
@@ -32,7 +30,7 @@ async function assets(){
 }
 Deno.serve(async(req)=>{
  const origin=req.headers.get("origin")??"";
- const headers={"Access-Control-Allow-Origin":allowedOrigin(origin)?origin:(launchQA?"https://keep-v1-git-keep-launch-qa-app-keep23.vercel.app":"https://app.mykeepcard.com"),"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
+ const headers={"Access-Control-Allow-Origin":allowedOrigin(origin)?origin:originQA,"Access-Control-Allow-Headers":"authorization,apikey,content-type,x-client-info","Access-Control-Allow-Methods":"POST,OPTIONS","Vary":"Origin","Cache-Control":"no-store"};
  const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
  if(!launchQA)return reply({error:"Sandbox route unavailable."},503);
  if(req.method==="OPTIONS")return new Response(null,{headers});
