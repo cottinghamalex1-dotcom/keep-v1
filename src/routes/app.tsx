@@ -20,6 +20,7 @@ import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { KeepPasswordRecovery } from "@/components/keep-password-recovery";
+import { KeepCreationKit } from "@/components/keep-creation-kit";
 import { KeepPurchaseGuide } from "@/components/keep-purchase-guide";
 import { KeepPurchaseWelcome } from "@/components/keep-purchase-welcome";
 import { tierCommerce, validCheckoutId, type PaidCheckout } from "@/lib/keep-tier-commerce";
@@ -144,7 +145,7 @@ function KeepDashboard() {
     const resume=new URLSearchParams(params.get("resumeSearch")??"");
     const direct=params.get("payment")==="success"?params.get("session_id"):params.get("next")==="keep"&&resume.get("create")==="1"?resume.get("session_id"):null;
     let receipt:string|null=validCheckoutId(direct)?direct:null;
-    try{if(receipt)sessionStorage.setItem("keep-purchased-handoff",receipt);else{const stored=sessionStorage.getItem("keep-purchased-handoff");if(validCheckoutId(stored))receipt=stored;}}catch{/* URL stays valid */}
+    try{if(receipt)sessionStorage.setItem("keep-purchased-handoff",receipt);else if(window.location.hash!=="#creation-kit"){const stored=sessionStorage.getItem("keep-purchased-handoff");if(validCheckoutId(stored))receipt=stored;}}catch{/* URL stays valid */}
     if(receipt){setPurchaseHandoffId(receipt);setRegister(true);}
     setSession(readSession());setReady(true);
   }, []);
@@ -155,8 +156,8 @@ function KeepDashboard() {
       if(cancelled)return;
       if(!result.paid){setHandoffError("We’re still verifying this payment. Please try again shortly.");return;}
       setPaidHandoff(result);
-      // The receipt is server-verified before the first creative screen is opened.
-      window.location.replace("/?create=1&session_id="+encodeURIComponent(purchaseHandoffId));
+      // The creator enters only after selecting the explicit Start button.
+      // Keep resume independent of the optional Creation Kit.
     }).catch(e=>{if(!cancelled)setHandoffError(e instanceof Error?e.message:"Couldn’t verify payment. Please retry.");});
     return()=>{cancelled=true;};
   },[session?.access_token,purchaseHandoffId,handoffRetry]);
@@ -231,6 +232,15 @@ function KeepDashboard() {
   if (!ready) return <KeepLoadingScreen />;
   if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);setConfirmationSent(false);setRecoveryReturning(true);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);setConfirmationSent(false);setRecoveryReturning(false);toast.success("Password updated. Welcome back!");}}/>;
   if (!session&&(purchaseHandoffId||register||confirmationSent)) return <KeepPurchaseWelcome key={purchaseHandoffId||"account"} receipt={purchaseHandoffId} api={api} initialEmail={email} initialPending={confirmationSent} initialReturning={recoveryReturning} onForgotPassword={address=>{setEmail(address);setPassword("");setRecovering(true);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setConfirmationSent(false);setRegister(false);}}/>;
+  if (purchaseHandoffId&&session&&paidHandoff?.paid&&purchasedKeepPath) return <main className="min-h-dvh bg-background text-foreground">
+    <div className="mx-auto max-w-[540px] space-y-5 px-7 py-12 sm:px-8">
+      <a href="/app#creation-kit" className="keep-wordmark">Keep</a>
+      <h1 className="keep-editorial-title mt-8">{paidHandoff.keepId?"Your Keep is waiting for you.":"Your Keep is ready to create."}</h1>
+      <p className="text-sm leading-6 text-muted-foreground">Your payment is confirmed. Start when you’re ready.</p>
+      <a href={paidHandoff.keepId?purchasedKeepPath:purchasedKeepPath+"&start=1"} className="keep-premium-action inline-flex min-h-12 items-center justify-center px-5">{paidHandoff.keepId?"Resume My Keep":"Start My Keep"}</a>
+      <KeepCreationKit key={session.user.id} session={session} sessionId={purchaseHandoffId}/>
+    </div>
+  </main>;
   if (purchaseHandoffId&&session) return <main className="min-h-dvh bg-background text-foreground"><div className="mx-auto max-w-[540px] px-7 py-12"><span className="keep-wordmark">Keep</span><h1 className="keep-editorial-title mt-12">Let’s begin.</h1><p className="mt-5 text-muted-foreground" role="status">{handoffError||"Connecting your verified purchase to your Keep…"}</p>{handoffError&&<div className="mt-6 flex flex-wrap gap-5"><button className="underline" onClick={()=>setHandoffRetry(i=>i+1)}>Try again</button><button className="underline" onClick={signOut}>Use another email</button></div>}</div></main>;
   if (session && accountLoadedFor !== session.access_token) return <KeepLoadingScreen />;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
@@ -286,6 +296,7 @@ function KeepDashboard() {
           </div>
           <div className="min-w-0 space-y-7">
             <KeepAccountCommerce key={session.user.id} accountId={session.user.id} readyKeepIds={keeps.filter(k=>k.status==="ready"&&k.published_at&&productionOrders[k.id]==="awaiting").map(k=>k.id)} />
+            <KeepCreationKit key={"kit:"+session.user.id} session={session}/>
             {purchaseHandoffId&&!paidHandoff?.paid?<div className="mt-8 rounded-2xl border border-border bg-muted/40 p-5 text-left" role="status"><strong>Connecting your purchase</strong><p className="mt-2 text-sm leading-6 text-muted-foreground">{handoffError||"We’re looking up your verified payment. Your Keep will be ready in a moment."}</p>{handoffError&&<div className="mt-3 flex flex-wrap gap-4 text-sm"><button className="underline" type="button" onClick={()=>setHandoffRetry(i=>i+1)}>Retry</button><button className="underline" type="button" onClick={signOut}>Use another email</button></div>}</div>:<>{purchasedKeepPath&&<KeepCreateCTA {...creationAccess} purchasedKeepPath={purchasedKeepPath} resumePurchase={!!paidHandoff?.keepId}/>} {purchasedKeepPath&&!paidHandoff?.keepId&&<div className="mx-auto mt-3 flex items-center justify-center gap-2 text-sm text-muted-foreground"><span aria-hidden="true">↑</span><button type="button" className="underline underline-offset-4" onClick={()=>setShowGuide(true)}>Start here · show me how</button></div>}</>}
           </div>
         </div>
