@@ -81,3 +81,36 @@ a refund from `$4.97 + estimated tax`, from total order discount allocation,
 or from the dashboard's order total. This candidate's automatic path proves
 all three charges are explicitly zero and handles a single exact Stripe refund
 with an attempt-specific metadata marker. Ambiguous refunds remain manual.
+
+### Staged ownership fence (not installed)
+
+The exact sandbox legacy commerce bundle v29 is preserved. The optional
+`keep-stripe-commerce-legacy-isolation-index.ts` candidate is literally that
+existing bundle plus one import and four lines at the signed charge/refund
+entry point. Bundle its existing sandbox `card-additions.ts` byte-for-byte
+plus `keep-review-qa-ownership.ts` if and only if an authorized owner approves
+that migration. The guard runs only when the candidate configuration is
+armed. An original/base or ambiguous refund, full refund, dispute, or any live
+or wrong target cannot be identified as the expert-only event.
+
+Bundle the candidate's reciprocal `keep-review-qa-candidate-ownership.ts`
+with the separately deployed candidate commerce slug. It ignores legacy test
+events after authenticating webhook signatures and requires test mode and
+provider-retrieved candidate PaymentIntent ownership for charge/refund
+events. Checkout ownership is attached server-side to both the Checkout
+Session and PaymentIntent; unsupported additional-card/tier purchase offers
+are disabled on this preview candidate only. The existing QA preview and
+legacy functions do not change. `refund.created` and `refund.updated` payloads
+do not themselves have `livemode`; the verified event and provider payment
+provide that assertion.
+
+Candidate Stripe webhook must be created under **Keep — Launch Testing** with
+exact destination
+`https://fypbcagmxsxghsuurpeg.supabase.co/functions/v1/keep-review-qa-commerce`.
+Subscribe only `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, `checkout.session.expired`,
+`charge.refunded`, `charge.dispute.created`, `refund.created`, `refund.updated`.
+Never reuse the legacy endpoint or secret. Record the signing secret only in
+the existing encrypted Supabase sandbox Edge Function Secrets form, and verify
+the $4.97 test Price can be read by the restricted test key before arming.
+Do not activate while immutable exact artifact review is unavailable.
