@@ -77,3 +77,64 @@ assert.equal((await handler.handle(req,{action:"expert-review-refund",keepId})).
 assert.equal(currentReview.stripe_refund,"re_review1");
 assert.equal(calls.filter(c=>c.url==="/refunds").length,1);
 console.log("Mock refund: exactly 497 cents to stand-alone review intent; base intent untouched.");
+
+let bundledState={...review,source:"cart",state:"paid",stripe_session:"cs_test_base1",stripe_intent:"pi_base1",stripe_refund:null};
+const bundledCalls=[];
+let totalRefunded=0;
+let taxes=0;
+let stripeRefund;
+const bundleDB={...deps.db,from(table){
+ const q={select(){return q},eq(){return q},in(){return q},is(){return q},
+ update(row){Object.assign(bundledState,row);return q},
+ async maybeSingle(){return {data:table==="keep_purchases"?purchase:bundledState,error:null}},
+ then(resolve){return Promise.resolve({data:null,error:null}).then(resolve)}};
+ return q;
+},async rpc(name){
+ assert.equal(name,"keep_sandbox_review_request_refund");
+ if(bundledState.state==="reversed")return {data:null,error:"already reversed"};
+ bundledState.state="refund_pending";
+ return {data:bundledState,error:null};
+}};
+const bundleHandler=sandboxExpertReview({...deps,db:bundleDB,async stripe(url,init){
+ bundledCalls.push({url,init});
+ const price=6397;
+ if(url==="/checkout/sessions/cs_test_base1")return {id:"cs_test_base1",livemode:false,payment_status:"paid",payment_intent:"pi_base1",mode:"payment",currency:"usd",
+  amount_total:price,amount_subtotal:price,total_details:{amount_tax:taxes,amount_discount:0,amount_shipping:0},
+  metadata:{keep_source:"keep-expert-review-testing",expert_review_offer:"true",expert_review_opt_in:"true"}};
+ if(url==="/checkout/sessions/cs_test_base1/line_items?limit=100")return {has_more:false,data:[{price:{id:"price_keep"},quantity:1,amount_total:5900,amount_subtotal:5900},{price:{id:"price_review"},quantity:1,amount_total:497,amount_subtotal:497}]};
+ if(url.startsWith("/payment_intents/pi_base1"))return {id:"pi_base1",livemode:false,status:"succeeded",amount_received:price,latest_charge:{livemode:false,amount:price,currency:"usd",amount_refunded:totalRefunded,disputed:false}};
+ if(url.startsWith("/refunds?"))return {has_more:false,data:stripeRefund?[stripeRefund]:[]};
+ if(url==="/refunds/re_cart1")return stripeRefund;
+ if(url==="/refunds"){
+  const data=new URLSearchParams(init.body);
+  assert.equal(data.get("payment_intent"),"pi_base1");
+  assert.equal(data.get("amount"),"497");
+  assert.equal(init.headers["Idempotency-Key"],"qa-review-refund-"+attemptId);
+  totalRefunded=497;
+  stripeRefund={id:"re_cart1",payment_intent:"pi_base1",amount:497,currency:"usd",status:"succeeded",metadata:{qa_review_attempt:attemptId}};
+  return stripeRefund;
+ }
+ throw Error(url);
+}});
+taxes=25;
+assert.equal((await bundleHandler.handle(req,{action:"expert-review-refund",keepId})).status,409);
+assert.equal(bundledState.state,"paid");
+taxes=0;
+totalRefunded=130;
+assert.equal((await bundleHandler.handle(req,{action:"expert-review-refund",keepId})).status,409);
+assert.equal(bundledCalls.filter(c=>c.url==="/refunds").length,0);
+totalRefunded=0;
+assert.equal((await bundleHandler.handle(req,{action:"expert-review-refund",keepId})).body.state,"reversed");
+assert.equal(bundledState.stripe_refund,"re_cart1");
+assert.equal((await bundleHandler.handle(req,{action:"expert-review-refund",keepId})).status,409);
+assert.equal(bundledCalls.filter(c=>c.url==="/refunds").length,1);
+const charge={id:"ch_cart1",payment_intent:"pi_base1",livemode:false,refunded:false,amount_refunded:497};
+assert(await bundleHandler.reconcileChargePartial(charge));
+assert(await bundleHandler.reconcileChargePartial(charge));
+assert(!await bundleHandler.reconcileChargePartial({...charge,amount_refunded:700}));
+assert(!await bundleHandler.reconcileChargePartial({...charge,refunded:true}));
+bundledState={...bundledState,state:"paid",stripe_refund:null};
+await bundleHandler.revoke("pi_base1");
+assert.equal(bundledState.state,"reversed");
+assert.equal(bundledState.assigned_reviewer,null);
+console.log("Mock bundled refund: taxed and previously refunded orders fail before claiming, sole refund is $4.97, repeated webhook is harmless, full base reversal clears review assignment.");
