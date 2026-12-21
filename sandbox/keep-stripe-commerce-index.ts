@@ -477,7 +477,7 @@ Deno.serve(async req => {
     const body = await req.json();
     if (body?.action === "availability") return reply(req,{open:!!(admin&&CHECKOUT_ENABLED&&await webhookSecret()),pricingVersion:CATALOG_VERSION,sandbox:true,taxTestPending:true,expertReviewAvailable:expert.available()});
     if (["card-addition-start","card-addition-status"].includes(body?.action)) return await cardAdditions.handle(req,body);
-    if (["expert-review-start","expert-review-status"].includes(body?.action)&&expert.available()){const x=await expert.handle(req,body);return reply(req,x.body,x.status);}
+    if (["expert-review-start","expert-review-status","expert-review-refund"].includes(body?.action)&&expert.available()){const x=await expert.handle(req,body);return reply(req,x.body,x.status);}
     if (body?.action === "checkout") return await createCheckout(req, body);
     if (body?.action === "status") return await checkoutStatus(req, body);
     if (body?.action === "reserve") return await reserveVerifiedKeep(req, body);
