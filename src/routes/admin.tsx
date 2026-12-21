@@ -15,6 +15,8 @@ import { KeepAdminSupport } from "@/components/keep-admin-support";
 import { KeepAdminFinance } from "@/components/keep-admin-finance";
 import { KeepDeliveryAdmin } from "@/components/keep-delivery-admin";
 import { KeepAdminEngraving, KeepAdminEngravingTest } from "@/components/keep-admin-engraving";
+import { KeepExpertReviewQueue } from "@/components/keep-expert-review-queue";
+import { sandboxExactReviewEnabled,sandboxExpertStaffQueue } from "@/lib/keep-exact-artifact-qa";
 import "@/components/keep-account.css";
 import "@/components/keep-admin.css";
 
@@ -421,6 +423,8 @@ function KeepAdmin() {
             </select><ChevronDown size={17} aria-hidden="true"/></div>
           </div>
           <div className="keep-admin-content">
+            {sandboxExactReviewEnabled()&&new URLSearchParams(window.location.search).get("expertReviewQueue")==="1"&&
+              <KeepExpertReviewQueue enabled request={sandboxExpertStaffQueue}/>}
             {section === "orders" ? <section aria-labelledby="keep-admin-orders-title" className="keep-admin-section">
               <div className="keep-admin-section-heading">
                 <span className="keep-admin-icon"><ShoppingBag size={21} aria-hidden="true"/></span>
