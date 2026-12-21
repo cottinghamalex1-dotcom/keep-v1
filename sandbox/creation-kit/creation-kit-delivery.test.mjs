@@ -12,16 +12,17 @@ pdf.set(new TextEncoder().encode("%PDF-synthetic"));
 env.KEEP_QA_CREATION_KIT_PDF_SHA256=Buffer.from(await crypto.subtle.digest("SHA-256",pdf)).toString("hex");
 const owner="11111111-aaaa-4444-aaaa-111111111111", outsider="22222222-aaaa-4444-aaaa-222222222222";
 const purchase="33333333-aaaa-4444-aaaa-333333333333", eventId="44444444-aaaa-4444-aaaa-444444444444";
-let actor=owner, tier="signature", refund=0, disputed=false, live=false, calls=[], metrics=[], storage=0, tampered=false;
+let actor=owner, tier="signature", refund=0, disputed=false, live=false, calls=[], metrics=[], storage=0, tampered=false, unclaimed=false, checkoutEmail="you@example.invalid";
 let server;
 runInNewContext(stripTypeScriptTypes(code),{
  Request,Response,crypto,TextDecoder,Uint8Array,AbortSignal,Deno:{serve:fn=>server=fn,env:{get:key=>env[key]}},
  fetch:async(url,options)=>{
    calls.push(url);
-   if(url.endsWith("/auth/v1/user"))return Response.json({id:actor,is_anonymous:false,email_confirmed_at:"fixture"});
+   if(url.endsWith("/auth/v1/user"))return Response.json({id:actor,is_anonymous:false,email_confirmed_at:"fixture",email:checkoutEmail});
    if(url.endsWith("/keep_kit_delivery_candidates")){
      const body=JSON.parse(options.body);
-     return Response.json(body.p_owner_id===owner&&["signature","deluxe"].includes(tier)&&[null,"cs_test_fixture"].includes(body.p_session_id)?[{purchase_id:purchase,payment_intent_id:"pi_test"}]:[]);
+     const owns=unclaimed ? body.p_session_id==="cs_test_fixture" && body.p_verified_email==="you@example.invalid" : body.p_owner_id===owner && [null,"cs_test_fixture"].includes(body.p_session_id);
+     return Response.json(owns && ["signature","deluxe"].includes(tier)?[{purchase_id:purchase,payment_intent_id:"pi_test",claimed:!unclaimed}]:[]);
    }
    if(url.startsWith("https://api.stripe.com/"))return Response.json({id:"pi_test",livemode:live,status:"succeeded",currency:"usd",amount_received:7900,latest_charge:{payment_intent:"pi_test",livemode:live,paid:true,amount_refunded:refund,disputed}});
    if(url.endsWith("/keep_record_kit_access")){metrics.push(JSON.parse(options.body));return Response.json(true);}
@@ -65,6 +66,14 @@ assert.equal(reply.headers.get("cache-control"),"private, no-store, max-age=0");
 assert.equal(reply.headers.get("location"),null);
 assert.deepEqual(new Uint8Array(await reply.arrayBuffer()),pdf);
 assert.deepEqual(metrics,[{p_owner_id:owner,p_purchase_id:purchase,p_event_id:eventId,p_section:null}]);
+unclaimed=true;
+assert.deepEqual(await (await call({action:"availability"})).json(),{available:false});
+const first=await call({action:"download",sessionId:"cs_test_fixture",eventId});
+assert.equal(first.status,200);
+assert.equal(metrics.length,1);
+checkoutEmail="other@example.invalid";
+assert.equal((await call({action:"download",sessionId:"cs_test_fixture",eventId})).status,404);
+assert.equal((await call({action:"download",sessionId:"cs_test_fixture",eventId,p_verified_email:"you@example.invalid"})).status,400);
 const compose=runInNewContext(stripTypeScriptTypes(msg.replaceAll("export ",""))+"\ncompose;");
 const base={kind:"purchase",id:eventId,recipient:"buyer@example.invalid",customer_email:null,reference:purchase,detail:null,subject:null};
 const typical=compose(base,"test@example.invalid","help@example.invalid");
