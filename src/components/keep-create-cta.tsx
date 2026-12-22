@@ -10,8 +10,8 @@ export function KeepCreateCTA({newPurchase=false,requirePayment=false,internalTe
         <strong className="block font-display text-[clamp(27px,7vw,36px)] font-normal leading-[1.08] tracking-[-.035em] text-[#FFFAF3]">{newPurchase?"Buy a new Keep":purchase?"Buy a Keep":internalTest?"Create a test Keep":"Create a Keep"}</strong>
         <span className="mt-2 block text-[12px] leading-5 text-[#D0C4B6]">{newPurchase?"Another story begins here.":internalTest?"Internal only · no payment or fulfillment.":"Your story begins here."}</span>
       </span>
-      <span className="keep-home-create-cta__arrow relative z-10 flex size-[44px] shrink-0 items-center justify-center rounded-full border border-[#8B765F] bg-white/[.07] text-[#F7EDE1] transition-colors group-hover:border-[#CAB49D] group-hover:bg-white/[.13]" aria-hidden="true">
-        <ArrowUpRight className="size-5" strokeWidth={1.5} />
+      <span className={`relative z-10 flex size-[44px] shrink-0 items-center justify-center rounded-full border transition-colors ${newPurchase ? "border-[#D8C5AE] bg-[#F5EADD] text-[#30281F] shadow-[0_3px_8px_rgba(0,0,0,.22)] group-hover:bg-[#FFFAF3]" : "keep-home-create-cta__arrow border-[#8B765F] bg-white/[.07] text-[#F7EDE1] group-hover:border-[#CAB49D] group-hover:bg-white/[.13]"}`} aria-hidden="true">
+        <ArrowUpRight className="size-5" strokeWidth={newPurchase ? 2 : 1.5} />
       </span>
     </a>
   );
