@@ -241,7 +241,7 @@ describe("administrator route guards", () => {
     fireEvent.click(screen.getByRole("button",{name:/Inbox/}));
     expect(await screen.findByRole("heading",{name:"Inbox"})).toBeTruthy();
     expect(await screen.findByText(/Incoming routing is not verified/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button",{name:/500 matte black cards/}));
+    fireEvent.click(await screen.findByRole("button",{name:/Vendor.*500 matte black cards/}));
     expect(await screen.findByRole("heading",{name:"500 matte black cards"})).toBeTruthy();
     expect(screen.getByRole("button",{name:"Send reply"})).toBeDisabled();
     fireEvent.change(screen.getByRole("combobox",{name:"Message category"}),{target:{value:"Suppliers"}});
