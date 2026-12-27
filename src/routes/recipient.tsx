@@ -16,7 +16,7 @@ export const Route = createFileRoute('/recipient')({
     view:typeof search['view']==='string'?search['view']:undefined,
     editConsent:search['editConsent']==='verify'?'verify' as const:search['editConsent']==='request'?'request' as const:undefined,
     owner:typeof search['owner']==='string'?search['owner']:undefined,
-    vaultReturn:search["vaultReturn"]===1||search["vaultReturn"]==="1"?true:undefined,
+    vaultReturn:search["vaultReturn"]===true||search["vaultReturn"]==="true"||search["vaultReturn"]===1||search["vaultReturn"]==="1"?true:undefined,
     preview:search['preview']===true||search['preview']==='true'?true:undefined,
   }),
   head: () => ({meta:[{title:'A Keep for you — Keep'},{name:'description',content:'Something meaningful was kept for you.'},{name:'robots',content:'noindex, nofollow, noarchive'},{name:'referrer',content:'no-referrer'}]}),

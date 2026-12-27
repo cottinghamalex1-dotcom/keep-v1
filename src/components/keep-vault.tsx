@@ -64,7 +64,7 @@ export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSi
   }catch(e){setError(e instanceof Error?e.message:"Your Keep could not open.");}
   finally{setBusy("");}
  }
- return <section aria-labelledby="keep-vault-heading" className="space-y-6 pb-8">
+ return <section aria-labelledby="keep-vault-heading" className="mx-auto max-w-[850px] space-y-6 pb-8">
   <div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
    <div className="relative z-10 flex items-center justify-between">
     <p className="text-[10px] font-medium uppercase tracking-[.2em] text-[#CFB99E]">Your personal collection</p>
