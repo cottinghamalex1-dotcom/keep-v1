@@ -1,9 +1,9 @@
 import { normalizeShareJpeg } from "./keep-share-thumbnail";
 import { RECIPIENT_HEADERS } from "./keep-view-access";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
-const shareOrigin = "https://open.mykeepcard.com";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
+
 
 type CoverPhoto = { id: string; kind: "image"; url: string };
 
@@ -87,7 +87,7 @@ export async function sharePreviewMeta(request: Request): Promise<string> {
     '<meta property="og:description" content="Something meaningful was kept for you." />';
   // Make the title personal even when no eligible cover image exists.
   if (!preview.photo) return metadata;
-  const image = new URL("/recipient", shareOrigin);
+  const image = new URL("/recipient", new URL(request.url).origin);
   image.searchParams.set("view", token);
   image.searchParams.set("thumbnail", "1");
   image.searchParams.set("cover", "2");

@@ -1,8 +1,8 @@
 import { activeKeepSession, readKeepSession } from "@/lib/keep-cloud";
 import { activeKeepAdminSession } from "@/lib/keep-admin-auth";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-gift-events";
-const apikey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co/functions/v1/keep-gift-events";
+const apikey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type GiftShipment = {
   purchaseId:string; shipped:boolean; shippedAt:string|null; carrier:string|null;
   tracking:string|null; deliveredAt:string|null; emailSent:boolean;

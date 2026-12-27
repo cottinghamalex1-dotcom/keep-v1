@@ -1,7 +1,7 @@
 import { activeKeepSession } from "./keep-cloud";
 import { keepCommerceRequest } from "./keep-commerce-client";
-const endpoint="https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type EditStatus={status:"editable"|"production"|"needs_recipient"|"locked"|"pending"|"unlocked";expiresAt?:string};
 export async function ownerEditStatus(keepId:string):Promise<EditStatus>{
   const session=await activeKeepSession();

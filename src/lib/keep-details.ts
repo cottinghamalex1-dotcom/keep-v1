@@ -81,8 +81,8 @@ export type KeepDetailsRecord = {
   notes: KeepCreationNotes;
 };
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 
 /** Creation notes live in the private editable snapshot, never the recipient manifest.
  * Load only this Keep, on demand, with the signed-in owner's own credentials. */

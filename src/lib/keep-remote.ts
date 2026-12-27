@@ -4,8 +4,8 @@ import type { CreativeStory } from "./keep-project";
 import { activeKeepSession, type KeepSession } from "./keep-cloud";
 import type { MomentFraming, MomentTrim } from "./keep-framing";
 
-const API_URL = "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-remote-voices";
-const API_KEY = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const API_URL = "https://fypbcagmxsxghsuurpeg.supabase.co/functions/v1/keep-remote-voices";
+const API_KEY = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type RemoteScriptPart = { index: number; text: string };
 export type RemoteInviteStatus = {
   id: string; contributorId: string; contributorName: string;
@@ -92,7 +92,7 @@ export async function uploadRemoteMedia(token:string,file:File,kind:"image"|"vid
   const {signedUrl,path,mediaId}=await callApi<{signedUrl:string;path:string;mediaId:string}>({
     action:"prepare-media",token,kind,fileName:file.name,mimeType,size:file.size,durationSec,purpose,paragraphIndex,framing,
   });
-  const url=new URL(signedUrl,"https://lwkzhpwugtosbidxvdcr.supabase.co");
+  const url=new URL(signedUrl,"https://fypbcagmxsxghsuurpeg.supabase.co");
   const uploaded=await remoteFetch(url.toString(),{
     method:"PUT",headers:{"Content-Type":mimeType,"x-upsert":"false"},
     body:file,referrerPolicy:"no-referrer"
@@ -124,7 +124,7 @@ export async function uploadRemoteRecording(
   });
   // A limited-time signed URL uploads directly to private Storage; neither a
   // Keep login nor an exposed service-role key is required from the contributor.
-  const url=new URL(signedUrl,"https://lwkzhpwugtosbidxvdcr.supabase.co");
+  const url=new URL(signedUrl,"https://fypbcagmxsxghsuurpeg.supabase.co");
   const uploaded=await remoteFetch(url.toString(),{
     method:"PUT",
     headers:{"Content-Type":mimeType, "x-upsert":"false"},

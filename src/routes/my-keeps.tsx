@@ -17,8 +17,8 @@ import { clearDraft, loadDraft, projectBlobIds } from "@/lib/keep-project";
 import { deleteBlobs } from "@/lib/keep-media-store";
 
 export const Route = createFileRoute("/my-keeps")({ component: MyKeeps });
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 type Session = {access_token:string; refresh_token:string; expires_at?:number; user:{id:string}};
 type KeepRecord = KeepLibraryItem & { owner_id: string };
 type CardRef = {keep_id:string|null};

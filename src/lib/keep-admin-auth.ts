@@ -1,8 +1,8 @@
 import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
 
 export const ADMIN_SESSION_KEY = "keep-admin-session-v1";
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const apikey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const apikey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 
 export const activeKeepAdminSession = () => activeKeepSession(ADMIN_SESSION_KEY);
 export async function authenticateKeepAdmin(email: string, password: string): Promise<KeepSession> {

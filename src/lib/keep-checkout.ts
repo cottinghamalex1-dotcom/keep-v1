@@ -5,8 +5,8 @@ import type { Artwork, EngravingDesign } from "@/lib/keep-engraving-svg";
 import { publicationRequest } from "@/lib/keep-publish";
 import { defaultKeepOrder, keepOrderQuote, normalizeExtraCards, type KeepOrderSelection } from "@/lib/keep-pricing";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 
 export const keepCheckoutPath = (keepId: string) => "/checkout?keep=" + encodeURIComponent(keepId);
 

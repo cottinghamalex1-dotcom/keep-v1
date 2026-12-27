@@ -441,7 +441,7 @@ function KeepAdmin() {
         </div>
         <footer className="keep-admin-footer">
           <p>Payment verification and carrier labels are handled separately.</p>
-          <a href="https://supabase.com/dashboard/project/lwkzhpwugtosbidxvdcr" target="_blank" rel="noreferrer">Database console <ExternalLink size={13} aria-hidden="true"/></a>
+          <a href="https://supabase.com/dashboard/project/fypbcagmxsxghsuurpeg" target="_blank" rel="noreferrer">Database console <ExternalLink size={13} aria-hidden="true"/></a>
         </footer>
       </>}
     </div>

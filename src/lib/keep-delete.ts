@@ -1,6 +1,6 @@
 /** Permanent, owner-authorized deletion of a Keep and its viewing link. */
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type KeepDeletionResult = { deleted: true; keepId: string; mediaCleanupPending: boolean };
 
 export async function deleteOwnedKeep(keepId: string, accessToken: string): Promise<KeepDeletionResult> {

@@ -3,8 +3,8 @@ import { readVoiceSourceBlob } from "./keep-voice-source";
 import { acknowledgeDraftRevision, rememberDraftRevision, newProject, type KeepProject } from "./keep-project";
 import { memoryImages } from "@/components/keep-player";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export const SESSION_KEY = "keep-app-session";
 export type KeepSession = { access_token: string; refresh_token: string; expires_at?: number; expires_in?: number; user: { id: string; email?: string; user_metadata?: { first_name?: string; given_name?: string; display_name?: string; full_name?: string; name?: string } } };
 export function readKeepSession(storageKey = SESSION_KEY): KeepSession | null {

@@ -1,5 +1,5 @@
-const endpoint="https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 type ViewingGrant = {token:string;expiresAt:number};
 export function validViewingGrant(data: unknown): data is ViewingGrant {
   const grant=data as ViewingGrant | null;

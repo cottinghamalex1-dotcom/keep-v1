@@ -4,8 +4,8 @@ import { ownerPublicationRequest } from "./keep-publish";
 
 export type KeepCoverPhoto = { id: string; url: string };
 export type KeepCoverChoice = { id: string | null; url: string };
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 
 export function coverPhotos(moments: unknown): KeepCoverPhoto[] {
   if (!Array.isArray(moments)) return [];

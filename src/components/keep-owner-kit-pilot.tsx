@@ -2,8 +2,8 @@ import {useEffect,useState} from "react";
 import type {KeepSession} from "@/lib/keep-cloud";
 
 const appOrigin="https://app.mykeepcard.com";
-const api="https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const api="https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 function pilotRequest(token:string,action:"availability"|"download",signal:AbortSignal){
  if(typeof window==="undefined"||window.location.origin!==appOrigin)throw Error("Kit not available.");
  let issuer:string|undefined;

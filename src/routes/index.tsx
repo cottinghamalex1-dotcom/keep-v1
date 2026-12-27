@@ -540,7 +540,7 @@ function KeepApp() {
           if (!session) { window.location.replace(keepSignInPath(window.location.search)); return; }
           const checkoutId=new URLSearchParams(window.location.search).get("session_id");
           if(!checkoutId){
-            const response=await fetch("https://lwkzhpwugtosbidxvdcr.supabase.co/rest/v1/rpc/keep_creation_access",{method:"POST",headers:{apikey:"sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi",Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:"{}"});
+            const response=await fetch("https://fypbcagmxsxghsuurpeg.supabase.co/rest/v1/rpc/keep_creation_access",{method:"POST",headers:{apikey:"sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O",Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},body:"{}"});
             if(!response.ok)throw new Error("Could not verify creation access. Please try again.");
             const access=await response.json();
             if(access.requirePayment&&!access.internalTest){window.location.replace("/app");return;}

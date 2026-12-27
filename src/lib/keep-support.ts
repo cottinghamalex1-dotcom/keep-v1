@@ -1,7 +1,7 @@
 import { keepCommerceRequest, type SupportTicket } from "@/lib/keep-commerce-client";
 import type { KeepSession } from "@/lib/keep-cloud";
-const endpoint="https://lwkzhpwugtosbidxvdcr.supabase.co";
-const key="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
+const key="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type SupportMessage={id:string;sender:"customer"|"support";body:string;created_at:string;channel?:"web"|"email";email_verified?:boolean|null};
 export type Thread={ticket:SupportTicket;messages:SupportMessage[]};
 export type GuestAccess={id:string;guest_key:string};

@@ -1,8 +1,8 @@
 import { activeKeepSession } from "./keep-cloud";
 import type { KeepProject } from "./keep-project";
 
-const base = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const apiKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const base = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const apiKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export type RedoRequest = { id: string; contributorId: string; contributorName: string; completed: boolean; expiresAt: string; count: number; total: number };
 export type RedoStatus = { people: { id: string; name: string }[]; requests: RedoRequest[] };
 export type RedoDetails = { contributorName: string; recipientName: string; parts: { index: number; text: string; completed: boolean }[]; finished: boolean };

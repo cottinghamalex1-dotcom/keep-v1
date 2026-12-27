@@ -10,11 +10,12 @@ import { renderKeepVoice } from './keep-voice-render';
 import { publicationVoiceMix } from './keep-voice-profiles';
 import { normalizeCaptionSize, CAPTION_SIZE_DEFAULT } from '../../supabase/functions/keep-render/composition';
 
-const endpoint = 'https://lwkzhpwugtosbidxvdcr.supabase.co';
-const publicKey = 'sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi';
+const endpoint = 'https://fypbcagmxsxghsuurpeg.supabase.co';
+const publicKey = 'sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O';
 // Only production/admin NFC programming may use this permanent credential.
-export const viewingLink = (token: string) => `https://open.mykeepcard.com/recipient?keep=${encodeURIComponent(token)}`;
-export const temporaryViewingLink = (token: string) => `https://open.mykeepcard.com/recipient?view=${encodeURIComponent(token)}`;
+const sandboxOrigin=()=>typeof window==="undefined"?"":window.location.origin;
+export const viewingLink = (token: string) => `${sandboxOrigin()}/recipient?keep=${encodeURIComponent(token)}`;
+export const temporaryViewingLink = (token: string) => `${sandboxOrigin()}/recipient?view=${encodeURIComponent(token)}`;
 export const ownerViewingPath = (keepId: string) => `/recipient?owner=${encodeURIComponent(keepId)}`;
 export type ContributorViewingDetails = {name:string;cardVariant:"basic"|"signature"};
 export class ViewingLinkExpired extends Error {

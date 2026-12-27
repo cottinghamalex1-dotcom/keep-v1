@@ -2,8 +2,8 @@ import { activeKeepSession, type KeepSession } from "@/lib/keep-cloud";
 
 import { activeKeepAdminSession } from "@/lib/keep-admin-auth";
 
-const endpoint = "https://lwkzhpwugtosbidxvdcr.supabase.co";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export const activeOrderStatuses = new Set(["paid", "reserved", "approved", "in_production", "shipped"]);
 
 export type Purchase = {

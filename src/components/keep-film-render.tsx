@@ -3,8 +3,8 @@ import { ArrowRight, Check, Download, Loader2, RotateCcw } from "lucide-react";
 import { activeKeepSession } from "@/lib/keep-cloud";
 import { soundtrackPath, soundtrackDurationMatches } from "../../supabase/functions/keep-render/soundtrack";
 
-const endpoint = () => "https://lwkzhpwugtosbidxvdcr.supabase.co/functions/v1/keep-render";
-const publicKey = "sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+const endpoint = () => "https://fypbcagmxsxghsuurpeg.supabase.co/functions/v1/keep-render";
+const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 class FilmRequestError extends Error {}
 export type RenderResult = {
   id?: string;
