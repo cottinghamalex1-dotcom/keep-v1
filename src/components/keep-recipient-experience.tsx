@@ -80,6 +80,7 @@ type Props = {
   contributorName?: string;
   contributorDetails?: ReactNode;
   recipientProtection?: ReactNode;
+  recipientVault?: ReactNode;
 };
 
 const emptyCues: CaptionCue[] = [];
@@ -135,6 +136,7 @@ export function KeepRecipientExperience({
   contributorName,
   contributorDetails,
   recipientProtection,
+  recipientVault,
 }: Props) {
   const publicCover = !creatorPreview && !!visitId;
   const identity: KeepCoverDetails = coverDetails ?? { from, date: year, occasion: subtitle };
@@ -836,6 +838,7 @@ export function KeepRecipientExperience({
         onWatch={() => choose("watch")} onListen={() => choose("listen")} onRead={() => choose("read")}
         onGallery={media?.length ? openGallery : undefined}
         allowThankYou={publicCover}
+        recipientVault={recipientVault}
         onSavedFilm={preferOnline && onlineAvailable && savedFilmUrl ? watchSavedFilm : undefined}
         playbackIssue={playbackIssue}
         onRefreshMedia={playbackIssue ? onRefreshMedia : undefined}
@@ -927,6 +930,7 @@ export function KeepRecipientExperience({
         <footer className="mx-auto w-full max-w-[540px] space-y-3 px-7 pb-[max(46px,env(safe-area-inset-bottom))]">
           {publicCover ? <>
             <KeepThankYou firstWatch={firstWatchCompletion} variant="completion" />
+            {recipientVault}
             <button type="button" className="keep-completion-replay keep-completion-replay--secondary" onClick={backToChoose}>
               <span className="keep-completion-replay__mark" aria-hidden="true"><LayoutGrid size={18} strokeWidth={1.5} /></span>
               <span className="keep-completion-replay__label">Experience it in a new way</span>

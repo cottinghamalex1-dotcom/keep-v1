@@ -18,6 +18,8 @@ import { KeepPhoneTip } from "@/components/keep-phone-tip";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
+import { KeepRecipientVault } from "@/components/keep-vault";
+import { VAULT_PATH, pendingVaultCard } from "@/lib/keep-vault";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { KeepPasswordRecovery } from "@/components/keep-password-recovery";
 import { deleteOwnedKeep, keepDeleteConfirmation } from "@/lib/keep-delete";
@@ -54,7 +56,7 @@ function KeepDashboard() {
   const [register, setRegister] = useState(false);
   const [recovering,setRecovering]=useState(false);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<"home" | "given" | "received" | "account">("home");
+  const [tab, setTab] = useState<"home" | "given" | "received" | "account" | "vault">("home");
   const [expandedKeep, setExpandedKeep] = useState<string | null>(null);
   const [copiedKeep, setCopiedKeep] = useState<string | null>(null);
   const [deletingKeep, setDeletingKeep] = useState<string | null>(null);
@@ -111,8 +113,8 @@ function KeepDashboard() {
     } catch(e) { toast.error(e instanceof Error ? e.message : "Could not delete this Keep"); }
     finally { setDeletingKeep(null); }
   };
-  useEffect(() => { const hash = window.location.hash.slice(1); if (["home","given","received","account"].includes(hash)) setTab(hash as "home" | "given" | "received" | "account"); }, []);
-  const navigate = (next: "home" | "given" | "received" | "account") => { setTab(next); window.history.replaceState(null, "", next === "home" ? "/app" : "/app#" + next); };
+  useEffect(() => { const hash = window.location.hash.slice(1); if (["home","given","received","account","vault"].includes(hash)) setTab(hash as "home" | "given" | "received" | "account" | "vault"); }, []);
+  const navigate = (next: "home" | "given" | "received" | "account" | "vault") => { setTab(next); window.history.replaceState(null, "", next === "home" ? "/app" : "/app#" + next); };
   const [creationAccess,setCreationAccess]=useState<{requirePayment:boolean;internalTest:boolean}>({requirePayment:false,internalTest:false});
   useEffect(()=>{if(!session)return;let active=true;void keepCommerceRequest<{requirePayment:boolean;internalTest:boolean}>("/rest/v1/rpc/keep_creation_access",session,{method:"POST",body:"{}"}).then(a=>{if(active&&typeof a?.requirePayment==="boolean")setCreationAccess(a);}).catch(()=>{});return()=>{active=false;};},[session?.access_token]);
   const [cards, setCards] = useState<Card[]>([]);
@@ -129,7 +131,14 @@ function KeepDashboard() {
     return data;
   }, []);
   const signOut = useCallback(() => { localStorage.removeItem(sessionKey); setSession(null); setAccountLoadedFor(null); setCards([]); setKeeps([]); setThumbnails({}); setCloudDraft(null); setDisplayName(""); setTab("home"); }, []);
-  useEffect(() => { setSession(readSession()); setReady(true); }, []);
+  useEffect(()=>{
+    if(tab!=="vault")return;
+    const update=()=>{const current=readSession();if(current?.user.id!==session?.user.id){setSession(current);setAccountLoadedFor(null);setCards([]);setKeeps([]);setThumbnails({});setCloudDraft(null);setDisplayName("");}};
+    const storage=(event:StorageEvent)=>{if(event.key===sessionKey||event.key===null)update();};
+    window.addEventListener("storage",storage);window.addEventListener("focus",update);
+    return()=>{window.removeEventListener("storage",storage);window.removeEventListener("focus",update);};
+  },[tab,session?.user.id]);
+  useEffect(() => { setSession(readSession()); if(new URLSearchParams(window.location.search).get("next")==="vault"){setTab("vault"); if(!readSession()&&pendingVaultCard())setRegister(true);} setReady(true); }, []);
   useEffect(() => {
     if (!session || accountLoadedFor !== session.access_token) return;
     const params = new URLSearchParams(window.location.search);
@@ -138,6 +147,7 @@ function KeepDashboard() {
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
+    if (destination === "vault") { setTab("vault"); window.history.replaceState(null,"",VAULT_PATH); return; }
     // The My Keeps entry opens this same sign-in card, then returns to the collection.
     if (destination === "my-keeps") { window.location.replace("/my-keeps"); return; }
     if (destination === "support") window.location.replace("/" + destination);
@@ -200,9 +210,9 @@ function KeepDashboard() {
   if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);toast.success("Password updated. Welcome back!");}}/>;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
-    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
+    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} onVault={() => navigate("vault")} /></header>
     {!session ? <KeepCustomerAuth
-      register={register} busy={busy} email={email} password={password} name={name}
+      vault={tab==="vault"} register={register} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
       onToggleRegister={() => setRegister(!register)} onForgotPassword={()=>{setPassword("");setRecovering(true);}} onSubmit={e => void submit(e)}
     /> : <>
@@ -212,6 +222,7 @@ function KeepDashboard() {
           <p className="mx-auto mt-5 max-w-[40ch] text-[15px] leading-7 text-[#6E6256]">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p>
         </section>
         <KeepPhoneTip />
+        <button type="button" onClick={()=>navigate("vault")} className="mb-7 flex min-h-14 w-full items-center justify-between rounded-[18px] border border-[#D8C9B7] bg-[#FFFDF9] px-5 text-left text-sm font-medium">Your private vault <ArrowRight size={18}/></button>
         <div className={`grid items-start gap-8 ${desktop ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)] lg:gap-12" : ""}`}>
           <div className="min-w-0 space-y-8">
             <section aria-labelledby="your-creations-heading" className="relative isolate rounded-[22px] border border-[#8B765F] bg-[radial-gradient(ellipse_at_top_right,rgba(179,149,111,.18),transparent_65%),linear-gradient(135deg,#171613,#24201C_65%,#30281F)] p-4 shadow-[0_12px_32px_rgba(42,32,22,.15)] before:pointer-events-none before:absolute before:inset-[6px] before:rounded-[16px] before:border before:border-white/15 before:content-[''] sm:p-6">
@@ -259,6 +270,7 @@ function KeepDashboard() {
           <KeepCreateCTA newPurchase />
         </div>
       </>}
+      {tab === "vault" && <KeepRecipientVault key={session.user.id} session={session} onSignOut={signOut}/>}
       {(tab === "given" || tab === "received") && <KeepCardCollection
         kind={tab}
         cards={cards.filter(card => tab === "given" ? card.creator_id === session.user.id : card.recipient_id === session.user.id)}

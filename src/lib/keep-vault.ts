@@ -1,0 +1,54 @@
+import { activeKeepSession, readKeepSession, type KeepSession } from "./keep-cloud";
+import { validViewingGrant } from "./keep-view-access";
+
+const endpoint="https://lwkzhpwugtosbidxvdcr.supabase.co";
+const publicKey="sb_publishable_K8_SWJByLhV78h7gY4NySw_4sgjEVTi";
+export const VAULT_PENDING="keep-vault-pending-card";
+export const VAULT_PATH="/app#vault";
+export type VaultItem={id:string;savedAt:string;recipientName?:string;senderName?:string;occasion?:string;coverUrl?:string;unavailable?:boolean};
+export type VaultPage={items:VaultItem[];nextOffset:number|null};
+
+// Only the card-origin grant is eligible even on the client. The server
+// independently verifies its signature, expiry, and account ownership.
+export function isVaultCardGrant(token:unknown):token is `v3.${string}` {
+ return typeof token==="string"&&token.startsWith("v3.")&&token.length<=1100;
+}
+export function pendingVaultCard():string|null{
+ try{const token=sessionStorage.getItem(VAULT_PENDING);return isVaultCardGrant(token)?token:null;}catch{return null;}
+}
+export function clearVaultCard(){try{sessionStorage.removeItem(VAULT_PENDING);}catch{/* no persistent fallback */}}
+export function beginVaultSave(token:string){
+ if(!isVaultCardGrant(token))throw new Error("Tap your physical Keep card to save your gift.");
+ sessionStorage.setItem(VAULT_PENDING,token);
+ // Keep the card grant in this tab only, never copy it into an auth return URL.
+ window.location.assign("/app?next=vault#vault");
+}
+async function requestVault(body:Record<string,unknown>,expected?:KeepSession){
+ const session=await activeKeepSession();
+ if(!session||expected&&expected.user.id!==session.user.id)throw new Error("Sign in to your private vault.");
+ const res=await fetch(endpoint+"/functions/v1/keep-vault",{
+  method:"POST",headers:{apikey:publicKey,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
+  body:JSON.stringify(body),cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),
+ });
+ const data=await res.json().catch(()=>null);
+ if(readKeepSession()?.user.id!==session.user.id)throw new Error("Your account changed. Please sign in again.");
+ if(!res.ok||!data)throw new Error(data?.error||"Your vault could not load. Please try again.");
+ return data;
+}
+export async function saveVaultCard(token:string,session:KeepSession){
+ if(!isVaultCardGrant(token))throw new Error("Tap your physical Keep card to save this Keep.");
+ const result=await requestVault({action:"claim",token},session);
+ if(result.saved!==true)throw new Error("Your Keep could not be saved. Please try again.");
+ clearVaultCard();
+}
+export async function listVault(session:KeepSession,offset=0):Promise<VaultPage>{
+ const result=await requestVault({action:"list",offset},session);
+ if(!Array.isArray(result.items)||!(result.nextOffset===null||Number.isInteger(result.nextOffset)))throw new Error("Your vault could not load.");
+ return result;
+}
+export async function vaultViewingLink(id:string,session:KeepSession,action:"open"|"share"){
+ const result=await requestVault({action,keepId:id},session);
+ if(!validViewingGrant(result)||!result.token.startsWith("v1."))throw new Error("This Keep could not open. Please try again.");
+ // Always issue the same ten-minute viewing grant as existing sharing.
+ return action==="open"?"/recipient?view="+encodeURIComponent(result.token)+"&vaultReturn=1":new URL("/recipient?view="+encodeURIComponent(result.token),window.location.origin).toString();
+}

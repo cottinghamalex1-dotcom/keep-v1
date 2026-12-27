@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ArrowRight, AudioLines, Feather, Images, Play } from "lucide-react";
 import { KeepCoverDetails, type KeepCoverDetails as CoverDetails } from "./keep-cover-details";
 import "./keep-return-cover.css";
@@ -16,11 +16,12 @@ type Props = {
   playbackIssue?: string | undefined;
   onRefreshMedia?: (() => void) | undefined;
   allowThankYou?: boolean | undefined;
+  recipientVault?: ReactNode;
 };
 
 /** A personal letter cover, not a navigation menu. The film is always the
  * primary invitation, with quieter, editorial ways to revisit the gift. */
-export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue, onRefreshMedia, allowThankYou }: Props) {
+export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGallery, galleryPhotoUrl, onSavedFilm, playbackIssue, onRefreshMedia, allowThankYou, recipientVault }: Props) {
   const recipient = name.trim() || "You";
   const id = useId();
   const [failedPhoto, setFailedPhoto] = useState<string>();
@@ -82,7 +83,7 @@ export function KeepReturnCover({ name, details, onWatch, onListen, onRead, onGa
           </div>
           {onSavedFilm && <button type="button" className="mt-4 min-h-11 w-full text-center text-xs text-muted-foreground underline underline-offset-4" onClick={onSavedFilm}>Watch previously saved film</button>}
         </section>
-        {allowThankYou && <footer className="keep-return-cover__thanks"><KeepThankYou /></footer>}
+        {allowThankYou && <footer className="keep-return-cover__thanks"><KeepThankYou />{recipientVault}</footer>}
       </div>
     </section>
   );

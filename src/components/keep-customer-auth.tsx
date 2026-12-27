@@ -4,6 +4,7 @@ import "./keep-customer-auth.css";
 
 type Props = {
   register: boolean;
+  vault?: boolean;
   busy: boolean;
   email: string;
   password: string;
@@ -17,7 +18,7 @@ type Props = {
 };
 
 export function KeepCustomerAuth({
-  register, busy, email, password, name, onEmailChange, onPasswordChange,
+  register, vault=false, busy, email, password, name, onEmailChange, onPasswordChange,
   onNameChange, onToggleRegister, onForgotPassword, onSubmit,
 }: Props) {
   const [showPassword, setShowPassword] = useState(false);
@@ -34,10 +35,10 @@ export function KeepCustomerAuth({
             <LockKeyhole size={21} strokeWidth={1.5} />
           </span>
           <h1 id="keep-auth-heading" className="font-display">
-            {register ? "Create your account" : "Welcome back"}
+            {vault ? register ? "Create your private vault" : "Welcome to your private vault" : register ? "Create your account" : "Welcome back"}
           </h1>
           <p>
-            {register
+            {vault ? "Sign in or create an account to privately revisit the Keeps made for you. No purchase is needed." : register
               ? "Create an account to save and revisit your Keeps. During prelaunch, checkout and purchase verification are not yet active."
               : "Return to your Keeps and pick up right where you left off."}
           </p>
@@ -90,7 +91,7 @@ export function KeepCustomerAuth({
         </div>
       </div>
 
-      <aside className="keep-auth-discover" aria-labelledby="keep-auth-discover-heading">
+      {!vault&&<aside className="keep-auth-discover" aria-labelledby="keep-auth-discover-heading">
         <div className="keep-auth-discover-heading">
           <span className="keep-auth-gift" aria-hidden="true"><Gift size={20} strokeWidth={1.5} /></span>
           <h2 id="keep-auth-discover-heading" className="font-display">New to Keep?</h2>
@@ -99,7 +100,7 @@ export function KeepCustomerAuth({
         <a href="https://mykeepcard.com/shop" className="keep-auth-secondary">
           Explore Keep packages
         </a>
-      </aside>
+      </aside>}
     </section>
   );
 }

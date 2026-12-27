@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, CircleHelp, Gift, Home, Layers, Menu, Plus, Sparkles, UserRound, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, Gift, Home, Layers, LockKeyhole, Menu, Plus, Sparkles, UserRound, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import "./keep-app-menu.css";
@@ -15,9 +15,10 @@ function MenuArrow() {
  * Creator-side navigation. Public sales and marketing live exclusively on
  * the official Keep website; all creator/app pages use this menu.
  */
-export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
+export function KeepAppMenu({ onHome, onAccount, onVault, onCreativeHelp }: {
   onHome?: () => void;
   onAccount?: () => void;
+  onVault?: () => void;
   onCreativeHelp?: (() => void) | undefined;
 }) {
   const [open, setOpen] = useState(false);
@@ -122,6 +123,7 @@ export function KeepAppMenu({ onHome, onAccount, onCreativeHelp }: {
                 <MenuIcon icon={Layers} /><span className="keep-app-menu__label">See all my Keeps</span><MenuArrow />
               </a>
             </div>}
+            <a href="/app#vault" className={linkClass} onClick={event=>{close();if(onVault){event.preventDefault();onVault();}}}><MenuIcon icon={LockKeyhole}/><span className="keep-app-menu__label">My private vault</span><MenuArrow/></a>
             <div className="keep-app-menu__divider" />
             <a href="/app#account" className={linkClass}
               onClick={event => { close(); if (onAccount) { event.preventDefault(); onAccount(); } }}>
