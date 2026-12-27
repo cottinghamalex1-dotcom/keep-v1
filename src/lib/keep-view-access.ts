@@ -1,3 +1,4 @@
+import { vaultProofCookie } from "./keep-vault-server";
 const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 type ViewingGrant = {token:string;expiresAt:number};
@@ -29,7 +30,17 @@ export async function recipientCardRedirect(request:Request):Promise<Response|nu
   const token=url.searchParams.get("keep");
   if(request.method!=="GET"||url.pathname!=="/recipient"||!token||url.searchParams.has("owner")||url.searchParams.get("preview")==="true")return null;
   try {
-    const destination=await exchangeCardForViewingLink(token,AbortSignal.timeout(12000));
-    return new Response(null,{status:302,headers:{...RECIPIENT_HEADERS,Location:destination}});
+    const result=await fetch(endpoint+"/functions/v1/keep-publish-vault-qa",{
+      method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},
+      body:JSON.stringify({action:"exchange-card",token,supportsRecipientProtection:true,supportsVaultProof:true}),
+      signal:AbortSignal.timeout(12000),cache:"no-store",referrerPolicy:"no-referrer",
+    });
+    const grant=await result.json();
+    if(!result.ok||!validViewingGrant(grant))throw new Error("Card unavailable");
+    const destination="/recipient?view="+encodeURIComponent(grant.token);
+    const headers=new Headers({...RECIPIENT_HEADERS,Location:destination});
+    const cookie=vaultProofCookie(grant.token,(grant as ViewingGrant&{vaultProof?:unknown}).vaultProof,grant.expiresAt);
+    if(cookie)headers.append("Set-Cookie",cookie);
+    return new Response(null,{status:302,headers});
   } catch { return null; }
 }

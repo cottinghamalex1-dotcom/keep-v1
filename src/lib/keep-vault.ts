@@ -26,9 +26,10 @@ export function beginVaultSave(token:string){
 async function requestVault(body:Record<string,unknown>,expected?:KeepSession){
  const session=await activeKeepSession();
  if(!session||expected&&expected.user.id!==session.user.id)throw new Error("Sign in to your private vault.");
- const res=await fetch(endpoint+"/functions/v1/keep-vault",{
+ const claim=body.action==="claim";
+ const res=await fetch(claim?"/api/keep-vault-claim":endpoint+"/functions/v1/keep-vault",{
   method:"POST",headers:{apikey:publicKey,Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
-  body:JSON.stringify(body),cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),
+  body:JSON.stringify(claim?{token:body.token}:body),credentials:claim?"same-origin":"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000),
  });
  const data=await res.json().catch(()=>null);
  if(readKeepSession()?.user.id!==session.user.id)throw new Error("Your account changed. Please sign in again.");

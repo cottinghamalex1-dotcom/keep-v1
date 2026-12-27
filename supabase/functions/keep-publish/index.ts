@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { manifestSchema, ownedPaths, publishedCoverPhotoId } from './schema.ts';
 import { authoredKeepSender, accountSenderFirstName } from './sender.ts';
 import {renderRevisionHash, LEGACY_RENDER_COMPOSITION_VERSIONS} from './revision.ts';
+import { issueVaultProof } from '../keep-vault/proof.ts';
 import { issueViewingGrant, verifyViewingGrant, viewingMediaSeconds, type VerifiedViewingGrant } from './access.ts';
 const endpoint=Deno.env.get('SUPABASE_URL')!;
 const serviceSecret=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
@@ -81,8 +82,13 @@ Deno.serve(async(req:Request)=>{
       const contributor=requestedContributor&&project.voiceMode==='together'
         ?project.contributors?.slice(1).find(person=>person.id===requestedContributor):undefined;
       if(requestedContributor&&!contributor)return fail('This contributor is not part of this finished Keep.',404);
-      if(body.action==='share'||body.action==='exchange-card')
-        return reply(await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id,body.action==='exchange-card'&&body.supportsRecipientProtection===true));
+      if(body.action==='share'||body.action==='exchange-card'){
+        const grant=await issueViewingGrant(viewingSecret,keep.id,Date.now(),contributor?.id,body.action==='exchange-card'&&body.supportsRecipientProtection===true);
+        // The server-side NFC exchange sets this separate capability in an
+        // HttpOnly browser cookie. The 10-minute URL itself cannot claim a vault.
+        const proof=body.action==='exchange-card'&&body.supportsVaultProof===true&&grant.token.startsWith('v3.')?await issueVaultProof(viewingSecret,grant.token):undefined;
+        return reply({...grant,...(proof?{vaultProof:proof}:{})});
+      }
       const contributorView=contributor?{name:contributor.name,cardVariant:project.keepOrder?.tier==='basic'?'basic':'signature'}:undefined;
       const mediaSeconds=()=>grant?viewingMediaSeconds(grant.expiresAt):86400;
       if(!mediaSeconds())return fail(expiredMessage,410);

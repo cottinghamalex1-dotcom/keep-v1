@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { issueViewingGrant, verifyViewingGrant } from '../keep-publish/access.ts';
 import { manifestSchema, ownedPaths, publishedCoverPhotoId } from '../keep-publish/schema.ts';
 import { authoredKeepSender } from '../keep-publish/sender.ts';
+import { verifyVaultProof } from './proof.ts';
 import { canSaveToVault, vaultPageOffset } from './policy.ts';
 
 const endpoint=Deno.env.get('SUPABASE_URL')!;
@@ -29,7 +30,7 @@ Deno.serve(async req=>{
   if(!body||typeof body!=='object')return fail('Invalid request');
   if(body.action==='claim'){
    const grant=await verifyViewingGrant(signingSecret,body.token);
-   if(!canSaveToVault(grant))return fail('Tap your physical Keep card to save it. Temporary shared links cannot be saved.',403);
+   if(!canSaveToVault(grant)||!await verifyVaultProof(signingSecret,body.token,body.proof))return fail('Tap your physical Keep card in this browser to save it. Temporary shared links cannot be saved.',403);
    const {data,error}=await admin.rpc('keep_vault_claim',{p_keep:grant!.keepId,p_recipient:user.id});
    if(error)return fail('We couldn’t save this Keep right now. Please try again.',503);
    if(data!=='saved')return fail(data==='verify_email'?'Verify your email before saving this Keep.':unavailable,403);
