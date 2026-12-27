@@ -1,7 +1,7 @@
 import { validViewingGrant } from "./keep-view-access";
 export { exchangeCardForViewingLink } from "./keep-view-access";
 import { activeTier } from "./keep-tier-limits";
-import { activeKeepSession, type KeepSession } from './keep-cloud';
+import { activeKeepSession, readKeepSession, type KeepSession } from './keep-cloud';
 import { getBlob } from './keep-media-store';
 import { readVoiceSourceBlob } from './keep-voice-source';
 import { optimizeKeepPhoto } from './keep-photo-optimization';
@@ -120,6 +120,44 @@ export async function resolveRecipientKeep(token: string, signal: AbortSignal, t
     }
   }
   throw new Error(connectionError);
+}
+// Authenticated account/private-card reads cannot be obtained from a guest
+// viewing URL alone. Public resolveRecipientKeep above remains hard-capped.
+export type PrivateRecipientResult={project:PublishedProject;expiresAt:number;serverNow:number;actionToken:string;privateView:true};
+export async function resolvePrivateRecipient(input:{cardToken:string}|{vaultId:string},signal:AbortSignal):Promise<PrivateRecipientResult|null>{
+ const isCard="cardToken" in input;
+ const session=isCard?null:await activeKeepSession();
+ if(!isCard&&!session)throw new Error("Sign in to your private vault.");
+ const requestController=new AbortController();
+ const abort=()=>requestController.abort();
+ signal.addEventListener("abort",abort,{once:true});
+ if(signal.aborted)abort();
+ const timer=setTimeout(abort,20000);
+ let response:Response;
+ try{response=await fetch(isCard?"/api/keep-private-view":endpoint+"/functions/v1/keep-publish-vault-long-qa",{
+  method:"POST",headers:{"Content-Type":"application/json",...(isCard?{}:{apikey:publicKey,Authorization:"Bearer "+session!.access_token})},
+  body:JSON.stringify(isCard?{action:"resolve",token:input.cardToken}:{action:"resolve-private-vault",keepId:input.vaultId}),
+  cache:"no-store",credentials:isCard?"same-origin":"omit",referrerPolicy:"no-referrer",signal:requestController.signal
+ });}finally{clearTimeout(timer);signal.removeEventListener("abort",abort);}
+ // No private card cookie: the original URL may still be a valid 10-minute
+ // guest link. Never fall back to public viewing for an account vault ID.
+ if(isCard&&response.status===403)return null;
+ if(response.status===410)throw new ViewingLinkExpired();
+ const data=await response.json();
+ if(!response.ok)throw new Error(data?.error||"Your Keep could not open.");
+ if(!isCard&&readKeepSession()?.user.id!==session!.user.id)throw new Error("Your account changed. Sign in again.");
+ if(data?.privateView!==true||!data.project||!Array.isArray(data.project.memories)||!Array.isArray(data.project.messageParagraphs)||
+  !Array.isArray(data.project.captionCues)||!Array.isArray(data.project.readMemoryOrder)||!Array.isArray(data.project.cardEngraving)||
+  !Number.isFinite(data.expiresAt)||!Number.isFinite(data.serverNow)||data.expiresAt<=data.serverNow||data.expiresAt-data.serverNow>15_300_000||
+  typeof data.actionToken!=="string"||!data.actionToken.startsWith(isCard?"v3.":"v1."))throw new Error("Your private Keep could not load.");
+ return data;
+}
+export async function renewPrivateCardAction(cardToken:string){
+ const res=await fetch("/api/keep-private-view",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"renew",token:cardToken}),
+  credentials:"same-origin",cache:"no-store",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(15000)});
+ const data=await res.json();
+ if(!res.ok||!validViewingGrant(data)||!data.token.startsWith("v3."))throw new Error("Tap your physical Keep card again to continue.");
+ return data.token;
 }
 export function publicationSettings(p: KeepProject) {
   const basic = activeTier(p.keepOrder) === "basic";

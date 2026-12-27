@@ -1,4 +1,4 @@
-import { vaultProofCookie } from "./keep-vault-server";
+import { vaultProofCookie, privatePlaybackCookie } from "./keep-vault-server";
 const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 type ViewingGrant = {token:string;expiresAt:number};
@@ -30,9 +30,9 @@ export async function recipientCardRedirect(request:Request):Promise<Response|nu
   const token=url.searchParams.get("keep");
   if(request.method!=="GET"||url.pathname!=="/recipient"||!token||url.searchParams.has("owner")||url.searchParams.get("preview")==="true")return null;
   try {
-    const result=await fetch(endpoint+"/functions/v1/keep-publish-vault-qa",{
+    const result=await fetch(endpoint+"/functions/v1/keep-publish-vault-long-qa",{
       method:"POST",headers:{apikey:publicKey,"Content-Type":"application/json"},
-      body:JSON.stringify({action:"exchange-card",token,supportsRecipientProtection:true,supportsVaultProof:true}),
+      body:JSON.stringify({action:"exchange-card",token,supportsRecipientProtection:true,supportsVaultProof:true,supportsPrivatePlayback:true}),
       signal:AbortSignal.timeout(12000),cache:"no-store",referrerPolicy:"no-referrer",
     });
     const grant=await result.json();
@@ -41,6 +41,8 @@ export async function recipientCardRedirect(request:Request):Promise<Response|nu
     const headers=new Headers({...RECIPIENT_HEADERS,Location:destination});
     const cookie=vaultProofCookie(grant.token,(grant as ViewingGrant&{vaultProof?:unknown}).vaultProof,grant.expiresAt);
     if(cookie)headers.append("Set-Cookie",cookie);
+    const privateCookie=privatePlaybackCookie(grant.token,(grant as ViewingGrant&{privateSession?:unknown}).privateSession);
+    if(privateCookie)headers.append("Set-Cookie",privateCookie);
     return new Response(null,{status:302,headers});
   } catch { return null; }
 }

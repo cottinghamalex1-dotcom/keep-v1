@@ -38,6 +38,19 @@ describe("recipient's private vault",()=>{
   expect(screen.getByRole("button",{name:"Hear their words"})).toBeInTheDocument();
   expect(screen.getByRole("button",{name:"Read their letter"})).toBeInTheDocument();
  });
+ it("renews a fresh card save grant after long playback before entering account flow",async()=>{
+  const renew=vi.fn().mockResolvedValue("v3.fresh");
+  render(<SaveToKeepVault token="v3.expired" renew={renew}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Add to my private vault"}));
+  await waitFor(()=>expect(vault.beginVaultSave).toHaveBeenCalledWith("v3.fresh"));
+  expect(vault.beginVaultSave).not.toHaveBeenCalledWith("v3.expired");
+ });
+ it("asks for a retap if private renewal is no longer available",async()=>{
+  render(<SaveToKeepVault token="v3.expired" renew={vi.fn().mockRejectedValue(new Error("expired"))}/>);
+  fireEvent.click(screen.getByRole("button",{name:"Add to my private vault"}));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Tap your card again");
+  expect(vault.beginVaultSave).not.toHaveBeenCalled();
+ });
  it("lists the account's received gifts with selected covers and a creator CTA",async()=>{
   render(<KeepRecipientVault session={session} onSignOut={vi.fn()}/>);
   await waitFor(()=>expect(screen.getAllByRole("heading",{name:"A Keep for Nanny"})).toHaveLength(2));

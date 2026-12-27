@@ -44,6 +44,7 @@ export function KeepCustomerAuth({
           </p>
         </div>
         <div className="keep-auth-body">
+          {vault&&<p className="text-sm leading-6 text-[#796957]">New account? Confirm your email, then return here to sign in. If your gift is no longer ready to save, tap your physical card again. You won’t need to create another account.</p>}
           <form onSubmit={onSubmit} className="keep-auth-form" aria-busy={busy}>
             {register && (
               <label className="keep-auth-label" htmlFor="keep-auth-name">

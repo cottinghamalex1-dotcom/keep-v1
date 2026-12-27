@@ -48,8 +48,11 @@ export async function listVault(session:KeepSession,offset=0):Promise<VaultPage>
  return result;
 }
 export async function vaultViewingLink(id:string,session:KeepSession,action:"open"|"share"){
+ // Opening a vault gift is account-authorized at its private recipient
+ // endpoint. Only explicit Share creates a transferable ten-minute link.
+ if(action==="open")return "/recipient?vault="+encodeURIComponent(id)+"&vaultReturn=1";
  const result=await requestVault({action,keepId:id},session);
  if(!validViewingGrant(result)||!result.token.startsWith("v1."))throw new Error("This Keep could not open. Please try again.");
  // Always issue the same ten-minute viewing grant as existing sharing.
- return action==="open"?"/recipient?view="+encodeURIComponent(result.token)+"&vaultReturn=1":new URL("/recipient?view="+encodeURIComponent(result.token),window.location.origin).toString();
+ return new URL("/recipient?view="+encodeURIComponent(result.token),window.location.origin).toString();
 }

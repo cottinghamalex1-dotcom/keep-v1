@@ -63,8 +63,8 @@ describe("signed ten-minute access",()=>{
     expect(redirect?.headers.get("location")).toBe("/recipient?view="+grantToken);
     expect(redirect?.headers.get("cache-control")).toContain("no-store");
     expect(redirect?.headers.get("referrer-policy")).toBe("no-referrer");
-    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({action:"exchange-card",token:card,supportsRecipientProtection:true,supportsVaultProof:true});
-    expect(await recipientCardRedirect(new Request("https://open.mykeepcard.com/recipient?view="+grantToken))).toBeNull();
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({action:"exchange-card",token:card,supportsRecipientProtection:true,supportsVaultProof:true,supportsPrivatePlayback:true});
+    expect(await recipientCardRedirect(new Request(window.location.origin+"/recipient?view="+grantToken))).toBeNull();
     expect(await recipientCardRedirect(new Request("https://app.mykeepcard.com/recipient?owner="+keepId))).toBeNull();
     expect(await recipientCardRedirect(new Request("https://app.mykeepcard.com/recipient?keep="+card+"&preview=true"))).toBeNull();
     expect(fetcher).toHaveBeenCalledOnce();
@@ -75,7 +75,7 @@ describe("signed ten-minute access",()=>{
     await expect(createTemporaryViewingLink(keepId)).rejects.toThrow("Sign in");
     expect(fetcher).not.toHaveBeenCalled();
     localStorage.setItem(SESSION_KEY,JSON.stringify({user:{id:"owner"},access_token:"owner-jwt",refresh_token:"refresh"}));
-    expect(await createTemporaryViewingLink(keepId)).toBe("https://open.mykeepcard.com/recipient?view="+grantToken);
+    expect(await createTemporaryViewingLink(keepId)).toBe(window.location.origin+"/recipient?view="+grantToken);
     expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual({action:"share",keepId});
     expect(fetcher.mock.calls[0]![1].headers.Authorization).toBe("Bearer owner-jwt");
   });
@@ -119,8 +119,8 @@ describe("signed ten-minute access",()=>{
     Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:vi.fn().mockRejectedValue(new Error("denied"))}});
     render(<ViewingLink keepId={keepId}/>);
     fireEvent.click(screen.getByRole("button",{name:"Share Keep"}));
-    expect(await screen.findByRole("textbox",{name:"10-minute viewing link"})).toHaveValue("https://open.mykeepcard.com/recipient?view=v1.first");
+    expect(await screen.findByRole("textbox",{name:"10-minute viewing link"})).toHaveValue(window.location.origin+"/recipient?view=v1.first");
     fireEvent.click(screen.getByRole("button",{name:"Share Keep"}));
-    await waitFor(()=>expect(screen.getByRole("textbox",{name:"10-minute viewing link"})).toHaveValue("https://open.mykeepcard.com/recipient?view=v1.second"));
+    await waitFor(()=>expect(screen.getByRole("textbox",{name:"10-minute viewing link"})).toHaveValue(window.location.origin+"/recipient?view=v1.second"));
   });
 });

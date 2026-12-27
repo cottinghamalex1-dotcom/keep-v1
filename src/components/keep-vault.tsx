@@ -3,10 +3,11 @@ import { ArrowRight, Gift, Heart, LockKeyhole, Share2, Play } from "lucide-react
 import type { KeepSession } from "@/lib/keep-cloud";
 import { beginVaultSave, VAULT_PATH, clearVaultCard, listVault, pendingVaultCard, saveVaultCard, vaultViewingLink, type VaultItem } from "@/lib/keep-vault";
 
-export function SaveToKeepVault({token}:{token:string}){
+export function SaveToKeepVault({token,renew}:{token:string;renew?:()=>Promise<string>}){
  const [error,setError]=useState("");
+ const [busy,setBusy]=useState(false);
  return <div>
-  <button type="button" className="keep-completion-replay keep-completion-replay--secondary !w-full" onClick={()=>{try{beginVaultSave(token);}catch{setError("We couldn’t open your vault. Tap your card again and try again.");}}}>
+  <button type="button" className="keep-completion-replay keep-completion-replay--secondary !w-full" disabled={busy} onClick={async()=>{setBusy(true);setError("");try{beginVaultSave(renew?await renew():token);}catch{setError("We couldn’t open your vault. Tap your card again and try again.");}finally{setBusy(false);}}}>
    <span className="keep-completion-replay__mark" aria-hidden="true"><LockKeyhole size={18} strokeWidth={1.5}/></span>
    <span className="keep-completion-replay__label">Add to my private vault</span>
    <ArrowRight size={18} strokeWidth={1.5} aria-hidden="true"/>
@@ -76,7 +77,7 @@ export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSi
   </div>
   {pending&&<div className="rounded-[18px] border border-[#C6B29A] bg-[#FFFDF9] p-5">
    <h2 className="font-display text-2xl">Save this Keep?</h2>
-   <p className="mt-2 break-words text-sm leading-6 text-[#6E6256]">Save the gift you just opened to {session.user.email||"your account"}. Only save a Keep intended for you. If your viewing window ends, tap your physical card again.</p>
+   <p className="mt-2 break-words text-sm leading-6 text-[#6E6256]">Save the gift you just opened to {session.user.email||"your account"}. Only save a Keep intended for you. If you confirmed your account in another browser or your save window ends, tap your physical card again. You won’t need to register again.</p>
    <button disabled={!!busy} className="mt-4 flex min-h-12 w-full items-center justify-between rounded-xl bg-[#29241F] px-4 text-sm font-medium text-[#FFF8EB]" onClick={()=>void save()}>{busy==="save"?"Saving…":"Save to my vault"} <LockKeyhole size={17}/></button>
    <button type="button" disabled={!!busy} className="mt-2 min-h-11 w-full text-center text-xs underline" onClick={()=>{clearVaultCard();setPending(null);setError("");}}>Not now</button>
   </div>}

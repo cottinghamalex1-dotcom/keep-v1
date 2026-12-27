@@ -3,7 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { RECIPIENT_HEADERS, recipientCardRedirect } from "./lib/keep-view-access";
-import { vaultClaimResponse } from "./lib/keep-vault-server";
+import { vaultClaimResponse, privatePlaybackResponse } from "./lib/keep-vault-server";
 import { adminHostResponse } from "./lib/keep-admin-host";
 import { attachSharePreviewMeta, recipientPreviewImage, sharePreviewMeta } from "./lib/keep-share-preview";
 
@@ -55,6 +55,8 @@ export default {
       if (adminResponse) return adminResponse;
       const vaultResponse=await vaultClaimResponse(request);
       if(vaultResponse)return vaultResponse;
+      const privateResponse=await privatePlaybackResponse(request);
+      if(privateResponse)return privateResponse;
       const previewImage = await recipientPreviewImage(request);
       if (previewImage) return previewImage;
       const cardResponse=await recipientCardRedirect(request);

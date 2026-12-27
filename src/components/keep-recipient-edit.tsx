@@ -36,15 +36,15 @@ export function KeepRecipientEditControl({keepId}:{keepId:string}){
   </section>;
 }
 
-export function ProtectYourKeep({token}:{token:string}){
+export function ProtectYourKeep({token,renew}:{token:string;renew?:()=>Promise<string>}){
   const [state,setState]=useState("loading"),[email,setEmail]=useState(""),[open,setOpen]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState("");
-  useEffect(()=>{let active=true;void recipientEditAction(token,"recipient-edit-contact").then(d=>{if(active)setState(d.status);}).catch(()=>{if(active)setState("unavailable");});return()=>{active=false;};},[token]);
+  useEffect(()=>{let active=true;void (renew?renew():Promise.resolve(token)).then(fresh=>recipientEditAction(fresh,"recipient-edit-contact")).then(d=>{if(active)setState(d.status);}).catch(()=>{if(active)setState("unavailable");});return()=>{active=false;};},[token,renew]);
   if(!["needs_email","sent","verified"].includes(state))return null;
   if(state==="verified")return <p className="mt-4 text-center text-xs text-[#796957]"><LockKeyhole className="mr-1 inline size-3.5"/> You control future edits to your Keep.</p>;
   if(state==="sent")return <p role="status" className="mt-4 text-center text-xs leading-5 text-[#796957]">Check your inbox to confirm your email. Your Keep stays protected.</p>;
   return <section className="mt-4 rounded-xl border border-[#ded4c9] p-4 text-[#392f26]">
     <button type="button" className="flex w-full items-center justify-center gap-2 text-sm font-medium" onClick={()=>setOpen(!open)}><LockKeyhole size={16}/> Protect your Keep</button>
-    {open&&<form className="mt-3 space-y-3" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{setState((await recipientEditAction(token,"recipient-edit-contact",{email})).status);}catch(e){setError(e instanceof Error?e.message:"Please try again.");}finally{setBusy(false);}}}>
+    {open&&<form className="mt-3 space-y-3" onSubmit={async e=>{e.preventDefault();setBusy(true);setError("");try{setState((await recipientEditAction(renew?await renew():token,"recipient-edit-contact",{email})).status);}catch(e){setError(e instanceof Error?e.message:"Please try again.");}finally{setBusy(false);}}}>
       <p className="text-xs leading-5">Your Keep is yours. Verify your email so you can approve or decline any future edits. We won't change your gift without your approval.</p>
       <label className="block text-xs" htmlFor="recipient-protection-email">Your email address</label>
       <input id="recipient-protection-email" type="email" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} className="w-full rounded-lg border border-[#d8cfc3] bg-white p-3 text-sm" autoComplete="email"/>

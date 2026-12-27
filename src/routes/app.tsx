@@ -138,7 +138,7 @@ function KeepDashboard() {
     window.addEventListener("storage",storage);window.addEventListener("focus",update);
     return()=>{window.removeEventListener("storage",storage);window.removeEventListener("focus",update);};
   },[tab,session?.user.id]);
-  useEffect(() => { setSession(readSession()); if(new URLSearchParams(window.location.search).get("next")==="vault"){setTab("vault"); if(!readSession()&&pendingVaultCard())setRegister(true);} setReady(true); }, []);
+  useEffect(() => { setSession(readSession()); if(new URLSearchParams(window.location.search).get("next")==="vault"){setTab("vault"); if(!readSession()&&pendingVaultCard())setRegister(false);} setReady(true); }, []);
   useEffect(() => {
     if (!session || accountLoadedFor !== session.access_token) return;
     const params = new URLSearchParams(window.location.search);
@@ -197,7 +197,7 @@ function KeepDashboard() {
           const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };
           localStorage.setItem(sessionKey, JSON.stringify(next)); setSession(next);
           if (name.trim()) await api("/rest/v1/keep_profiles", { method: "POST", headers: { Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ user_id: next.user.id, display_name: name.trim() }) }, next.access_token);
-        } else toast.success("Check your email to confirm your account, then sign in.");
+        } else {if(tab==="vault"){setRegister(false);setPassword("");} toast.success("Check your email to confirm your account, then sign in.");}
       } else {
         const result = await api("/auth/v1/token?grant_type=password", { method: "POST", body: JSON.stringify({ email, password }) });
         const next = { ...result, expires_at: Math.floor(Date.now() / 1000) + result.expires_in };
