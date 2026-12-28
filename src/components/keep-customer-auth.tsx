@@ -28,23 +28,22 @@ export function KeepCustomerAuth({
   };
 
   return (
-    <section className="keep-customer-auth" aria-labelledby="keep-auth-heading">
+    <section className={`keep-customer-auth${vault?" keep-customer-auth--recipient":""}`} aria-labelledby="keep-auth-heading">
       <div className="keep-auth-card">
         <div className="keep-auth-intro">
           <span className="keep-auth-seal" aria-hidden="true">
             <LockKeyhole size={21} strokeWidth={1.5} />
           </span>
           <h1 id="keep-auth-heading" className="font-display">
-            {vault ? register ? "Create your Keep account" : "Welcome to My Keeps" : register ? "Create your account" : "Welcome back"}
+            {vault ? register ? <>Create your <em>account.</em></> : <>Welcome to <em>Keep.</em></> : register ? "Create your account" : "Welcome back"}
           </h1>
           <p>
-            {vault ? "Sign in or create an account to privately revisit the Keeps made for you. No purchase is needed." : register
+            {vault ? "A free account to save the Keeps you receive and revisit them anytime." : register
               ? "Create an account to save and revisit your Keeps. During prelaunch, checkout and purchase verification are not yet active."
               : "Return to your Keeps and pick up right where you left off."}
           </p>
         </div>
         <div className="keep-auth-body">
-          {vault&&<p className="text-sm leading-6 text-[#796957]">New account? Confirm your email, then return here to sign in. If your gift is no longer ready to save, tap your physical card again. You won’t need to create another account.</p>}
           <form onSubmit={onSubmit} className="keep-auth-form" aria-busy={busy}>
             {register && (
               <label className="keep-auth-label" htmlFor="keep-auth-name">
@@ -89,6 +88,11 @@ export function KeepCustomerAuth({
               {register ? "Sign in" : "Create an account"}
             </button>
           </div>
+          {vault&&<aside className="keep-auth-recipient-note" aria-label="Account verification guidance">
+            <LockKeyhole size={16} strokeWidth={1.6} aria-hidden="true"/>
+            <div><p><strong>Creating an account?</strong> Confirm your email, then return to sign in.</p>
+            <p>If you can’t save your gift, simply tap your physical Keep Card again. No need to create another account.</p></div>
+          </aside>}
         </div>
       </div>
 

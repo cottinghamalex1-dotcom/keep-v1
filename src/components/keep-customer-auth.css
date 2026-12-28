@@ -206,3 +206,64 @@
   .keep-customer-auth *, .keep-customer-auth *::before { transition: none; }
   .keep-auth-spinner { animation: none; }
 }
+
+/* Recipient entry: put account actions first and tuck verification guidance below. */
+.keep-customer-auth--recipient .keep-auth-intro {
+  padding-block: 25px 27px;
+}
+.keep-customer-auth--recipient .keep-auth-seal {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 13px;
+}
+.keep-customer-auth--recipient .keep-auth-intro h1 {
+  font-size: clamp(32px, 8.5vw, 42px);
+}
+.keep-customer-auth--recipient .keep-auth-intro h1 em {
+  color: #e9d6bd;
+  font-weight: 400;
+}
+.keep-customer-auth--recipient .keep-auth-intro p {
+  max-width: 285px;
+  margin-top: 10px;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.keep-customer-auth--recipient .keep-auth-body {
+  padding-top: 24px;
+  padding-bottom: 22px;
+}
+.keep-customer-auth--recipient .keep-auth-switch {
+  display: grid;
+  gap: 7px;
+  margin-top: 19px;
+  padding-top: 17px;
+}
+.keep-customer-auth--recipient .keep-auth-switch button {
+  width: 100%;
+  min-height: 48px;
+  border: 1px solid #d8c5ae;
+  border-radius: 11px;
+  background: linear-gradient(145deg,#f6ede1,#ede0ce);
+  color: #493a2d;
+  text-decoration: none;
+}
+.keep-customer-auth--recipient .keep-auth-switch button:hover:not(:disabled) {
+  background: #f9f1e7;
+}
+.keep-auth-recipient-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 13px 14px;
+  border: 1px solid #e8decf;
+  border-radius: 12px;
+  background: #f8f3ec;
+  color: #71604f;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.keep-auth-recipient-note svg { flex-shrink: 0; margin-top: 3px; color: #94795d; }
+.keep-auth-recipient-note strong { color: #594738; font-weight: 600; }
+.keep-auth-recipient-note p + p { margin-top: 5px; }
