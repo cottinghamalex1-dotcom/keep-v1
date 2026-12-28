@@ -209,8 +209,9 @@ function KeepDashboard() {
   if (!ready || (session && accountLoadedFor !== session.access_token)) return <KeepLoadingScreen />;
   if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);toast.success("Password updated. Welcome back!");}}/>;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
-  return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
-    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
+  const recipientAccountEntry = !session && tab === "vault";
+  return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 ${recipientAccountEntry ? "pt-5 sm:pt-9" : "pt-9"} ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
+    {!recipientAccountEntry && <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>}
     {!session ? <KeepCustomerAuth
       vault={tab==="vault"} register={register} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
