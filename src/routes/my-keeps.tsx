@@ -2,13 +2,17 @@ import { useKeepProductionOrders } from "@/lib/keep-production-orders";
 import { useKeepDesktopWorkspace } from "@/lib/keep-desktop-workspace";
 import { loadKeepLibraryThumbnails } from "@/lib/keep-cover-photo";
 import { useKeepGiftActivities } from "@/components/keep-gift-activity";
-import { activeKeepSession } from "@/lib/keep-cloud";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { activeKeepSession, readKeepSession, type KeepSession } from "@/lib/keep-cloud";
+import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, LockKeyhole } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
+import { KeepCollectionSwitch, type CollectionKind } from "@/components/keep-collection-switch";
+import { KeepRecipientVault } from "@/components/keep-vault";
+import { pendingVaultCard } from "@/lib/keep-vault";
+import { KeepCreateCTA } from "@/components/keep-create-cta";
 import { KeepMyKeepsCollection } from "@/components/keep-my-keeps-collection";
 import type { KeepLibraryItem } from "@/components/keep-library-card";
 import { copyTemporaryViewingLink } from "@/lib/keep-publish";
@@ -19,13 +23,18 @@ import { deleteBlobs } from "@/lib/keep-media-store";
 export const Route = createFileRoute("/my-keeps")({ component: MyKeeps });
 const endpoint = "https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey = "sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
-type Session = {access_token:string; refresh_token:string; expires_at?:number; user:{id:string}};
+type Session = KeepSession;
 type KeepRecord = KeepLibraryItem & { owner_id: string };
 type CardRef = {keep_id:string|null};
 
 function MyKeeps() {
   const desktop = useKeepDesktopWorkspace();
   const [session,setSession] = useState<Session|null>(null);
+  const location=useLocation();
+  const navigate=useNavigate();
+  const hash=location.hash.replace(/^#/,"");
+  const [collection,setCollection] = useState<CollectionKind>(()=>hash==="received"?"received":"given");
+  const selectCollection=(kind:CollectionKind)=>{setCollection(kind);void navigate({to:"/my-keeps",hash:kind,replace:true,resetScroll:false});};
   const [keeps,setKeeps] = useState<KeepRecord[]>([]);
   const productionOrders=useKeepProductionOrders(session?.user.id);
   const gift = useKeepGiftActivities(session ? keeps.filter(k=>k.status==="ready"&&k.published_at).map(k=>k.id) : []);
@@ -36,6 +45,21 @@ function MyKeeps() {
   const [deleting,setDeleting] = useState<string|null>(null);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState("");
+  useEffect(()=>{
+    if(hash==="received"||(!hash&&pendingVaultCard()))setCollection("received");else if(hash==="given")setCollection("given");
+  },[hash]);
+  useEffect(()=>{
+    if(!session)return;
+    const check=()=>{
+      if(readKeepSession()?.user.id!==session.user.id){
+        setSession(null);setKeeps([]);setThumbs({});setLinkedIds([]);setLoading(true);
+        window.location.replace("/app?next="+(collection==="received"?"vault":"my-keeps"));
+      }
+    };
+    const storage=(event:StorageEvent)=>{if(event.key==="keep-app-session"||event.key===null)check();};
+    window.addEventListener("storage",storage);window.addEventListener("focus",check);
+    return()=>{window.removeEventListener("storage",storage);window.removeEventListener("focus",check);};
+  },[session?.user.id,collection]);
   useEffect(() => {
     let cancelled = false;
     async function request(path:string, token:string, options:RequestInit={}) {
@@ -50,15 +74,18 @@ function MyKeeps() {
         if(cancelled)return;
         if(!current) {
           // Reuse the canonical sign-in screen instead of an intermediate prompt.
-          window.location.replace("/app?next=my-keeps");
+          window.location.replace("/app?next="+(hash==="received"||pendingVaultCard()?"vault":"my-keeps"));
           return;
         }
+        setSession(current);
         const [records,cards]=await Promise.all([
           request("/rest/v1/keeps?select=id,owner_id,recipient_name,occasion,status,published_at,created_at,published_project,cover_photo_id,collaborative:draft_project->collaborativeCreative,recording_location:draft_project->>voiceRecordingLocation,voice_mode:draft_project->>voiceMode,draft_contributors:draft_project->contributors&owner_id=eq."+encodeURIComponent(current.user.id)+"&order=created_at.desc",current.access_token),
           request("/rest/v1/keep_cards?select=keep_id&creator_id=eq."+encodeURIComponent(current.user.id),current.access_token)
         ]);
-        if(cancelled)return;
-        setSession(current);setKeeps(records);setLinkedIds((cards as CardRef[]).map(c=>c.keep_id).filter((id):id is string=>!!id));
+        if(cancelled||readKeepSession()?.user.id!==current.user.id)return;
+        setKeeps(records);
+        if(!hash&&(!records.length||pendingVaultCard()))setCollection("received");
+        setLinkedIds((cards as CardRef[]).map(c=>c.keep_id).filter((id):id is string=>!!id));
         setLoading(false);
         void loadKeepLibraryThumbnails(records as KeepRecord[], (id, url) => {
           setThumbs(prev => id in prev ? prev : {...prev, [id]:url});
@@ -99,8 +126,15 @@ function MyKeeps() {
         <ArrowLeft className="size-4" aria-hidden="true" strokeWidth={1.6}/> Back to home
       </Link>
 
-      {error ? <div role="alert" className="mt-6 rounded-[20px] border border-[#DECABB] bg-[#FFF9F3] px-6 py-8 text-[13px] leading-6 text-[#805442]">{error}</div> : session ?
-      <KeepMyKeepsCollection
+      <section className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
+        <div className="relative z-10 flex items-center justify-between gap-3"><p className="text-[10px] font-medium uppercase tracking-[.2em] text-[#CFB99E]">Your personal collection</p><LockKeyhole size={20} strokeWidth={1.4} aria-hidden="true"/></div>
+        <h1 className="relative z-10 mt-6 font-display text-[clamp(39px,9vw,53px)] leading-[1.08] tracking-[-.045em]">My <span className="italic text-[#E4D1BA]">Keeps.</span></h1>
+        <p className="relative z-10 mt-4 max-w-sm text-[14px] leading-6 text-[#D2C6B9]">The gifts you've received and the stories you've made for others. All together in your private account.</p>
+      </section>
+      <div className="my-6"><KeepCollectionSwitch selected={collection} onSelect={selectCollection}/></div>
+      {collection==="received"&&session?<KeepRecipientVault key={session.user.id} session={session} embedded onSignOut={()=>{localStorage.removeItem("keep-app-session");window.location.replace("/app");}}/>:
+      error ? <div role="alert" className="mt-6 rounded-[20px] border border-[#DECABB] bg-[#FFF9F3] px-6 py-8 text-[13px] leading-6 text-[#805442]">{error}</div> : session ?
+      <KeepMyKeepsCollection embedded
         keeps={keeps.map(k=>({...k,productionStatus:productionOrders[k.id]}))} thumbnails={thumbs} giftActivities={gift.activities} giftActivityFailed={gift.failed}
         expandedId={expanded} copiedId={copied} deletingId={deleting}
         onToggle={id=>setExpanded(expanded===id?null:id)}
@@ -118,6 +152,7 @@ function MyKeeps() {
         }}
         onDelete={keep=>{ const selected = keeps.find(item=>item.id===keep.id); if (selected) void remove(selected); }}
       /> : null}
+      {session&&<div className="mt-4"><KeepCreateCTA newPurchase/></div>}
     </div>
   </main>;
 }

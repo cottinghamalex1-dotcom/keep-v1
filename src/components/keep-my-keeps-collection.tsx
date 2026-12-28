@@ -10,6 +10,7 @@ import type { GiftActivities, GiftActivity } from "@/lib/keep-gift-activity";
 
 type Props = {
   keeps: readonly KeepLibraryItem[];
+  embedded?: boolean;
   giftActivities?: GiftActivities;
   giftActivityFailed?: boolean;
   thumbnails: Readonly<Record<string, string>>;
@@ -111,13 +112,13 @@ function CreationCard({
 /** Your Keeps is the digital-creation archive, not the physical-card collection.
  * Keep the design consistent with Given/Received without conflating their counts. */
 export function KeepMyKeepsCollection({
-  keeps, thumbnails, expandedId, copiedId, deletingId, onToggle, onCopy, onDelete, giftActivities, giftActivityFailed, onCoverChange,
+  keeps, thumbnails, expandedId, copiedId, deletingId, onToggle, onCopy, onDelete, giftActivities, giftActivityFailed, onCoverChange, embedded=false,
 }: Props) {
   const count = keeps.length;
   const ready = keeps.filter(keep => keep.status === "ready" && !!keep.published_at).length;
 
-  return <section aria-labelledby="keep-my-keeps-heading" className="keep-my-keeps-collection pb-10">
-    <div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
+  return <section aria-label="Keeps given" className="keep-my-keeps-collection pb-10">
+    {!embedded&&<div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
       <div className="relative z-10 flex items-center justify-between gap-4">
         <span className="text-[10px] font-medium uppercase tracking-[.2em] text-[#CFB99E]">Your personal collection</span>
         <span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-[#8C765F]/80 bg-white/[.05] text-[#E2CEB6]" aria-hidden="true">
@@ -141,7 +142,7 @@ export function KeepMyKeepsCollection({
           {ready} ready to share
         </span>
       </div>
-    </div>
+    </div>}
 
     <div className="mb-4 mt-9 flex items-end justify-between gap-3 border-b border-[#DED2C4] pb-4">
       <div className="min-w-0">

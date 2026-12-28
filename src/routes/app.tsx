@@ -18,7 +18,7 @@ import { KeepPhoneTip } from "@/components/keep-phone-tip";
 import { KeepLoadingScreen } from "@/components/keep-loading-screen";
 import { KeepCardCollection } from "@/components/keep-card-collection";
 import { KeepAccountDashboard } from "@/components/keep-account-dashboard";
-import { KeepRecipientVault } from "@/components/keep-vault";
+import { KeepCollectionSwitch } from "@/components/keep-collection-switch";
 import { VAULT_PATH, pendingVaultCard } from "@/lib/keep-vault";
 import { KeepCustomerAuth } from "@/components/keep-customer-auth";
 import { KeepPasswordRecovery } from "@/components/keep-password-recovery";
@@ -147,7 +147,7 @@ function KeepDashboard() {
     const returnPath = keepSignInReturn(window.location.search);
     if (returnPath) { window.location.replace(returnPath); return; }
     const destination = new URLSearchParams(window.location.search).get("next");
-    if (destination === "vault") { setTab("vault"); window.history.replaceState(null,"",VAULT_PATH); return; }
+    if (destination === "vault" || tab === "vault") { window.location.replace(VAULT_PATH); return; }
     // The My Keeps entry opens this same sign-in card, then returns to the collection.
     if (destination === "my-keeps") { window.location.replace("/my-keeps"); return; }
     if (destination === "support") window.location.replace("/" + destination);
@@ -156,7 +156,7 @@ function KeepDashboard() {
       sessionStorage.removeItem(COLLABORATION_SIGN_IN_TOKEN);
       if (token) window.location.replace("/contribute?invite=" + encodeURIComponent(token));
     }
-  }, [session?.access_token, accountLoadedFor]);
+  }, [session?.access_token, accountLoadedFor, tab]);
   useEffect(() => {
     if (!session) return;
     let cancelled = false;
@@ -210,7 +210,7 @@ function KeepDashboard() {
   if (!session&&recovering) return <KeepPasswordRecovery initialEmail={email} api={api} onBack={address=>{setEmail(address);setPassword("");setRegister(false);setRecovering(false);}} onAuthenticated={next=>{localStorage.setItem(sessionKey,JSON.stringify(next));setSession(next);setPassword("");setRegister(false);setRecovering(false);toast.success("Password updated. Welcome back!");}}/>;
   const hasCreations = keeps.length > 0 || !!cloudDraft?.active;
   return <main className="min-h-dvh bg-background text-foreground"><div className={`mx-auto min-h-dvh px-6 pb-12 pt-9 ${session && tab === "account" ? "max-w-[660px]" : "max-w-[540px]"} ${session && desktop ? "keep-desktop-workspace" : ""}`}>
-    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} onVault={() => navigate("vault")} /></header>
+    <header className={`relative flex items-center justify-between border-b border-border/50 pb-6 ${!session || tab === "account" || tab === "home" ? "mb-7" : "mb-12"}`}><button onClick={() => navigate("home")} aria-label="Home" className="keep-wordmark">Keep</button><KeepAppMenu onHome={() => navigate("home")} onAccount={() => navigate("account")} /></header>
     {!session ? <KeepCustomerAuth
       vault={tab==="vault"} register={register} busy={busy} email={email} password={password} name={name}
       onEmailChange={setEmail} onPasswordChange={setPassword} onNameChange={setName}
@@ -222,7 +222,7 @@ function KeepDashboard() {
           <p className="mx-auto mt-5 max-w-[40ch] text-[15px] leading-7 text-[#6E6256]">Turn your words and moments into a beautiful, lasting keepsake they can hold onto forever.</p>
         </section>
         <KeepPhoneTip />
-        <button type="button" onClick={()=>navigate("vault")} className="mb-7 flex min-h-14 w-full items-center justify-between rounded-[18px] border border-[#D8C9B7] bg-[#FFFDF9] px-5 text-left text-sm font-medium">Your private vault <ArrowRight size={18}/></button>
+        <div className="mb-7"><KeepCollectionSwitch /></div>
         <div className={`grid items-start gap-8 ${desktop ? "lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)] lg:gap-12" : ""}`}>
           <div className="min-w-0 space-y-8">
             <section aria-labelledby="your-creations-heading" className="relative isolate rounded-[22px] border border-[#8B765F] bg-[radial-gradient(ellipse_at_top_right,rgba(179,149,111,.18),transparent_65%),linear-gradient(135deg,#171613,#24201C_65%,#30281F)] p-4 shadow-[0_12px_32px_rgba(42,32,22,.15)] before:pointer-events-none before:absolute before:inset-[6px] before:rounded-[16px] before:border before:border-white/15 before:content-[''] sm:p-6">
@@ -270,7 +270,7 @@ function KeepDashboard() {
           <KeepCreateCTA newPurchase />
         </div>
       </>}
-      {tab === "vault" && <KeepRecipientVault key={session.user.id} session={session} onSignOut={signOut}/>}
+      {tab === "vault" && <KeepLoadingScreen />}
       {(tab === "given" || tab === "received") && <KeepCardCollection
         kind={tab}
         cards={cards.filter(card => tab === "given" ? card.creator_id === session.user.id : card.recipient_id === session.user.id)}

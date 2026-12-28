@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { KeepCollectionSwitch } from "@/components/keep-collection-switch";
 import { KeepAppMenu } from "@/components/keep-app-menu";
 
 afterEach(() => {
@@ -9,6 +10,12 @@ afterEach(() => {
 });
 
 describe("Keep creator app navigation", () => {
+  it("opens both collections from the account home",()=>{
+    render(<KeepCollectionSwitch/>);
+    expect(screen.getByRole("link",{name:/Keeps received/})).toHaveAttribute("href","/my-keeps#received");
+    expect(screen.getByRole("link",{name:/Keeps given/})).toHaveAttribute("href","/my-keeps#given");
+  });
+
   it("shows the compact dashboard choices rather than the public storefront links", () => {
     render(<KeepAppMenu />);
     fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));

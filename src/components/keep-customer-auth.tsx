@@ -35,7 +35,7 @@ export function KeepCustomerAuth({
             <LockKeyhole size={21} strokeWidth={1.5} />
           </span>
           <h1 id="keep-auth-heading" className="font-display">
-            {vault ? register ? "Create your private vault" : "Welcome to your private vault" : register ? "Create your account" : "Welcome back"}
+            {vault ? register ? "Create your Keep account" : "Welcome to My Keeps" : register ? "Create your account" : "Welcome back"}
           </h1>
           <p>
             {vault ? "Sign in or create an account to privately revisit the Keeps made for you. No purchase is needed." : register

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, isRedirect, RouterProvider } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { routeTree } from "@/routeTree.gen";
 import { Route as LegacyShopRoute } from "@/routes/shop";
@@ -39,13 +39,13 @@ describe("Consistent Keep navigation", () => {
   it("permanently redirects the old app storefront to the official Keep website", () => {
     const beforeLoad = LegacyShopRoute.options.beforeLoad!;
     let result: unknown;
-    try { beforeLoad({} as Parameters<typeof beforeLoad>[0]); } catch (error) { result = error; }
+    try { beforeLoad({search:{}} as Parameters<typeof beforeLoad>[0]); } catch (error) { result = error; }
     expect(isRedirect(result)).toBe(true);
     if (isRedirect(result)) {
       expect(result.options.href).toBe("https://mykeepcard.com/shop");
       expect(result.options.statusCode).toBe(301);
     }
-    expect(LegacyShopRoute.options.component).toBeUndefined();
+    // A selected package still has its display-only summary.
   });
   it("closes the creator menu and restores page scrolling", async () => {
     await openMenu("/app");
@@ -91,16 +91,20 @@ describe("Consistent Keep navigation", () => {
   });
   it("removes the three unwanted links from the dashboard menu", async () => {
     await openMenu("/app");
-    expect(screen.queryByText("Keeps given")).toBeNull();
-    expect(screen.queryByText("Keeps received")).toBeNull();
+    const menu=within(screen.getByRole("dialog",{name:"Keep app navigation"}));
+    expect(menu.queryByText("Keeps given")).toBeNull();
+    expect(menu.queryByText("Keeps received")).toBeNull();
+    expect(menu.queryByText("My private vault")).toBeNull();
     expect(screen.queryByText("What is Keep?")).toBeNull();
     expect(screen.getByText("See all my Keeps")).toBeTruthy();
     expect(screen.getByText("Account")).toBeTruthy();
   });
   it("removes old menu entries from My Keeps and other shared-menu pages", async () => {
     await openMenu("/my-keeps");
-    expect(screen.queryByText("Keeps given")).toBeNull();
-    expect(screen.queryByText("Keeps received")).toBeNull();
+    const menu=within(screen.getByRole("dialog",{name:"Keep app navigation"}));
+    expect(menu.queryByText("Keeps given")).toBeNull();
+    expect(menu.queryByText("Keeps received")).toBeNull();
+    expect(menu.queryByText("My private vault")).toBeNull();
     expect(screen.queryByText("What is Keep?")).toBeNull();
     expect(screen.getByText("See all my Keeps")).toBeTruthy();
   });

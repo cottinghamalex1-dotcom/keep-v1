@@ -5,7 +5,7 @@ import {KeepRecipientVault,SaveToKeepVault} from "@/components/keep-vault";
 import * as vault from "@/lib/keep-vault";
 import type {KeepSession} from "@/lib/keep-cloud";
 vi.mock("@/lib/keep-vault",()=>({
- VAULT_PATH:"/app#vault",
+ VAULT_PATH:"/my-keeps#received",
  beginVaultSave:vi.fn(),pendingVaultCard:vi.fn(),clearVaultCard:vi.fn(),
  saveVaultCard:vi.fn(),listVault:vi.fn(),vaultViewingLink:vi.fn()
 }));

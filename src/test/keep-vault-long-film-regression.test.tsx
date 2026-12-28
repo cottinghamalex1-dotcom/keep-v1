@@ -43,7 +43,7 @@ describe("Long Family playback release gate",()=>{
     expect(screen.getByTestId("private-film")).toBeInTheDocument();
     expect(screen.queryByRole("heading",{name:"Your viewing time has ended."})).toBeNull();
     if(cardOrigin)expect(screen.getByRole("button",{name:"Add to my private vault"})).toBeInTheDocument();
-    else expect(screen.getByRole("link",{name:"Back to my private vault"})).toBeInTheDocument();
+    else expect(screen.getByRole("link",{name:"Back to my Keeps"})).toBeInTheDocument();
     expect(await verifyViewingGrant(secret,grant.token,now+720000)).toBeNull();
     if(!cardOrigin){
      await act(async()=>{localStorage.removeItem(SESSION_KEY);fireStorage();});

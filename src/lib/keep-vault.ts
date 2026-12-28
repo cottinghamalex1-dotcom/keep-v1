@@ -4,7 +4,7 @@ import { validViewingGrant } from "./keep-view-access";
 const endpoint="https://fypbcagmxsxghsuurpeg.supabase.co";
 const publicKey="sb_publishable_m4KagIC51V7g9yQLiUvQbA_VR47md-O";
 export const VAULT_PENDING="keep-vault-pending-card";
-export const VAULT_PATH="/app#vault";
+export const VAULT_PATH="/my-keeps#received";
 export type VaultItem={id:string;savedAt:string;recipientName?:string;senderName?:string;occasion?:string;coverUrl?:string;unavailable?:boolean};
 export type VaultPage={items:VaultItem[];nextOffset:number|null};
 

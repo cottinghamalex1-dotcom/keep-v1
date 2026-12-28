@@ -17,9 +17,9 @@ export function SaveToKeepVault({token,renew}:{token:string;renew?:()=>Promise<s
 }
 
 export function ReturnToKeepVault(){
- return <a href={VAULT_PATH} className="keep-completion-replay keep-completion-replay--secondary !w-full"><span className="keep-completion-replay__mark"><LockKeyhole size={18} strokeWidth={1.5}/></span><span className="keep-completion-replay__label">Back to my private vault</span><ArrowRight size={18}/></a>;
+ return <a href={VAULT_PATH} className="keep-completion-replay keep-completion-replay--secondary !w-full"><span className="keep-completion-replay__mark"><LockKeyhole size={18} strokeWidth={1.5}/></span><span className="keep-completion-replay__label">Back to my Keeps</span><ArrowRight size={18}/></a>;
 }
-export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSignOut:()=>void}){
+export function KeepRecipientVault({session,onSignOut,embedded=false}:{session:KeepSession;onSignOut:()=>void;embedded?:boolean}){
  const [items,setItems]=useState<VaultItem[]>([]);
  const [offset,setOffset]=useState<number|null>(null);
  const [pending,setPending]=useState<string|null>(()=>pendingVaultCard());
@@ -65,8 +65,8 @@ export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSi
   }catch(e){setError(e instanceof Error?e.message:"Your Keep could not open.");}
   finally{setBusy("");}
  }
- return <section aria-labelledby="keep-vault-heading" className="mx-auto max-w-[850px] space-y-6 pb-8">
-  <div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
+ return <section aria-label="Keeps received" className="mx-auto max-w-[850px] space-y-6 pb-8">
+  {!embedded&&<div className="keep-creations-frame relative isolate overflow-hidden rounded-[24px] p-6 text-[#FCF7EF] sm:p-8">
    <div className="relative z-10 flex items-center justify-between">
     <p className="text-[10px] font-medium uppercase tracking-[.2em] text-[#CFB99E]">Your personal collection</p>
     <LockKeyhole size={20} strokeWidth={1.4} className="text-[#E2CEB6]" aria-hidden="true"/>
@@ -74,7 +74,7 @@ export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSi
    <h1 id="keep-vault-heading" className="relative z-10 mt-6 font-display text-[clamp(39px,9vw,53px)] leading-[1.08] tracking-[-.045em]">Your private <span className="italic text-[#E4D1BA]">vault.</span></h1>
    <p className="relative z-10 mt-4 max-w-sm text-[14px] leading-6 text-[#D2C6B9]">Every Keep you've received, saved in one place. Return to the voices and moments that mean the most.</p>
    <p className="relative z-10 mt-6 border-t border-[#CBB59A]/25 pt-4 text-xs text-[#CFB99E]">Only available through your signed-in account.</p>
-  </div>
+  </div>}
   {pending&&<div className="rounded-[18px] border border-[#C6B29A] bg-[#FFFDF9] p-5">
    <h2 className="font-display text-2xl">Save this Keep?</h2>
    <p className="mt-2 break-words text-sm leading-6 text-[#6E6256]">Save the gift you just opened to {session.user.email||"your account"}. Only save a Keep intended for you. If you confirmed your account in another browser or your save window ends, tap your physical card again. You won’t need to register again.</p>
@@ -111,10 +111,10 @@ export function KeepRecipientVault({session,onSignOut}:{session:KeepSession;onSi
    </article>)}
   </div>}
   {offset!==null&&<button type="button" disabled={!!busy} className="min-h-11 w-full rounded-xl border border-border text-sm" onClick={()=>void loadMore()}>Load more Keeps</button>}
-  <div className="rounded-[20px] border border-[#E0D4C7] bg-[#F5EFE7] p-6 text-center">
+  {!embedded&&<><div className="rounded-[20px] border border-[#E0D4C7] bg-[#F5EFE7] p-6 text-center">
    <h2 className="font-display text-2xl">Want to create a Keep for someone else?</h2>
    <a href="/shop" className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#29241F] px-4 text-sm font-medium text-[#FFF8EB]">Create a Keep <ArrowRight size={17}/></a>
   </div>
-  <button type="button" className="min-h-11 w-full text-xs underline" onClick={()=>{clearVaultCard();onSignOut();}}>Sign out</button>
+  <button type="button" className="min-h-11 w-full text-xs underline" onClick={()=>{clearVaultCard();onSignOut();}}>Sign out</button></>}
  </section>;
 }
